@@ -1,0 +1,117 @@
+# OpenCloud upstream: pin and verified facts
+
+Everything here was read in, or run against, the pinned source on 2026-12-24
+unless marked otherwise.
+
+| Item | Value |
+|---|---|
+| Repository | https://github.com/opencloud-eu/opencloud |
+| Proposed pin | `v9.1.2`, commit `0cb3d0a98f89af18cb05af1938a1f1ee31333873` (branch `stable-9.1`) |
+| Go | `go 1.26.0` in `go.mod`; CI image `golang-ci:1.26` |
+| Node | CI image `nodejs-ci:24`; pnpm 11.1.3 for the IDP UI |
+| Storage engine | `github.com/opencloud-eu/reva/v2 v2.52.5`, vendored |
+| Bundled web UI | `opencloud-eu/web v8.2.4` |
+| Local patches | none |
+
+## Release channels
+
+| Line | Newest tag | Go | reva |
+|---|---|---|---|
+| stable-7.2 | v7.2.7 | 1.25 | v2.46.11 |
+| stable-9.1 | v9.1.2 | 1.26 | v2.52.5 |
+| rolling | v9.3.0 | 1.26 | v3.1.0 |
+| `main` (`f6004260`) | - | 1.27.5 | merged into the repository |
+
+- The [v9.1.1 notes](https://github.com/opencloud-eu/opencloud/releases/tag/v9.1.1)
+  call it a production release and say that from April 2027 production releases
+  "will only be available with a subscription". Rolling stays public and free.
+- [Upstream says](https://opencloud.eu/en/code-is-quick-to-generate-but-proper-maintenance-takes-time)
+  the November 2026 production release gets patches until the April 2027 one and
+  no fixes after that, and that licences and source access do not change.
+- The v9.1.2 notes carry the label "rolling" although the tag is on `stable-9.1`.
+  Treated as a labelling slip; not confirmed with upstream.
+
+## Build and test
+
+```bash
+git clone --depth 1 --branch v9.1.2 https://github.com/opencloud-eu/opencloud.git
+```
+
+```bash
+GOTOOLCHAIN=go1.26.12 make generate
+```
+
+```bash
+GOTOOLCHAIN=go1.26.12 make -C opencloud build
+```
+
+```bash
+GOTOOLCHAIN=go1.26.12 go test -tags disable_crypt ./...
+```
+
+Results on 4 cores / 15 GB: generate 3m41s, build 1m37s, one 127 MB binary.
+Unit tests: 1m38s, 118 packages pass, 2 fail (`services/search/pkg/opensearch`
+and `services/search/pkg/parity`).
+Both start an OpenSearch container and no Docker daemon was running, so they
+have not been verified either way.
+
+- With Go 1.27.5 `make generate` fails: the pinned mockery 3.7.4 cannot read
+  Go 1.27 export data (`undefined: clamd` is a symptom, not the cause).
+- `make generate` leaves `.bingo/go-xgettext.mod` modified in the checkout.
+- An idle, nearly empty single-binary instance used 160 MB RSS (one sample).
+
+## Licences
+
+| Component | Licence | Note |
+|---|---|---|
+| Server, reva | Apache-2.0 | root `LICENSE`; no `NOTICE` file in the server repo |
+| **Web UI** | **AGPL-3.0** | downloaded by `make generate` and embedded in the server binary |
+| Vendored Go modules (387) | MIT 161, Apache-2.0 139, BSD 74, rest MPL-2.0 / ISC / mixed | text-matching scan; no GPL/AGPL found; one listed module (`go-test/deep`) has no vendored code |
+
+The scan is a heuristic, not an SBOM. npm dependencies were not scanned.
+Legal review is needed for the AGPL web UI, above all if binaries or images are
+given to customers. The DMS uses its own frontend.
+
+## Answers to the blueprint's open questions (section 27)
+
+1. **APIs.** Graph `/graph/v1.0` and `/graph/v1beta1` (users, drives, items,
+   invite, links, permissions, `createUploadSession`), WebDAV `/dav/spaces/{id}`
+   and TUS for bytes, `/remote.php/dav/meta/{id}/v` for versions,
+   `/dav/spaces/trash-bin/{id}` for trash. No HTTP webhooks: events are on NATS.
+2. **Shared-instance isolation.** Native multi-tenancy exists
+   (`OC_MULTI_TENANT_ENABLED`) but does not meet the blueprint's bar.
+   See ADR-002.
+3. **Users.** One OIDC issuer per instance. Users resolve from LDAP or are
+   auto-provisioned at first login; auto-provisioning is not available in
+   multi-tenant mode, where users come from LDAP or the Graph education API.
+4. **Storage drivers.** `posix` (default), `decomposed`, `decomposeds3`
+   (blobs in S3, metadata on a filesystem) and legacy `owncloudsql`. All are in
+   the community source. No Google Drive or MEGA driver.
+5. **Delete, trash, versions.** Observed: delete moves to trash, restore keeps
+   the file ID and content, overwrite keeps the file ID and creates a
+   retrievable version. **Trash is purged after 30 days by default** through
+   `STORAGE_USERS_PURGE_TRASH_BIN_*`, which must be aligned with DMS retention.
+6. **Custom metadata.** A custom WebDAV property round-trips. Good for a DMS
+   back-reference; PostgreSQL stays authoritative.
+7. **Events.** NATS JetStream: upload received/ready, `UploadReady.IsVersion`,
+   move, trash, restore, purge, version restore, lock, space, share and link
+   events. File events are Go/JSON structs without a published stable schema, so
+   the adapter must tolerate change and be backed by reconciliation.
+8. **Upgrades.** Per-version guides at docs.opencloud.eu. 7.2 to 9.1 needs
+   manual steps; Redis cache/store support was removed in 9.x. Not rehearsed.
+9. **Office.** The `collaboration` service supports Collabora, ONLYOFFICE and
+   Microsoft over WOPI, off by default. Not tested.
+10. **Google Drive / MEGA.** Not investigated. Separate feasibility task.
+
+## Other observations for the adapter
+
+- Uploads are asynchronous. A download returns 425 until post-processing ends;
+  register a version only after that.
+- A wrong `OC-Checksum` is rejected with 400, so the DMS can enforce integrity
+  end to end. OpenCloud uses SHA-1 there; the DMS computes SHA-256 itself.
+- `GET /graph/v1.0/me` succeeds before storage is ready. Health checks must
+  exercise a write.
+- Antivirus (ClamAV over a local socket, or ICAP) runs as a post-processing step.
+  Its default size mode scans only part of large files.
+- OpenCloud's search index was slow or incomplete in short tests (restored files
+  not found within 3 s, some new files not within 10 s). The DMS uses Solr.

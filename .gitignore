@@ -1,0 +1,7 @@
+.env
+.env.*
+!.env.example
+/upstream/
+node_modules/
+bin/
+coverage.out
