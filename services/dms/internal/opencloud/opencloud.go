@@ -169,9 +169,12 @@ func (c *Client) Trash(ctx context.Context, id string) error {
 	return err
 }
 
-// TrashByName does the same for a file whose ID is not known.
-func (c *Client) TrashByName(ctx context.Context, space, folder, name string) error {
-	_, err := c.do(ctx, http.MethodDelete, dav(space, folder, name), nil, 0, http.StatusNoContent)
+// TrashByName does the same for a file or folder whose ID is not known.
+func (c *Client) TrashByName(ctx context.Context, space string, path ...string) error {
+	if len(path) == 0 {
+		return errors.New("this would be the whole space")
+	}
+	_, err := c.do(ctx, http.MethodDelete, dav(space, path...), nil, 0, http.StatusNoContent)
 	return err
 }
 

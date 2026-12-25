@@ -1,8 +1,9 @@
 # Status
 
-**Current milestone:** M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`)
+**Current milestone:** none; M3 is complete, M4 has not started
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
-M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`)
+M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
+M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`)
 **Last updated:** 2026-12-25
 
 ## Done in M1
@@ -31,13 +32,19 @@ M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organiza
 - Permission `documents.create`. `tenantctl problems` shows what the worker cannot solve.
 - `make smoke` stops scanner, OpenCloud, object storage and worker during uploads.
 
+## Done in M3, part C
+- Quota and largest file size per tenant, also safe with many uploads at once (ADR-018).
+- Daily comparison with OpenCloud, which reads every file again about every 30 days.
+- Page "Storage" and a notice on the start page, with the new permission `storage.view`.
+- `tenantctl limit` and `tenantctl check`; `list` and `problems` show more.
+
 ## Blockers
+- ADR-018 waits for the approval of the owner.
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-Part C of M3: daily reconciliation, quota and size limit per tenant, page for storage, and
-infected files shown to administrators (so far only in the audit log).
+After the approval of ADR-018: plan M4, document registry and explorer, in small parts.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

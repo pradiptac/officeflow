@@ -269,3 +269,28 @@ a file stayed unfinished for good and could be neither read nor deleted. The own
 keeps the only copy until the checksum proves that the file has arrived.
 **Consequence.** A file exists twice for some seconds. All bytes pass through the DMS.
 ClamAV needs about 1 GB of memory and regular signature updates.
+
+## ADR-018: Storage limits and the daily check — Proposed (2026-12-25)
+**Decision.** Settles the details that ADR-011, 016 and 017 left open.
+- *Limits.* Every tenant has a quota and a largest file size, at first 10 GB and 1 GB. Only
+  an operator changes them: `tenantctl limit SLUG QUOTA_GB MAX_FILE_MB`. The server setting
+  `DMS_MAX_UPLOAD_MB` stays the upper limit for all.
+- *What counts.* Stored files, uploads that are not finished, and infected files until they
+  are deleted. An upload that does not fit is refused at its start. A lower quota never
+  deletes anything; it only stops new uploads.
+- *Daily check.* For every tenant the worker compares the lists of files, and then reads the
+  files whose last proof is older than 30 days, at most 10 minutes a day. A check that
+  cannot be completed is repeated after an hour. `tenantctl check SLUG` starts one at once,
+  for example after a restore.
+- *Results.* A file is missing, changed or unknown. "Missing" needs a clear "not found" for
+  that one file; if the whole space cannot be found, nothing is reported as missing. The
+  check never repairs or deletes. A finding closes itself when the difference is gone.
+- *Who sees it.* The new permission `storage.view` shows the used space, infected files and
+  damaged files of the tenant, with names and uploaders. Administrators have it, and see a
+  notice on their start page. Unknown files are only for the operator:
+  `tenantctl problems`.
+**Why.** Limits cost the operator money, so the tenant cannot raise them alone. Counting the
+infected files keeps one person from filling the shared staging area.
+**Consequence.** With more data than can be read in 30 days of 10 minutes, the proof of
+some files gets older than 30 days; after 45 days `tenantctl problems` says so. Emails about
+findings come with the notifications in a later milestone.

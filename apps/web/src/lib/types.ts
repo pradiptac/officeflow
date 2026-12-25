@@ -31,3 +31,18 @@ export type Grant = {
   effect: "allow" | "deny";
   expires_at: string | null;
 };
+
+export type Storage = {
+  connected: boolean;
+  quota: number;
+  max_file_size: number;
+  files: number;
+  stored: number;
+  uploading: number;
+  locked: number;
+  check: { finished_at: string; complete: boolean } | null;
+  infected: { id: string; name: string; malware: string; user: string; found_at: string; deleted_at: string }[];
+  infected_total: number;
+  damaged: { file_id: string; name: string; problem: "missing" | "changed"; user: string; found_at: string }[];
+  damaged_total: number;
+};

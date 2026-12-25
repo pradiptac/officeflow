@@ -46,6 +46,17 @@ export async function load<T>(path: string): Promise<T> {
   return JSON.parse(body) as T;
 }
 
+/** Loads something that a page can do without. */
+export async function tryLoad<T>(path: string): Promise<T | null> {
+  const requested = await headers();
+  try {
+    const { status, body } = await get(`/api/v1${path}`, requested.get("host") ?? "", requested.get("cookie") ?? "");
+    return status === 200 ? (JSON.parse(body) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Loads all pages of a list that has to be shown completely, such as a selection. */
 export async function loadAll<K extends string, T>(path: string, key: K): Promise<T[]> {
   const items: T[] = [];

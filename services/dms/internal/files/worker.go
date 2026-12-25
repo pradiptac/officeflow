@@ -35,10 +35,11 @@ type Times struct {
 	Idle      time.Duration // between two looks for work
 	FirstWait time.Duration // before the second try; it doubles with each further one
 	Leftover  time.Duration // age at which a file of a failed try is removed; must be more than Attempt
+	ReadBack  time.Duration // for reading stored files again, per tenant and day
 }
 
 // DefaultTimes are the ones for production.
-var DefaultTimes = Times{Lease: time.Minute, Attempt: 45 * time.Minute, Readable: 2 * time.Minute, Idle: time.Second, FirstWait: 5 * time.Second, Leftover: time.Hour}
+var DefaultTimes = Times{Lease: time.Minute, Attempt: 45 * time.Minute, Readable: 2 * time.Minute, Idle: time.Second, FirstWait: 5 * time.Second, Leftover: time.Hour, ReadBack: 10 * time.Minute}
 
 const (
 	longestWait = 10 * time.Minute
@@ -84,6 +85,7 @@ func (w *Worker) Run(ctx context.Context, parallel int) {
 		})
 	}
 	wg.Go(func() { w.cleanRegularly(ctx) })
+	wg.Go(func() { w.checkRegularly(ctx) })
 	wg.Wait()
 }
 
@@ -124,7 +126,7 @@ func (w *Worker) Next(ctx context.Context, perTenant int) (found bool, err error
 	log := w.log.With("tenant_id", j.tenant, "upload_id", j.upload)
 	work, cancel := context.WithTimeout(ctx, w.times.Attempt)
 	defer cancel()
-	done := w.keepLease(work, j, cancel)
+	done := w.keepLease(work, cancel, func(ctx context.Context) error { return w.update(ctx, j, `lease_until = now() + $4`, w.times.Lease) })
 	err = w.work(work, &j)
 	cancel()
 	<-done
@@ -167,7 +169,7 @@ func updateIn(ctx context.Context, tx pgx.Tx, j job, set string, args ...any) er
 }
 
 // keepLease extends the claim while the work goes on, and stops the work if it is lost.
-func (w *Worker) keepLease(ctx context.Context, j job, stop func()) <-chan struct{} {
+func (w *Worker) keepLease(ctx context.Context, stop func(), extend func(context.Context) error) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -178,7 +180,7 @@ func (w *Worker) keepLease(ctx context.Context, j job, stop func()) <-chan struc
 				return
 			}
 			asked := time.Now()
-			err := w.update(ctx, j, `lease_until = now() + $4`, w.times.Lease)
+			err := extend(ctx)
 			if err == nil {
 				until = asked.Add(w.times.Lease)
 			} else if errors.Is(err, errLeaseLost) || time.Now().After(until) {

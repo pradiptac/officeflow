@@ -297,6 +297,8 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`INSERT INTO files (id, tenant_id, platform_id, external_id, size, sha256, media_type) VALUES ($2, $1, $2, 'f', 1, sha256('x'), 't')`,
 		`INSERT INTO uploads (id, tenant_id, user_id, idempotency_key, name, size) VALUES ($2, $1, $2, 'k', 'n', 1)`,
 		`INSERT INTO storage_attempts (id, tenant_id, upload_id, folder) VALUES ($2, $1, $2, 'f')`,
+		`INSERT INTO storage_checks (id, tenant_id, started_at, compared, read_back, error) VALUES ($2, $1, now(), 0, 0, '')`,
+		`INSERT INTO storage_findings (id, tenant_id, kind, external_id, path, file_id, check_id) VALUES ($2, $1, 'missing', 'f', 'p', $2, $2)`,
 	} {
 		d.Exec(t, insert, b.String(), user.String())
 	}
@@ -336,7 +338,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 			}
 		}
 	}
-	if err := rows.Err(); err != nil || tables < 11 {
+	if err := rows.Err(); err != nil || tables < 18 {
 		t.Fatalf("%d tables, %v", tables, err)
 	}
 	err = roles[0].InTenant(t.Context(), a, func(tx pgx.Tx) error {
@@ -366,14 +368,18 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`DELETE FROM uploads`,
 			`SELECT * FROM storage_attempts`,
 			`UPDATE file_platforms SET endpoint = 'http://evil'`,
+			`UPDATE file_platforms SET quota = 1`, `UPDATE file_platforms SET check_due_at = now()`,
+			`UPDATE storage_usage SET bytes = 0`, `UPDATE storage_findings SET resolved_at = now()`,
+			`SELECT * FROM file_verifications`,
 			`SELECT * FROM claim_upload(gen_random_uuid(), interval '1 hour', 1)`,
-			`SELECT tenants_with_files()`,
+			`SELECT tenants_with_files()`, `SELECT tenants_due_for_check()`,
 		},
 		"dms_worker": {
 			`SELECT * FROM users`, `SELECT * FROM sessions`, `SELECT * FROM audit_logs`, `SELECT * FROM role_grants`,
 			`UPDATE files SET sha256 = sha256('y')`,
 			`DELETE FROM files`,
-			`UPDATE file_platforms SET endpoint = 'http://evil'`,
+			`UPDATE file_platforms SET endpoint = 'http://evil'`, `UPDATE file_platforms SET quota = 1`,
+			`SELECT * FROM storage_usage`, `DELETE FROM storage_findings`, `DELETE FROM storage_checks`,
 			`SELECT * FROM find_active_tenant('tenant-a')`,
 		},
 	} {
@@ -408,5 +414,29 @@ func TestAuditLogCannotBeChanged(t *testing.T) {
 		if (err == nil) != allowed {
 			t.Errorf("%s: %v", stmt, err)
 		}
+	}
+}
+
+// Files from before the counter existed are counted when it is added.
+func TestFilesFromBeforeAreCounted(t *testing.T) {
+	d := testdb.Empty(t)
+	p, err := migrations.NewProvider(d.Owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(t.Context(), 5); err != nil {
+		t.Fatal(err)
+	}
+	id := d.AddTenant(t, "acme").String()
+	d.Exec(t, `INSERT INTO file_platforms (id, tenant_id, endpoint, space_id) VALUES ($1, $1, 'http://files', 's')`, id)
+	for _, size := range []int{5, 7} {
+		d.Exec(t, `INSERT INTO files (id, tenant_id, platform_id, external_id, size, sha256, media_type, stored_at) VALUES (gen_random_uuid(), $1, $1, $2, $3, sha256('x'), 't', now())`, id, fmt.Sprint(size), size)
+	}
+	if _, err := p.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	d.Exec(t, `DELETE FROM files WHERE size = 5`)
+	if n := d.Count(t, `SELECT count(*) FROM storage_usage s JOIN file_verifications v USING (tenant_id) WHERE s.files = 1 AND s.bytes = 7`); n != 1 {
+		t.Error("the counter or the plan for reading does not know them")
 	}
 }

@@ -79,6 +79,19 @@ explains them. This shows files that need the attention of an operator:
 docker compose run --rm tenantctl problems
 ```
 
+A tenant can store 10 GB at first. This changes it to 50 GB, with files up to 500 MB:
+
+```bash
+docker compose run --rm tenantctl limit acme 50 500
+```
+
+The worker compares the files with OpenCloud every day. This does it within a minute, for
+example after a restore:
+
+```bash
+docker compose run --rm tenantctl check acme
+```
+
 Tenants are managed with a tool; run it without arguments to see what it can do:
 
 ```bash

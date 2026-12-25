@@ -41,14 +41,14 @@ production.
 | 11 | **Retention or legal hold bypassed** | destruction only through one DMS service that checks holds in the same transaction; separate approval; OpenCloud's trash is not a safeguard | planned, M9 |
 | 12 | Destruction is **incomplete** | one file per version; certificate states when the last backup expires | file removal proven; certificate planned, M9 |
 | 13 | **Two approvals at once**, or a repeated click | row lock and expected version; unique constraint per decision; idempotency key | planned, M6 |
-| 14 | **File changed in storage** | SHA-256 in PostgreSQL, checked at registration and by a regular job | built in M3: checked at registration and at every complete download; OpenCloud itself does not notice a same-size change; regular job planned, M3 part C |
+| 14 | **File changed in storage** | SHA-256 in PostgreSQL, checked at registration and by a regular job | built in M3: checked at registration and at every complete download; OpenCloud itself does not notice a same-size change; every file is read again about every 30 days, sizes are compared daily |
 | 15 | **Worker taken over** | separate database role and credentials per worker; the processing worker gets one file, not storage access | database role built in M3: it reads no users, sessions, roles or audit log. The worker does hold the key to the files of every tenant; processing worker planned, M7 |
 | 16 | **Service credentials stolen** | secret manager; rotation; daily account without rights to create spaces | rights proven; settings can come from secret files; secret manager and rotation planned, M11 |
 | 17 | **Audit log changed** or incomplete | written in the same transaction as the action; application role can only insert; hash chain later | built, M2; hash chain M9 or later |
 | 18 | **Operator misuse** | named accounts with MFA; support access to a tenant is time-limited, approved and visible to it | planned, M10 |
 | 19 | **Backup stolen or unusable** | encryption with separate keys; isolated copy; regular restore tests | restore proven; the rest planned, M11 |
 | 20 | **Vulnerable or hostile dependency** | pinned versions and image digests; vulnerability and licence scan in CI; SBOM per release | pins and scans built; SBOM per release planned, M11 |
-| 21 | **Overload** by one tenant | rate limits and quotas per tenant; bounded workers; file platform separate per tenant | workers shared fairly, built in M3; quotas planned, M3 part C; rate limits M11 |
+| 21 | **Overload** by one tenant | rate limits and quotas per tenant; bounded workers; file platform separate per tenant | workers shared fairly, built in M3; quotas, built in M3; rate limits M11 |
 | 22 | Server fetches an **internal address** (SSRF) through import or connectors | allowlist, no private addresses, no redirects to them | planned, with the first connector |
 
 ## Largest remaining risks

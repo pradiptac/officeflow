@@ -26,6 +26,18 @@ func (s *Service) Problems(ctx context.Context) ([]Problem, error) {
 		UNION ALL
 			SELECT tenant_id, created_at, format('OpenCloud does not let go of the unused file %s/%s, %s tries', folder, id, tries)
 			FROM storage_attempts WHERE outcome = 'removing' AND tries >= 3
+		UNION ALL
+			SELECT tenant_id, found_at, format('%s file in OpenCloud: %s (%s)', kind, path, coalesce('file ' || file_id, external_id))
+			FROM storage_findings WHERE resolved_at IS NULL
+		UNION ALL
+			SELECT tenant_id, finished_at, format('the last storage check is not complete: %s', error)
+			FROM (SELECT DISTINCT ON (tenant_id) * FROM storage_checks ORDER BY tenant_id, finished_at DESC) c WHERE error <> ''
+		UNION ALL
+			SELECT tenant_id, check_due_at, format('no storage check since it was due on %s', date_trunc('minute', check_due_at))
+			FROM file_platforms WHERE check_due_at < now() - interval '1 day'
+		UNION ALL
+			SELECT tenant_id, min(verified_at), format('%s files were not read back for more than 45 days', count(*))
+			FROM file_verifications WHERE verified_at < now() - interval '45 days' AND verified_at > '-infinity' GROUP BY tenant_id
 		) p ON p.tenant_id = t.id
 		ORDER BY t.slug, p.since`)
 	if err != nil {

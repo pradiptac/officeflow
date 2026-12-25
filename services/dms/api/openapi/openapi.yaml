@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -303,7 +303,7 @@ paths:
       summary: Announce a file
       description: |
         Needs documents.create, for the whole tenant or any department. Then send the content.
-        If the answer gets lost, repeat the request with the same Idempotency-Key: it returns
+        The size counts for the quota at once (409 QUOTA_EXCEEDED). If the answer gets lost, repeat the request with the same Idempotency-Key: it returns
         the same upload. An upload without content ends after 24 hours.
       parameters:
         - name: Idempotency-Key
@@ -367,6 +367,14 @@ paths:
         "206": { description: The part that was asked for }
         "304": { description: The browser has this file already }
         "416": { description: The file has no such part }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/storage:
+    get:
+      operationId: getStorage
+      summary: Used space, the last check and files with problems
+      description: Needs storage.view for the whole tenant. The lists hold the newest 50 entries.
+      responses:
+        "200": { description: The state, content: { application/json: { schema: { $ref: "#/components/schemas/Storage" } } } }
         default: { $ref: "#/components/responses/Error" }
 components:
   parameters:
@@ -507,6 +515,50 @@ components:
           type: string
           enum: [ok, degraded, unavailable]
           description: "degraded: an optional service is down. unavailable: the DMS cannot work."
+    Storage:
+      type: object
+      description: All sizes are in bytes. Without a file platform connected is false and everything else is empty.
+      required: [connected, quota, max_file_size, files, stored, uploading, locked, check, infected, infected_total, damaged, damaged_total]
+      properties:
+        connected: { type: boolean }
+        quota: { type: integer }
+        max_file_size: { type: integer }
+        files: { type: integer, description: Number of stored files }
+        stored: { type: integer }
+        uploading: { type: integer, description: Reserved for uploads that are not finished }
+        locked: { type: integer, description: Infected files that are not deleted yet }
+        check:
+          type: [object, "null"]
+          description: "The last comparison with the storage. null: there was none yet"
+          required: [finished_at, complete]
+          properties:
+            finished_at: { type: string, format: date-time }
+            complete: { type: boolean, description: "false: it was broken off and is repeated within an hour" }
+        infected:
+          type: array
+          items:
+            type: object
+            required: [id, name, malware, user, found_at, deleted_at]
+            properties:
+              id: { type: string, format: uuid, description: ID of the upload }
+              name: { type: string }
+              malware: { type: string }
+              user: { type: string, description: Who uploaded it }
+              found_at: { type: string, format: date-time }
+              deleted_at: { type: string, format: date-time, description: When it will be deleted }
+        infected_total: { type: integer }
+        damaged:
+          type: array
+          items:
+            type: object
+            required: [file_id, name, problem, user, found_at]
+            properties:
+              file_id: { type: string, format: uuid }
+              name: { type: string }
+              problem: { enum: [missing, changed] }
+              user: { type: string, description: Who uploaded it }
+              found_at: { type: string, format: date-time }
+        damaged_total: { type: integer }
     Upload:
       type: object
       required: [id, name, size, state, reason, file_id, created_at]

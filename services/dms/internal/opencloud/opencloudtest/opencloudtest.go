@@ -5,9 +5,11 @@ package opencloudtest
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -28,6 +30,7 @@ type Server struct {
 	Editors []string          // spaces that were shared
 	Files   map[string]string // content by ID
 	Names   map[string]string // ID by path
+	Folders map[string]bool
 	Trash   map[string]string
 	Fail    func(r *http.Request) int // answers with this status unless it is 0
 	Lose    func(r *http.Request) int // the same, but after doing what was asked
@@ -35,7 +38,7 @@ type Server struct {
 
 // New starts a server for the time of the test.
 func New(t *testing.T, operator string) *Server {
-	s := &Server{Operator: operator, Files: map[string]string{}, Names: map[string]string{}, Trash: map[string]string{}}
+	s := &Server{Operator: operator, Files: map[string]string{}, Names: map[string]string{}, Folders: map[string]bool{}, Trash: map[string]string{}}
 	server := httptest.NewServer(s)
 	t.Cleanup(server.Close)
 	s.URL = server.URL
@@ -109,7 +112,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			delete(s.Trash, file)
 			w.WriteHeader(204)
 		}
+	case r.Method == "PROPFIND":
+		s.list(w, strings.TrimSuffix(r.URL.Path, "/"))
 	case r.Method == "MKCOL":
+		s.Folders[r.URL.Path] = true
 		w.WriteHeader(201)
 	case r.Method == http.MethodPut:
 		file := path[2] + "!" + uuid.NewV4().String()
@@ -135,3 +141,33 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.ServeContent(w, r, "", time.Time{}, strings.NewReader(content))
 	}
 }
+
+// list answers PROPFIND with depth 1.
+func (s *Server) list(w http.ResponseWriter, path string) {
+	if strings.Count(path, "/") > 3 && !s.Folders[path] {
+		w.WriteHeader(404)
+		return
+	}
+	w.WriteHeader(207)
+	entry := func(path, id, props string) {
+		_, _ = fmt.Fprintf(w, `<d:response><d:href>%s</d:href><d:propstat><d:prop><oc:fileid>%s</oc:fileid>%s</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`,
+			(&url.URL{Path: path}).EscapedPath(), id, props)
+	}
+	_, _ = io.WriteString(w, `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">`)
+	folder := `<d:resourcetype><d:collection/></d:resourcetype>`
+	entry(path+"/", "self", folder)
+	for name := range s.Folders {
+		if parentOf(name) == path {
+			entry(name+"/", "folder "+name, folder)
+		}
+	}
+	for name, id := range s.Names {
+		content, there := s.Files[id]
+		if there && parentOf(name) == path {
+			entry(name, id, fmt.Sprintf(`<d:getcontentlength>%d</d:getcontentlength><d:resourcetype/>`, len(content)))
+		}
+	}
+	_, _ = io.WriteString(w, `</d:multistatus>`)
+}
+
+func parentOf(path string) string { return path[:strings.LastIndex(path, "/")] }

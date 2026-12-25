@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 
 	"github.com/jackc/pgx/v5"
@@ -24,6 +25,8 @@ const usage = `usage:
   tenantctl suspend SLUG                   lock everybody out, keep all data
   tenantctl activate SLUG                  end a suspension
   tenantctl sync                           bring all realms up to date, for example after a secret changed
+  tenantctl limit SLUG QUOTA_GB MAX_FILE_MB  how much it can store, and the largest file
+  tenantctl check SLUG                     compare its files with OpenCloud within a minute
   tenantctl problems                       files that need the attention of an operator`
 
 func main() {
@@ -34,7 +37,7 @@ func main() {
 }
 
 func run(args []string) error {
-	want := map[string]int{"create": 3, "connect": 2, "list": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0}
+	want := map[string]int{"create": 3, "connect": 2, "list": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "check": 1}
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -72,7 +75,7 @@ func run(args []string) error {
 			return err
 		}
 		for _, t := range tenants {
-			fmt.Printf("%-20s %-13s %-40s %s\n", t.Slug, t.Status, t.Files, t.Name)
+			fmt.Printf("%-20s %-13s %8.1f of %6d GB  %-40s %s\n", t.Slug, t.Status, float64(t.Stored)/(1<<30), t.Quota>>30, t.Files, t.Name)
 		}
 	case "suspend":
 		return s.Suspend(ctx, args[1])
@@ -80,6 +83,18 @@ func run(args []string) error {
 		return s.Activate(ctx, args[1])
 	case "sync":
 		return s.Sync(ctx)
+	case "limit":
+		quota, err := strconv.ParseInt(args[2], 10, 64)
+		if err != nil {
+			return errors.New("the quota must be a number of GB")
+		}
+		largest, err := strconv.ParseInt(args[3], 10, 64)
+		if err != nil {
+			return errors.New("the largest file must be a number of MB")
+		}
+		return s.SetLimits(ctx, args[1], quota, largest)
+	case "check":
+		return s.CheckNow(ctx, args[1])
 	case "problems":
 		problems, err := s.Problems(ctx)
 		if err != nil {

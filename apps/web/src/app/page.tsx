@@ -1,7 +1,11 @@
+import Link from "next/link";
 import { Shell } from "@/components/shell";
 import ui from "@/components/ui.module.css";
+import { tryLoad } from "@/lib/api";
 import { currentSession } from "@/lib/session";
+import { notices } from "@/lib/storage";
 import { getSystemStatus, type SystemStatus } from "@/lib/system-status";
+import type { Storage } from "@/lib/types";
 import styles from "./page.module.css";
 
 const messages: Record<SystemStatus, { title: string; detail: string }> = {
@@ -24,11 +28,19 @@ export default async function Home({ searchParams }: Props) {
 
   if (session.state === "signed-in") {
     const { me } = session;
+    const storage = me.permissions.includes("storage.view") ? await tryLoad<Storage>("/storage") : null;
+    const news = storage ? notices(storage) : [];
     return (
       <Shell me={me}>
         {status !== "ok" && <Status status={status} />}
         <h1>{me.user.name ? `Welcome, ${me.user.name}` : "Welcome"}</h1>
         <p className={ui.intro}>You are signed in as {me.user.email}.</p>
+        {news.length > 0 && (
+          <section className={`${ui.section} ${ui.notice}`} aria-label="Notices">
+            {news.map((text) => <p key={text}>{text}</p>)}
+            <Link href="/storage">Open storage</Link>
+          </section>
+        )}
       </Shell>
     );
   }

@@ -126,7 +126,7 @@ test("an administrator builds an organization and gives limited rights", async (
     await admin.getByRole("button", { name: "Add member" }).click();
     await expect(row(admin, bobMail)).toBeVisible();
     await openTab(admin, "Roles");
-    await admin.getByLabel("Name").fill(`Host ${run}`);
+    await admin.getByLabel("Name", { exact: true }).fill(`Host ${run}`);
     await admin.getByLabel("Invite, disable and enable people").check();
     await admin.getByRole("button", { name: "Add role" }).click();
     await openItem(admin, `Host ${run}`);
@@ -140,6 +140,14 @@ test("an administrator builds an organization and gives limited rights", async (
     await row(admin, `Group Helpers ${run}`).getByRole("button", { name: "Take back" }).click();
     await admin.getByRole("dialog").getByRole("button", { name: "Take back" }).click();
     await expect(admin.getByText("Nobody has this role yet.")).toBeVisible();
+  });
+
+  await test.step("storage only for administrators", async () => {
+    await openTab(admin, "Storage");
+    await expect(admin.getByText("cannot store files yet")).toBeVisible();
+    await expect(tab(bob, "Storage")).toHaveCount(0);
+    await bob.goto(`${tenant}/storage`);
+    await expect(bob.getByText("You do not have permission to see the storage.")).toBeVisible();
   });
 
   await test.step("a problem is explained and nothing is lost", async () => {

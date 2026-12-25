@@ -172,11 +172,16 @@ func (s *Service) change(ctx context.Context, slug, to, from string) error {
 }
 
 // Tenant is one line of the tenant list.
-type Tenant struct{ Slug, Name, Status, Files string }
+type Tenant struct {
+	Slug, Name, Status, Files string
+	Stored, Quota             int64 // bytes
+}
 
 // List returns all tenants.
 func (s *Service) List(ctx context.Context) ([]Tenant, error) {
-	rows, err := s.DB.Query(ctx, `SELECT t.slug, t.name, t.status, coalesce(f.endpoint, 'no files') FROM tenants t LEFT JOIN file_platforms f ON f.tenant_id = t.id ORDER BY t.slug`)
+	rows, err := s.DB.Query(ctx, `
+		SELECT t.slug, t.name, t.status, coalesce(f.endpoint, 'no files'), coalesce(u.bytes, 0), coalesce(f.quota, 0)
+		FROM tenants t LEFT JOIN file_platforms f ON f.tenant_id = t.id LEFT JOIN storage_usage u ON u.tenant_id = t.id ORDER BY t.slug`)
 	if err != nil {
 		return nil, err
 	}

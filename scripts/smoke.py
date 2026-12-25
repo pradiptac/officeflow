@@ -301,6 +301,44 @@ check(b.me("smoke-b")[0] == 200 and load(first, b, "smoke-b")[0] == 404 and b.ap
 bad = settle(upload(b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*", "virus.txt"))
 check(bad["state"] == "infected" and bad["reason"] and bad["file_id"] is None, "a file with the test virus is refused", bad)
 
+print("\n## Quota and daily check")
+sql = lambda q: compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "dms", "-Atc", q).strip()
+storage = lambda: a.api("smoke-a", "GET", "/storage")[1]
+now = storage()
+check(now["stored"] >= 8 << 20 and bad["id"] in [f["id"] for f in now["infected"]], "administrators see the used space and the infected file", now)
+check(user.api("smoke-a", "GET", "/storage")[0] == 403 and bad["id"] not in str(b.api("smoke-b", "GET", "/storage")[1]), "others do not see it")
+a.open(f"http://smoke-a.{HOST}/")
+check("infected file" in a.body and "/storage" in a.body, "the start page tells administrators about it")
+tenantctl("limit", "smoke-a", "0", "20")
+code, out = a.api("smoke-a", "POST", "/uploads", {"name": MARK, "size": 1}, {"Idempotency-Key": str(uuid.uuid4())})
+check((code, out["error"]["code"]) == (409, "QUOTA_EXCEEDED"), "without space an upload is refused", out)
+tenantctl("limit", "smoke-a", "10", "20")
+code, out = a.api("smoke-a", "POST", "/uploads", {"name": MARK, "size": 21 << 20}, {"Idempotency-Key": str(uuid.uuid4())})
+check((code, out["error"]["code"]) == (413, "FILE_TOO_LARGE"), "so is a file above the limit of the tenant", out)
+tenantctl("limit", "smoke-a", "10", "1024")
+
+
+def compare():
+    """Runs the daily check now and waits for its result."""
+    count = lambda: sql("SELECT count(*) FROM storage_checks c JOIN tenants t ON t.id = tenant_id WHERE slug = 'smoke-a'")
+    before, end = count(), time.time() + 60
+    tenantctl("check", "smoke-a")
+    while count() == before and time.time() < end:
+        time.sleep(0.3)
+    return storage()
+
+
+problem = lambda s: [f["problem"] for f in s["damaged"] if f["file_id"] == first["file_id"]]
+s = compare()
+check(s["check"] and s["check"]["complete"] and not problem(s), "the daily check finds all files", s)
+# As if the file had been exchanged in the storage: its registered checksum does not fit any more.
+row = f"WHERE id = '{first['file_id']}'"
+right = sql(f"SELECT encode(sha256, 'hex') FROM files {row}")
+sql(f"UPDATE files SET sha256 = sha256('x') {row}; UPDATE file_verifications SET verified_at = '-infinity' WHERE file_id = '{first['file_id']}'")
+check(problem(compare()) == ["changed"], "it finds a file with another content")
+sql(f"UPDATE files SET sha256 = decode('{right}', 'hex') {row}")
+check(not problem(compare()), "and notices when the file is right again")
+
 half = announce(os.urandom(1 << 20))
 with socket.create_connection(("127.0.0.1", 8080)) as s:  # a browser that is closed in the middle
     cookie = "; ".join(f"{k}={v}" for k, v in a.cookies[f"smoke-a.{HOST}"].items())
@@ -339,7 +377,6 @@ for name, u in (("scanner", unchecked), ("OpenCloud", early), ("object storage",
     u = settle(u, 150)
     check(same(u), f"no file is lost: {name}", u)
 check(same(first), "the first file is still unchanged")
-sql = lambda q: compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "dms", "-Atc", q).strip()
 got = sql(f"SELECT count(*), count(DISTINCT file_id) FROM uploads WHERE name LIKE '{MARK}%' AND state = 'stored'")
 check(got == "6|6", "every file is registered exactly once", got)
 got = sql("SELECT count(*) FROM files f LEFT JOIN uploads u ON u.file_id = f.id WHERE u.id IS NULL")

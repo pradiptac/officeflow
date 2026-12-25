@@ -214,7 +214,8 @@ repeats most of it against the running stack: `make contract`.
 - An upload to an existing name overwrites it, also with `If-None-Match: *`.
 - An interrupted upload leaves no visible file, and its name can be used again.
 - Uploading into a missing folder gives 409; creating an existing folder gives 405.
-- Listing with `Depth: infinity` is refused with 400.
+- Listing with `Depth: infinity` is refused with 400. With `Depth: 1` a list has the same
+  file IDs and sizes as the upload; a missing folder gives 404.
 - **A new space gets a quota of 1 GB**, unless it is created with `quota.total` 0, which
   means none. Space names must not contain `/ \ . : ? * " > < |`.
 - Inviting an account that already has access gives 409.

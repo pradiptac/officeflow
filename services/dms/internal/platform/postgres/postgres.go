@@ -73,7 +73,17 @@ func (db *DB) FindActiveTenant(ctx context.Context, slug string) (id uuid.UUID, 
 
 // TenantsWithFiles returns the IDs of all tenants that can store files. Only the worker may ask.
 func (db *DB) TenantsWithFiles(ctx context.Context) ([]uuid.UUID, error) {
-	rows, err := db.pool.Query(ctx, `SELECT tenants_with_files()`)
+	return db.tenants(ctx, `SELECT tenants_with_files()`)
+}
+
+// TenantsDueForCheck returns those whose files must be compared with OpenCloud now, the
+// longest due first. Only the worker may ask.
+func (db *DB) TenantsDueForCheck(ctx context.Context) ([]uuid.UUID, error) {
+	return db.tenants(ctx, `SELECT tenants_due_for_check()`)
+}
+
+func (db *DB) tenants(ctx context.Context, query string) ([]uuid.UUID, error) {
+	rows, err := db.pool.Query(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("list tenants: %w", err)
 	}

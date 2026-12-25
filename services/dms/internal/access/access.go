@@ -23,10 +23,11 @@ const (
 	ManageGroups      = "groups.manage"
 	ManageRoles       = "roles.manage" // includes giving roles, so its owner can get every permission
 	CreateDocuments   = "documents.create"
+	ViewStorage       = "storage.view" // includes the names of infected and damaged files of everybody
 )
 
 // Permissions lists all of them.
-var Permissions = []string{ManageUsers, ManageDepartments, ManageGroups, ManageRoles, CreateDocuments}
+var Permissions = []string{ManageUsers, ManageDepartments, ManageGroups, ManageRoles, CreateDocuments, ViewStorage}
 
 // Can answers for one action. department is the one the action is about, or nil if it
 // concerns the whole tenant; then grants for single departments do not count.

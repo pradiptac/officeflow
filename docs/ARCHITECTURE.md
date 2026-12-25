@@ -55,11 +55,11 @@ are on private networks.
 | Process | Task |
 |---|---|
 | `api` | login, sessions, authorization, all business rules, file streaming |
-| `worker` | malware scan, storing files, removing leftovers |
+| `worker` | malware scan, storing files, removing leftovers, daily comparison with OpenCloud |
 | `dms-worker-documents` | planned: text extraction, OCR, indexing |
 | `dms-worker-workflows` | planned: workflow steps, timers, escalation |
-| `dms-worker-integrations` | planned: notifications, reconciliation, tenant provisioning |
-| `dms-scheduler` | planned: starts due jobs: retention, timers, reconciliation |
+| `dms-worker-integrations` | planned: notifications, tenant provisioning |
+| `dms-scheduler` | planned: starts due jobs: retention, timers |
 
 One Go module with one package per domain. Packages use each other through services,
 not through each other's tables. The frontend holds no secrets and makes no security
@@ -110,7 +110,8 @@ sequenceDiagram
 - Every try gets a new file name, noted before the file is sent. So nothing is left behind
   unnoticed, and a file is either registered or removed, never both.
 - Until documents exist (M4), registering means a row in `files`. Outbox events start with
-  their first consumer (M7), the quota with part C of M3.
+  their first consumer (M7).
+- The quota counts stored files, unfinished uploads and locked infected files (ADR-018).
 - "Stored" from OpenCloud is not trusted; only the matching checksum is (ADR-007).
 - Each version is its own file and is never overwritten (ADR-006).
 - An infected file stays in staging, blocked, and never reaches OpenCloud or search.
@@ -124,7 +125,7 @@ sequenceDiagram
 | ClamAV down | uploads are accepted and wait; nothing passes unchecked | tested, `make smoke` |
 | Worker crashes | another one continues after at most one minute | tested, `make smoke` |
 | OpenCloud answers with an error | retry, including 401; never treated as "file is gone" | proven, `poc/events` |
-| File missing, unknown or changed | reconciliation reports it by file ID | proven, `poc/events` |
+| File missing, unknown or changed | the daily check reports it by file ID and changes nothing | tested, `make smoke` |
 | Keycloak down | no new logins; running sessions continue for one hour (ADR-014) | tested |
 | Solr down | search is unavailable; documents still work | planned |
 | Valkey down | slower; rate limits fail closed for login and public links | planned |

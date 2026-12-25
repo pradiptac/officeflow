@@ -48,6 +48,7 @@ func (s *Service) Routes() []httpapi.Route {
 		{Pattern: "GET /api/v1/uploads/{id}", Handler: s.getUpload},
 		{Pattern: "PUT /api/v1/uploads/{id}/content", Handler: s.receive},
 		{Pattern: "GET /api/v1/files/{id}/content", Handler: s.download},
+		{Pattern: "GET /api/v1/storage", Handler: s.getStorage},
 	}
 }
 
@@ -55,11 +56,16 @@ func problem(status int, code, message string) *httpapi.Problem {
 	return &httpapi.Problem{Status: status, Code: code, Message: message}
 }
 
+func tooLarge(limit int64) error {
+	return problem(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", fmt.Sprintf("Files can have up to %d MB.", limit>>20))
+}
+
 var (
 	errForbidden   = problem(http.StatusForbidden, "FORBIDDEN", "You do not have permission to do this.")
 	errNoPlatform  = problem(http.StatusServiceUnavailable, "FILES_NOT_READY", "This organization cannot store files yet.")
 	errTooMany     = problem(http.StatusTooManyRequests, "TOO_MANY_UPLOADS", "Finish the uploads you have started first.")
 	errKeyReused   = problem(http.StatusConflict, "IDEMPOTENCY_KEY_REUSED", "This Idempotency-Key was used for another file.")
+	errNoSpace     = problem(http.StatusConflict, "QUOTA_EXCEEDED", "Your organization does not have enough space for this file.")
 	errExpired     = problem(http.StatusGone, "UPLOAD_EXPIRED", "This upload was not finished in time. Start a new one.")
 	errSize        = problem(http.StatusBadRequest, "SIZE_MISMATCH", "The content does not have the size that was announced.")
 	errNoLength    = problem(http.StatusLengthRequired, "LENGTH_REQUIRED", "Send the size of the content in Content-Length.")
@@ -123,7 +129,7 @@ func (s *Service) startUpload(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.Invalid("size must be the number of bytes.")
 	}
 	if in.Size > s.maxSize {
-		return problem(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", fmt.Sprintf("Files can have up to %d MB.", s.maxSize>>20))
+		return tooLarge(s.maxSize)
 	}
 	me, ctx, status := sender(r), r.Context(), http.StatusOK
 	var u Upload
@@ -131,8 +137,8 @@ func (s *Service) startUpload(w http.ResponseWriter, r *http.Request) error {
 		if ok, err := access.Somewhere(ctx, tx, me.tenant.ID, me.user, access.CreateDocuments); err != nil || !ok {
 			return orElse(err, errForbidden)
 		}
-		// Uploads of one person start one after the other. Otherwise the limit below could be passed.
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('uploads ' || $1::text, 0))`, me.user.String()); err != nil {
+		// Uploads of one tenant start one after the other. Otherwise the limits below could be passed.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('uploads ' || $1::text, 0))`, me.tenant.ID.String()); err != nil {
 			return err
 		}
 		var err error
@@ -142,14 +148,23 @@ func (s *Service) startUpload(w http.ResponseWriter, r *http.Request) error {
 			}
 			return err
 		}
-		var ready bool
-		var open int
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM file_platforms WHERE tenant_id = $1),
-			(SELECT count(*) FROM uploads WHERE tenant_id = $1 AND user_id = $2 AND state = 'waiting')`, me.tenant.ID, me.user).Scan(&ready, &open); err != nil {
+		space, err := usage(ctx, tx, me.tenant.ID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNoPlatform
+		}
+		if err != nil {
 			return err
 		}
-		if !ready {
-			return errNoPlatform
+		if in.Size > space.MaxFileSize {
+			return tooLarge(space.MaxFileSize)
+		}
+		// From here on the upload counts, until it is stored, refused or ended.
+		if in.Size > space.free() {
+			return errNoSpace
+		}
+		var open int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM uploads WHERE tenant_id = $1 AND user_id = $2 AND state = 'waiting'`, me.tenant.ID, me.user).Scan(&open); err != nil {
+			return err
 		}
 		if open >= maxWaiting {
 			return errTooMany

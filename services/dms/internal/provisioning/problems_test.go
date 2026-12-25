@@ -18,6 +18,12 @@ func TestProblems(t *testing.T) {
 	} {
 		db.Exec(t, stmt, id)
 	}
+	db.Exec(t, `INSERT INTO file_platforms (id, tenant_id, endpoint, space_id, check_due_at) VALUES ($1, $1, 'http://files', 's', now() - interval '2 days')`, id)
+	db.Exec(t, `INSERT INTO files (id, tenant_id, platform_id, external_id, size, sha256, media_type, stored_at) VALUES ($1, $1, $1, 'x', 1, sha256('x'), 't', now() - interval '50 days')`, id)
+	db.Exec(t, `INSERT INTO storage_checks (id, tenant_id, started_at, finished_at, compared, read_back, error)
+		VALUES (gen_random_uuid(), $1, now(), now() - interval '1 day', 0, 0, 'solved long ago'), (gen_random_uuid(), $1, now(), now(), 0, 0, 'no answer')`, id)
+	db.Exec(t, `INSERT INTO storage_findings (id, tenant_id, kind, external_id, path, check_id, resolved_at)
+		VALUES (gen_random_uuid(), $1, 'unknown', 'e1', 'day/strange', $1, NULL), (gen_random_uuid(), $1, 'unknown', 'e2', 'day/old', $1, now())`, id)
 	problems, err := s.Problems(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -26,12 +32,13 @@ func TestProblems(t *testing.T) {
 	for _, p := range problems {
 		text.WriteString(p.Tenant + " " + p.Text + "\n")
 	}
-	for _, want := range []string{"acme", "waiting to be stored", "infected: EICAR", "STORAGE_UNAVAILABLE", "does not let go"} {
+	for _, want := range []string{"acme", "waiting to be stored", "infected: EICAR", "STORAGE_UNAVAILABLE", "does not let go",
+		"unknown file in OpenCloud: day/strange", "not complete: no answer", "no storage check since", "1 files were not read back"} {
 		if !strings.Contains(text.String(), want) {
 			t.Errorf("%q is missing", want)
 		}
 	}
-	if len(problems) != 4 {
+	if len(problems) != 8 {
 		t.Errorf("got:\n%s", &text)
 	}
 }

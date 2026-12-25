@@ -1,0 +1,43 @@
+package provisioning
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"uuid"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/audit"
+)
+
+// SetLimits changes how much a tenant can store. A quota below what is stored already
+// deletes nothing; it only stops further uploads.
+func (s *Service) SetLimits(ctx context.Context, slug string, quotaGB, maxFileMB int64) error {
+	if quotaGB < 0 || quotaGB > 1<<20 || maxFileMB < 1 || maxFileMB > 1024 {
+		return errors.New("the quota must be 0 to 1048576 GB, the largest file 1 to 1024 MB")
+	}
+	return s.changePlatform(ctx, slug, "files.limits_changed", map[string]any{"quota_gb": quotaGB, "max_file_mb": maxFileMB},
+		`quota = $2, max_file_size = $3, updated_at = now()`, quotaGB<<30, maxFileMB<<20)
+}
+
+// CheckNow lets the worker compare the files of a tenant within a minute, instead of the
+// next time in its daily plan.
+func (s *Service) CheckNow(ctx context.Context, slug string) error {
+	return s.changePlatform(ctx, slug, "files.check_requested", nil, `check_due_at = now()`)
+}
+
+func (s *Service) changePlatform(ctx context.Context, slug, action string, details map[string]any, set string, args ...any) error {
+	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		var tenant uuid.UUID
+		err := tx.QueryRow(ctx, `UPDATE file_platforms SET `+set+` WHERE tenant_id = (SELECT id FROM tenants WHERE slug = $1) RETURNING tenant_id`,
+			append([]any{slug}, args...)...).Scan(&tenant)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("there is no tenant %s with files", slug)
+		}
+		if err != nil {
+			return err
+		}
+		return audit.Write(ctx, tx, audit.Event{Tenant: tenant, Actor: audit.Operator, Action: action, ResourceType: "tenant", ResourceID: tenant.String(), Details: details})
+	})
+}

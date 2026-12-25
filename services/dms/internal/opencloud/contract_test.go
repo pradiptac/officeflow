@@ -214,3 +214,52 @@ func TestContractNoWebsite(t *testing.T) {
 		t.Error("OpenCloud shows its own website")
 	}
 }
+
+// The daily comparison depends on complete lists with the same IDs and sizes.
+func TestContractList(t *testing.T) {
+	p, folder := connect(t, "dev"), "contract-list-"+rand.Text()
+	want := map[string]opencloud.Entry{}
+	for _, size := range []int{0, 1, 5000} {
+		name := rand.Text()
+		id, err := p.daily.Put(t.Context(), p.space, folder, name, bytes.NewReader(make([]byte, size)), int64(size))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[id] = opencloud.Entry{ID: id, Name: name, Size: int64(size)}
+	}
+	entries, err := p.daily.List(t.Context(), p.space, folder)
+	if err != nil || len(entries) != len(want) {
+		t.Fatalf("%+v, %v", entries, err)
+	}
+	for _, e := range entries {
+		if e != want[e.ID] {
+			t.Errorf("got %+v, want %+v", e, want[e.ID])
+		}
+	}
+	root, err := p.daily.List(t.Context(), p.space)
+	found := false
+	for _, e := range root {
+		found = found || e.Name == folder && e.Folder
+	}
+	if err != nil || !found {
+		t.Errorf("the folder is not in the list: %+v, %v", root, err)
+	}
+	if _, err := p.daily.List(t.Context(), p.space, rand.Text()); !errors.Is(err, opencloud.ErrNotFound) {
+		t.Errorf("unknown folder: %v", err)
+	}
+	for id := range want {
+		if err := errors.Join(p.daily.Trash(t.Context(), id), p.operator.Purge(t.Context(), id)); err != nil {
+			t.Error(err)
+		}
+	}
+	if left, err := p.daily.List(t.Context(), p.space, folder); err != nil || len(left) != 0 {
+		t.Errorf("after deleting: %+v, %v", left, err)
+	}
+	if err := p.daily.TrashByName(t.Context(), p.space, folder); err != nil {
+		t.Error(err)
+	}
+	// Another tenant's account gets no list.
+	if _, err := connect(t, "demo").daily.List(t.Context(), p.space); err == nil {
+		t.Error("the space of dev can be listed at demo")
+	}
+}
