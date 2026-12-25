@@ -2,3 +2,5 @@ node_modules
 .next
 **/*.test.ts
 .env*
+e2e
+playwright.config.ts

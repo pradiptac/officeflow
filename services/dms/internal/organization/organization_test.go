@@ -161,7 +161,7 @@ func TestNobodyReachesOverTheFence(t *testing.T) {
 		"PUT /roles/{id}":                {"name": "Taken over", "permissions": []string{"roles.manage"}},
 		"POST /role-grants":              {"role_id": role, "user_id": outsider.id},
 	}
-	openToAll := map[string]bool{"GET /users": true, "GET /departments": true, "GET /groups": true}
+	openToAll := map[string]bool{"GET /users": true, "GET /departments": true, "GET /groups": true, "GET /groups/{id}": true}
 	for _, route := range s.routes {
 		method, pattern, _ := strings.Cut(strings.Replace(route.Pattern, "/api/v1", "", 1), " ")
 		name := method + " " + pattern
@@ -369,6 +369,11 @@ func TestGrants(t *testing.T) {
 		if what == "group" {
 			code, _ = p.call("POST", "/groups", obj{"name": fmt.Sprint("g", n)})
 		} else {
+			for _, d := range p.want("200", "GET", "/departments", nil)["departments"].([]any) {
+				if d := d.(obj); d["id"] == department && d["can_manage"] != expected {
+					t.Errorf("the list says can_manage=%v for %s, want %v", d["can_manage"], department, expected)
+				}
+			}
 			code, _ = p.call("PATCH", "/departments/"+department, obj{"name": fmt.Sprint("d", n)})
 		}
 		if (code/100 == 2) != expected || (!expected && code != 403) {
@@ -378,6 +383,10 @@ func TestGrants(t *testing.T) {
 
 	// For one department: also below it, but not elsewhere and not for the whole tenant.
 	g := a.admin.create("/role-grants", obj{"role_id": role, "user_id": ada.id, "department_id": sales})
+	list := a.admin.want("200", "GET", "/role-grants?role="+role, nil)["grants"].([]any)
+	if len(list) != 1 || list[0].(obj)["user_name"] != "ada" || list[0].(obj)["department_name"] != "Sales" || list[0].(obj)["group_name"] != nil || list[0].(obj)["id"] != g {
+		t.Errorf("grants of the role: %v", list)
+	}
 	may(ada, true, "department", sales)
 	may(ada, true, "department", north)
 	may(ada, false, "department", legal)

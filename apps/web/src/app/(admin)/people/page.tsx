@@ -1,0 +1,84 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ApiButton, ApiForm } from "@/components/api-form";
+import styles from "@/components/ui.module.css";
+import { load } from "@/lib/api";
+import { signedIn } from "@/lib/me";
+import type { Page, User } from "@/lib/types";
+
+export const metadata: Metadata = { title: "People" };
+
+type Props = { searchParams: Promise<{ q?: string | string[]; cursor?: string | string[] }> };
+
+export default async function People({ searchParams }: Props) {
+  const params = await searchParams;
+  const query = new URLSearchParams({ q: String(params.q ?? ""), cursor: String(params.cursor ?? "") });
+  const [{ me, may }, { users, next_cursor }] = await Promise.all([signedIn(), load<Page<"users", User>>(`/users?${query}`)]);
+  const q = query.get("q") ?? "";
+  const manage = may("users.manage");
+  return (
+    <>
+      <h1>People</h1>
+      <p className={styles.intro}>Everyone with an account at {me.tenant.name}.</p>
+
+      {manage && (
+        <section className={styles.section}>
+          <h2>Invite a person</h2>
+          <ApiForm method="POST" path="/users/invitations" submit="Send invitation" done="Invitation sent. The link in it works for three days." inline>
+            <label className={styles.field}>
+              Email address
+              <input type="email" name="email" required maxLength={254} autoComplete="off" />
+            </label>
+          </ApiForm>
+        </section>
+      )}
+
+      <section className={styles.section} aria-labelledby="all">
+        <h2 id="all">{q ? `Matches for “${q}”` : "All people"}</h2>
+        <form className={styles.inlineForm} role="search">
+          <label className={styles.field}>
+            Name or email address
+            <input type="search" name="q" defaultValue={q} />
+          </label>
+          <button className={styles.quiet}>Search</button>
+        </form>
+        {users.length === 0 ? (
+          <p className={styles.empty}>Nobody matches. Check the spelling, or search for a part of the name.</p>
+        ) : (
+          <ul className={styles.list}>
+            {users.map((user) => <Person key={user.id} user={user} manage={manage && user.id !== me.user.id} />)}
+          </ul>
+        )}
+        {next_cursor && <Link className={styles.next} href={`/people?${new URLSearchParams({ q, cursor: next_cursor })}`}>Next page</Link>}
+      </section>
+    </>
+  );
+}
+
+function Person({ user, manage }: { user: User; manage: boolean }) {
+  const name = user.name || user.email;
+  const path = `/users/${user.id}`;
+  return (
+    <li className={styles.row}>
+      <span className={styles.what}>
+        {name}
+        {user.name && <small>{user.email}</small>}
+      </span>
+      {user.status === "invited" && <span className={styles.mark}>Invited</span>}
+      {user.status === "disabled" && <span className={styles.mark} data-tone="bad">Disabled</span>}
+      {manage && (user.status === "disabled" ? (
+        <ApiButton method="PATCH" path={path} body={{ status: "active" }} label="Enable" about={name} />
+      ) : (
+        <ApiButton
+          method="PATCH"
+          path={path}
+          body={{ status: "disabled" }}
+          label="Disable"
+          about={name}
+          question={`Disable ${name}?`}
+          detail="They are signed out at once and cannot sign in again until somebody enables them. Nothing is deleted."
+        />
+      ))}
+    </li>
+  );
+}

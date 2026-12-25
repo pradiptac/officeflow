@@ -54,6 +54,44 @@ func Can(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permission stri
 	return allowed, nil
 }
 
+// Departments returns every department for which Can would allow the permission. It reads
+// them all at once, for lists; a test compares both answers.
+func Departments(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permission string) (map[uuid.UUID]bool, error) {
+	rows, err := tx.Query(ctx, `
+		WITH RECURSIVE effects AS (
+			SELECT g.department_id, g.effect FROM role_grants g JOIN roles r ON r.tenant_id = g.tenant_id AND r.id = g.role_id
+			WHERE g.tenant_id = $1
+				AND (g.expires_at IS NULL OR g.expires_at > now())
+				AND (g.user_id = $2 OR g.group_id IN (SELECT group_id FROM group_members WHERE tenant_id = $1 AND user_id = $2))
+				AND (r.administrator OR EXISTS (SELECT FROM role_permissions p WHERE p.tenant_id = $1 AND p.role_id = r.id AND p.permission = $3))
+			UNION ALL
+			SELECT department_id, 'allow' FROM department_members
+			WHERE $3 = 'departments.manage' AND tenant_id = $1 AND user_id = $2 AND manager
+		), own AS (
+			SELECT d.id, d.parent_id,
+				EXISTS (SELECT FROM effects e WHERE e.effect = 'allow' AND (e.department_id IS NULL OR e.department_id = d.id)) AS allowed,
+				EXISTS (SELECT FROM effects e WHERE e.effect = 'deny' AND (e.department_id IS NULL OR e.department_id = d.id)) AS denied
+			FROM departments d WHERE d.tenant_id = $1
+		), tree AS (
+			SELECT id, allowed, denied FROM own WHERE parent_id IS NULL
+			UNION ALL
+			SELECT o.id, o.allowed OR t.allowed, o.denied OR t.denied FROM own o JOIN tree t ON o.parent_id = t.id
+		)
+		SELECT id FROM tree WHERE allowed AND NOT denied`, tenant, user, permission)
+	if err != nil {
+		return nil, fmt.Errorf("list departments with permission: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, fmt.Errorf("list departments with permission: %w", err)
+	}
+	allowed := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		allowed[id] = true
+	}
+	return allowed, nil
+}
+
 // HoldsRole tells whether a user has any role, directly or through a group.
 func HoldsRole(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID) (holds bool, err error) {
 	err = tx.QueryRow(ctx, `

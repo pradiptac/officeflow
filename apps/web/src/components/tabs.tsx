@@ -1,0 +1,37 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
+import styles from "./ui.module.css";
+
+const tabs = [
+  { href: "/", label: "Start" },
+  { href: "/people", label: "People" },
+  { href: "/departments", label: "Departments" },
+  { href: "/groups", label: "Groups" },
+  { href: "/roles", label: "Roles", needs: "roles.manage" },
+] as const;
+
+/** The register: the open tab belongs to the sheet below it. */
+export function Tabs({ permissions }: { permissions: string[] }) {
+  const path = usePathname();
+  const nav = useRef<HTMLElement>(null);
+
+  // On a narrow screen the open tab may be outside the visible part.
+  useEffect(() => {
+    nav.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [path]);
+
+  return (
+    <nav ref={nav} aria-label="Main" className={styles.tabs}>
+      {tabs.map((tab) => {
+        if ("needs" in tab && !permissions.includes(tab.needs)) {
+          return null;
+        }
+        const open = path === tab.href || (tab.href !== "/" && path.startsWith(`${tab.href}/`));
+        return <Link key={tab.href} href={tab.href} className={styles.tab} aria-current={open ? "page" : undefined}>{tab.label}</Link>;
+      })}
+    </nav>
+  );
+}

@@ -60,8 +60,8 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with: { package_json_file: apps/web/package.json }
       - run: make dev
+      - run: make install-web e2e
       - run: make smoke
-      - run: make scan-images
-      - run: make install-web licences
+      - run: make scan-images licences
       - if: failure()
         run: docker compose ps --all; docker compose logs --tail 40

@@ -10,7 +10,7 @@ OUT := .build
 IN_REPO := docker run --rm -v "$(CURDIR):/repo:ro" -w /repo
 WITH_DOCKER := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
 
-.PHONY: help dev tenants stop reset smoke check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
+.PHONY: help dev tenants stop reset smoke e2e check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
 	vulnerabilities vulnerabilities-api vulnerabilities-web secrets scan-images licences
 
 help: ## Show this list
@@ -35,6 +35,9 @@ reset: ## Stop everything and delete all development data, after a question
 
 smoke: ## Test the running stack, including failures
 	scripts/smoke.py
+
+e2e: ## Test the pages of the running stack in a real browser; needs Chrome or CHROMIUM_PATH
+	cd apps/web && pnpm exec playwright test --trace off
 
 check: lint test vulnerabilities secrets ## Everything that needs no running stack
 

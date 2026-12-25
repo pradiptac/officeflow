@@ -19,6 +19,8 @@ type department struct {
 	Name     string      `json:"name"`
 	Managers []uuid.UUID `json:"managers"`
 	Members  int         `json:"members"`
+	// For the website, to show only what works. Every request is checked again.
+	CanManage bool `json:"can_manage" db:"-"`
 }
 
 // listDepartments returns all of them, because a tree cannot be shown in parts.
@@ -32,7 +34,13 @@ func (s *Service) listDepartments(w http.ResponseWriter, r *http.Request) error 
 		if err != nil {
 			return err
 		}
-		departments, err = pgx.CollectRows(rows, pgx.RowToStructByPos[department])
+		if departments, err = pgx.CollectRows(rows, pgx.RowToStructByPos[department]); err != nil {
+			return err
+		}
+		allowed, err := access.Departments(c, c.Tx, c.tenant, c.user, access.ManageDepartments)
+		for i := range departments {
+			departments[i].CanManage = allowed[departments[i].ID]
+		}
 		return err
 	})
 	if err != nil {
@@ -56,7 +64,7 @@ func (s *Service) createDepartment(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	d := department{ID: uuid.NewV7(), ParentID: in.ParentID, Name: name, Managers: []uuid.UUID{}}
+	d := department{ID: uuid.NewV7(), ParentID: in.ParentID, Name: name, Managers: []uuid.UUID{}, CanManage: true}
 	err = s.change(r, func(c call) error {
 		if err := c.place(in.ParentID); err != nil {
 			return err

@@ -1,0 +1,342 @@
+.shell {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1rem clamp(0.5rem, 3vw, 2rem) 3rem;
+}
+
+.skip {
+  position: absolute;
+  left: -100vw;
+}
+
+.skip:focus {
+  left: 1rem;
+  z-index: 1;
+  padding: 0.5rem 1rem;
+  background: var(--sheet);
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 0.25rem 1.25rem;
+}
+
+.tenant {
+  font-size: 1.25rem;
+  font-weight: 650;
+}
+
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* Register tabs: the open one has the colour of the sheet and covers its edge. */
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  overflow-x: auto;
+  padding: 0.25rem 0.25rem 0;
+}
+
+.tab {
+  flex: none;
+  padding: 0.625rem 1.25rem 0.75rem;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 0.5rem 0.5rem 0 0;
+  background: var(--tab);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.tab:hover {
+  text-decoration: underline;
+}
+
+.tab[aria-current] {
+  position: relative;
+  background: var(--sheet);
+  font-weight: 650;
+  box-shadow: 0 1px 0 var(--sheet);
+}
+
+.sheet {
+  border: 1px solid var(--line);
+  background: var(--sheet);
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  min-height: 60vh;
+}
+
+.sheet:focus {
+  outline: 0;
+}
+
+.sheet h1 {
+  font-size: 1.75rem;
+  line-height: 1.25;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.intro {
+  margin-top: 0.5rem;
+  max-width: 38rem;
+  color: var(--muted);
+}
+
+.back {
+  display: inline-block;
+  margin-bottom: 1rem;
+}
+
+.section {
+  margin-top: 2.5rem;
+}
+
+.section > h2 {
+  font-size: 1.125rem;
+  margin-bottom: 0.75rem;
+}
+
+.form,
+.inlineForm {
+  display: flex;
+  gap: 1rem;
+}
+
+.form {
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 28rem;
+}
+
+.inlineForm {
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.form .field {
+  width: 100%;
+}
+
+.inlineForm + .list {
+  margin-top: 1.25rem;
+}
+
+.inlineForm [role="status"] {
+  flex-basis: 100%;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-weight: 600;
+}
+
+.field input,
+.field select {
+  width: 100%;
+  min-width: min(16rem, 75vw);
+  min-height: 2.75rem;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--field);
+  border-radius: 0.25rem;
+  background: var(--sheet);
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+}
+
+.field input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.choices {
+  border: 0;
+  padding: 0;
+}
+
+.choices legend {
+  font-weight: 600;
+  padding: 0;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+}
+
+.check input {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  accent-color: var(--action);
+}
+
+.primary,
+.danger,
+.quiet {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--action);
+  border-radius: 0.25rem;
+  background: var(--action);
+  color: var(--on-action);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.danger {
+  border-color: var(--error);
+  background: var(--error);
+  color: var(--on-error);
+}
+
+.quiet {
+  border-color: var(--field);
+  background: none;
+  color: var(--action);
+}
+
+.primary[aria-disabled="true"],
+.danger[aria-disabled="true"],
+.quiet[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.shell :focus-visible,
+.dialog :focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
+}
+
+.problem {
+  color: var(--error);
+}
+
+.done {
+  color: var(--ok);
+}
+
+.problem:empty,
+.done:empty {
+  display: none;
+}
+
+.list {
+  list-style: none;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  min-height: 3.5rem;
+  padding: 0.375rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.what {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.what small {
+  display: block;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+.mark {
+  padding: 0.125rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.mark[data-tone="bad"] {
+  color: var(--error);
+}
+
+.empty {
+  padding: 1rem 0;
+  color: var(--muted);
+}
+
+.next {
+  display: inline-block;
+  margin-top: 1rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.dialog {
+  margin: auto;
+  width: min(28rem, calc(100vw - 2rem));
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--sheet);
+  color: var(--text);
+}
+
+.dialog::backdrop {
+  background: rgb(10 16 26 / 0.55);
+}
+
+.dialog h2 {
+  font-size: 1.25rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.dialog p {
+  margin-top: 0.5rem;
+}
+
+.tree,
+.tree ul {
+  list-style: none;
+  padding-left: 0;
+}
+
+.tree ul {
+  margin-left: 0.5rem;
+  padding-left: 1.25rem;
+  border-left: 1px solid var(--line);
+}
+
+.tree a {
+  display: inline-block;
+  padding: 0.5rem 0;
+  overflow-wrap: anywhere;
+}
+
+.tree small {
+  font-size: 0.9375rem;
+  color: var(--muted);
+}

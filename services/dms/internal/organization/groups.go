@@ -42,6 +42,24 @@ func (s *Service) listGroups(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (s *Service) getGroup(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r, "id")
+	if err != nil {
+		return err
+	}
+	var g group
+	err = s.read(r, func(c call) error {
+		return noRows(c.QueryRow(c, `
+			SELECT id, name, (SELECT count(*) FROM group_members m WHERE m.tenant_id = $1 AND m.group_id = g.id)
+			FROM groups g WHERE tenant_id = $1 AND id = $2`, c.tenant, id).Scan(&g.ID, &g.Name, &g.Members))
+	})
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, g)
+	return nil
+}
+
 func readName(w http.ResponseWriter, r *http.Request) (string, error) {
 	var in struct{ Name string }
 	if err := httpapi.ReadJSON(w, r, &in); err != nil {

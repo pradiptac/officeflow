@@ -178,8 +178,19 @@ type grant struct {
 	ExpiresAt    *time.Time `json:"expires_at"`
 }
 
+type listedGrant struct {
+	grant
+	UserName       *string `json:"user_name"`
+	GroupName      *string `json:"group_name"`
+	DepartmentName *string `json:"department_name"`
+}
+
 func (s *Service) listGrants(w http.ResponseWriter, r *http.Request) error {
 	limit, after, err := page(r)
+	if err != nil {
+		return err
+	}
+	role, err := queryID(r, "role")
 	if err != nil {
 		return err
 	}
@@ -189,24 +200,29 @@ func (s *Service) listGrants(w http.ResponseWriter, r *http.Request) error {
 			return httpapi.Invalid("cursor is not valid.")
 		}
 	}
-	var grants []grant
+	var grants []listedGrant
 	err = s.read(r, func(c call) error {
 		if err := c.require(access.ManageRoles); err != nil {
 			return err
 		}
 		rows, err := c.Query(c, `
-			SELECT id, role_id, user_id, group_id, department_id, effect, expires_at FROM role_grants
-			WHERE tenant_id = $1 AND id > $2 ORDER BY id LIMIT $3`, c.tenant, last, limit+1)
+			SELECT g.id, g.role_id, g.user_id, g.group_id, g.department_id, g.effect, g.expires_at,
+				coalesce(nullif(u.display_name, ''), u.email), gr.name, d.name
+			FROM role_grants g
+			LEFT JOIN users u ON u.tenant_id = g.tenant_id AND u.id = g.user_id
+			LEFT JOIN groups gr ON gr.tenant_id = g.tenant_id AND gr.id = g.group_id
+			LEFT JOIN departments d ON d.tenant_id = g.tenant_id AND d.id = g.department_id
+			WHERE g.tenant_id = $1 AND g.id > $2 AND ($4::uuid IS NULL OR g.role_id = $4) ORDER BY g.id LIMIT $3`, c.tenant, last, limit+1, role)
 		if err != nil {
 			return err
 		}
-		grants, err = pgx.CollectRows(rows, pgx.RowToStructByPos[grant])
+		grants, err = pgx.CollectRows(rows, pgx.RowToStructByPos[listedGrant])
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	grants, next := cut(grants, limit, func(g grant) string { return g.ID.String() })
+	grants, next := cut(grants, limit, func(g listedGrant) string { return g.ID.String() })
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"grants": grants, "next_cursor": next})
 	return nil
 }

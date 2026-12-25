@@ -1,5 +1,4 @@
 :root {
-  --background: #ffffff;
   --text: #1a2230;
   --muted: #4d5868;
   --line: #d5dbe3;
@@ -8,11 +7,15 @@
   --error: #b3261e;
   --action: #1f56a8;
   --on-action: #ffffff;
+  --on-error: #ffffff;
+  --desk: #e3e9ef;
+  --tab: #cfd9e3;
+  --sheet: #ffffff;
+  --field: #6f7b8c;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #12161d;
     --text: #e8ecf2;
     --muted: #a7b1c0;
     --line: #323b49;
@@ -21,6 +24,11 @@
     --error: #f28b82;
     --action: #9cc1f7;
     --on-action: #10233f;
+    --on-error: #3b0a06;
+    --desk: #12161d;
+    --tab: #242d3a;
+    --sheet: #1a212c;
+    --field: #8592a5;
   }
 }
 
@@ -30,8 +38,24 @@
 }
 
 body {
-  background: var(--background);
+  background: var(--desk);
   color: var(--text);
   font-family: system-ui, sans-serif;
   line-height: 1.5;
+}
+
+a {
+  color: var(--action);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] {
+    animation: appear 120ms ease-out;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
 }

@@ -4,8 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getSession } from "./session";
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({}));
 
-const me = { user: { id: "1", email: "ada@acme.example", name: "Ada" }, tenant: { slug: "acme", name: "Acme" } };
+const me = { user: { id: "1", email: "ada@acme.example", name: "Ada" }, tenant: { slug: "acme", name: "Acme" }, permissions: [] };
 let server: Server;
 let received: IncomingHttpHeaders;
 let answer: { status: number; body: string };

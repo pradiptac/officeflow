@@ -1,5 +1,6 @@
-import { headers } from "next/headers";
-import { getSession } from "@/lib/session";
+import { Shell } from "@/components/shell";
+import ui from "@/components/ui.module.css";
+import { currentSession } from "@/lib/session";
 import { getSystemStatus, type SystemStatus } from "@/lib/system-status";
 import styles from "./page.module.css";
 
@@ -19,28 +20,16 @@ const signInProblems = new Map([
 type Props = { searchParams: Promise<{ sign_in?: string | string[] }> };
 
 export default async function Home({ searchParams }: Props) {
-  const requested = await headers();
-  const [status, session] = await Promise.all([
-    getSystemStatus(),
-    getSession(requested.get("host") ?? "", requested.get("cookie") ?? ""),
-  ]);
+  const [status, session] = await Promise.all([getSystemStatus(), currentSession()]);
 
   if (session.state === "signed-in") {
-    const { user, tenant } = session.me;
+    const { me } = session;
     return (
-      <main className={styles.page}>
-        <header className={styles.bar}>
-          <h1 className={styles.product}>{tenant.name}</h1>
-          <form action="/api/v1/auth/logout" method="post">
-            <button className={styles.secondary}>Sign out</button>
-          </form>
-        </header>
+      <Shell me={me}>
         {status !== "ok" && <Status status={status} />}
-        <section className={styles.section}>
-          <h2 className={styles.title}>{user.name ? `Welcome, ${user.name}` : "Welcome"}</h2>
-          <p className={styles.detail}>You are signed in as {user.email}.</p>
-        </section>
-      </main>
+        <h1>{me.user.name ? `Welcome, ${me.user.name}` : "Welcome"}</h1>
+        <p className={ui.intro}>You are signed in as {me.user.email}.</p>
+      </Shell>
     );
   }
 

@@ -45,8 +45,13 @@ make check
 make smoke
 ```
 
+```bash
+make e2e
+```
+
 `make check` runs what needs no running stack. `make smoke` tests the running stack and
-stops services to see what happens. Run `make` for all commands.
+stops services to see what happens. `make e2e` uses the pages in Chrome like a person;
+set `CHROMIUM_PATH` to use another Chromium. Run `make` for all commands.
 
 For fast reloading of the website while the stack runs:
 

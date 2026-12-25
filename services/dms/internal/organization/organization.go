@@ -61,6 +61,7 @@ func (s *Service) Routes() []httpapi.Route {
 
 		{Pattern: "GET /api/v1/groups", Handler: s.listGroups},
 		{Pattern: "POST /api/v1/groups", Handler: s.createGroup},
+		{Pattern: "GET /api/v1/groups/{id}", Handler: s.getGroup},
 		{Pattern: "PATCH /api/v1/groups/{id}", Handler: s.renameGroup},
 		{Pattern: "DELETE /api/v1/groups/{id}", Handler: s.deleteGroup},
 		{Pattern: "POST /api/v1/groups/{id}/members", Handler: s.addGroupMember},

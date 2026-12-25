@@ -167,7 +167,7 @@ connection pool; tests cover this, and they fail when the protection is removed.
 across tenants, such as creating one, need their own narrow way in; designed in M2.
 Row Level Security is the second layer. Queries still filter by tenant themselves.
 
-## ADR-014: Login, sessions and tenant administration — Proposed
+## ADR-014: Login, sessions and tenant administration — Accepted (owner, 2026-12-25)
 **Decision.**
 - *Tenant.* The host name selects it: `https://acme.dms.example`. It gives no rights.
 - *Login.* Code flow with PKCE and nonce, handled by the API. The DMS identifies itself
@@ -189,7 +189,7 @@ stored passwords per tenant there is nothing to rotate for each of them.
 **Consequence.** After a change of `DMS_SECRET` everybody logs in again and
 `tenantctl sync` must run. The web interface for operators comes in M10.
 
-## ADR-015: Roles and permissions — Proposed
+## ADR-015: Roles and permissions — Accepted (owner, 2026-12-25)
 **Decision.** Without a grant the answer is no. A grant gives a role
 - to a user or a group,
 - for the whole tenant or for one department and everything below it,

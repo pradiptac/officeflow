@@ -1,7 +1,8 @@
 # Status
 
-**Current milestone:** M2, login, tenants and organization, in progress
-**Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`)
+**Current milestone:** none in progress; M3 is next
+**Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
+M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`)
 **Last updated:** 2026-12-25
 
 ## Done in M1
@@ -17,13 +18,14 @@
 - `tenantctl` creates, suspends and activates tenants; invitations by email.
 - Sign-in page, Content Security Policy, refusal of requests from other websites.
 - API for users, departments, groups, roles and permissions (ADR-015).
+- Pages for people, departments, groups and roles; `make e2e` tests them in a real browser.
 
 ## Blockers
-- None. ADR-014 and ADR-015 need approval. The backup lifetime (ADR-010) must be chosen
+- None. The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-M2 step 3: administration pages for users, departments, groups and roles. Then M2 is done.
+After approval by the owner: plan M3.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

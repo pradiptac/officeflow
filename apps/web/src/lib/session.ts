@@ -1,11 +1,8 @@
 import "server-only";
-import { request } from "node:http";
-import { request as secureRequest } from "node:https";
-
-export type Me = {
-  user: { id: string; email: string; name: string };
-  tenant: { slug: string; name: string };
-};
+import { headers } from "next/headers";
+import { cache } from "react";
+import { get } from "./api";
+import type { Me } from "./types";
 
 export type Session =
   | { state: "signed-in"; me: Me }
@@ -13,17 +10,16 @@ export type Session =
   | { state: "no-tenant" } // nobody has this address
   | { state: "failed" };
 
-/**
- * Asks the DMS API who is logged in. The API decides by host name and cookie, so both
- * are passed on. fetch() cannot be used: it does not allow a different host name.
- */
+/** The session of the current request, asked only once per page. */
+export const currentSession = cache(async () => {
+  const requested = await headers();
+  return getSession(requested.get("host") ?? "", requested.get("cookie") ?? "");
+});
+
+/** Asks the DMS API who is logged in. Never throws because of the API. */
 export async function getSession(host: string, cookie: string): Promise<Session> {
-  const base = process.env.DMS_API_URL;
-  if (!base) {
-    throw new Error("DMS_API_URL is not set");
-  }
   try {
-    const { status, body } = await get(new URL("/api/v1/me", base), { host, cookie });
+    const { status, body } = await get("/api/v1/me", host, cookie);
     if (status === 401) {
       return { state: "signed-out" };
     }
@@ -41,23 +37,7 @@ export async function getSession(host: string, cookie: string): Promise<Session>
   return { state: "failed" };
 }
 
-function get(url: URL, headers: Record<string, string>): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const send = url.protocol === "https:" ? secureRequest : request;
-    // Longer than the 5 seconds the API waits for Keycloak.
-    send(url, { headers, signal: AbortSignal.timeout(8000) }, (response) => {
-      let body = "";
-      response.setEncoding("utf8");
-      response.on("data", (part: string) => (body += part));
-      response.on("end", () => resolve({ status: response.statusCode ?? 0, body }));
-      response.on("error", reject);
-    })
-      .on("error", reject)
-      .end();
-  });
-}
-
 function isMe(value: unknown): value is Me {
   const me = value as Partial<Me> | null;
-  return typeof me?.user?.email === "string" && typeof me.user.name === "string" && typeof me.tenant?.name === "string";
+  return typeof me?.user?.email === "string" && typeof me.user.name === "string" && typeof me.tenant?.name === "string" && Array.isArray(me.permissions);
 }

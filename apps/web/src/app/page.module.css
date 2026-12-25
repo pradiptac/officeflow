@@ -4,23 +4,11 @@
   padding: clamp(2rem, 12vh, 8rem) 1.5rem 2rem;
 }
 
-.bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
-}
-
 .product {
   font-size: 1rem;
   font-weight: 600;
   color: var(--muted);
   margin-bottom: 1.5rem;
-}
-
-.bar .product {
-  margin-bottom: 0;
 }
 
 .section {
@@ -59,8 +47,7 @@
   border-radius: 0.375rem;
 }
 
-.primary,
-.secondary {
+.primary {
   display: inline-block;
   padding: 0.625rem 1.25rem;
   border: 1px solid var(--action);
@@ -77,13 +64,7 @@
   color: var(--on-action);
 }
 
-.secondary {
-  background: none;
-  color: var(--action);
-}
-
-.primary:focus-visible,
-.secondary:focus-visible {
+.primary:focus-visible {
   outline: 3px solid var(--action);
   outline-offset: 2px;
 }

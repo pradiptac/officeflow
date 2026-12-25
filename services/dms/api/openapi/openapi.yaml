@@ -196,6 +196,12 @@ paths:
   /api/v1/groups/{id}:
     parameters:
       - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: getGroup
+      summary: One group
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Group" } } } }
+        default: { $ref: "#/components/responses/Error" }
     patch:
       operationId: renameGroup
       summary: Rename a group
@@ -270,6 +276,7 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/limit" }
         - { $ref: "#/components/parameters/cursor" }
+        - { name: role, in: query, schema: { type: string, format: uuid } }
       responses:
         "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/GrantPage" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -335,13 +342,14 @@ components:
         mail_sent: { type: boolean, description: false if the person already has a password }
     Department:
       type: object
-      required: [id, parent_id, name, managers, members]
+      required: [id, parent_id, name, managers, members, can_manage]
       properties:
         id: { type: string, format: uuid }
         parent_id: { type: [string, "null"], format: uuid }
         name: { $ref: "#/components/schemas/Name" }
         managers: { type: array, items: { type: string, format: uuid } }
         members: { type: integer, description: Number of direct members }
+        can_manage: { type: boolean, description: Whether the logged-in user may change it }
     Group:
       type: object
       required: [id, name, members]
@@ -375,6 +383,14 @@ components:
         department_id: { type: [string, "null"], format: uuid, description: "For this department and those below it. null: whole tenant" }
         effect: { enum: [allow, deny], default: allow }
         expires_at: { type: [string, "null"], format: date-time }
+    ListedGrant:
+      allOf:
+        - { $ref: "#/components/schemas/Grant" }
+        - type: object
+          properties:
+            user_name: { type: [string, "null"], description: Email address before the first login }
+            group_name: { type: [string, "null"] }
+            department_name: { type: [string, "null"] }
     UserPage:
       type: object
       required: [users, next_cursor]
@@ -391,7 +407,7 @@ components:
       type: object
       required: [grants, next_cursor]
       properties:
-        grants: { type: array, items: { $ref: "#/components/schemas/Grant" } }
+        grants: { type: array, items: { $ref: "#/components/schemas/ListedGrant" } }
         next_cursor: { type: [string, "null"], description: "null: this was the last page" }
     Me:
       type: object

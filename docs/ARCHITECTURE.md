@@ -1,7 +1,7 @@
 # Architecture
 
 State: M2. Built so far: login, tenants, users, departments, groups and permissions in
-the API, a sign-in page, tenant separation in the database, and the development stack. Workers follow when they have work to do.
+the API, the website with sign-in and administration pages, tenant separation in the database, and the development stack. Workers follow when they have work to do.
 Reasons for each choice are in `docs/DECISIONS.md`; threats are in `docs/SECURITY.md`.
 
 ## Overview
