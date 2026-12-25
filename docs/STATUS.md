@@ -124,12 +124,20 @@ M7, search, OCR and processing (`docs/milestones/M07-search.md`)
 - The worker draws the pages with PDFium in WebAssembly. `DMS_PAGES_PARALLEL` says how many files at once.
 - `can_download` on documents, shares and links in the API. The list of visits shows a code for unknown visitors.
 
+## Done in M8, part C
+- Comments on documents, also while a workflow is running: everybody who can see a document reads them, and a share can
+  leave out writing (ADR-031). Removed ones leave a trace without the text.
+- Messages about comments on the page "Messages" and by email, one until it is read. `PUT /api/v1/notification-settings`
+  now needs `email_comments`, and `instance_id` of a message can be null.
+- Texts with several lines accept special spaces and invisible joiners, which word processors and several languages use.
+
 ## Blockers
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-After approval of ADR-030: M8, part C, comments on documents.
+After approval of ADR-031: the owner decides whether M8 gets part D, editing Office files in the browser. Without it M8 is
+finished and M9 (retention, archive and legal hold) begins.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

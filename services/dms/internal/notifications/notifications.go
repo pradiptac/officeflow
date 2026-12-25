@@ -28,16 +28,20 @@ const (
 	Overdue  = "overdue"  // an answer is late
 	Stuck    = "stuck"    // nobody was found for a step
 	Finished = "finished" // a workflow has ended
+	Comment  = "comment"  // somebody has written about a document
 )
 
-// About says what a message is about. From is who gave somebody a task, if a person did.
+// About says what a message is about: a workflow or a comment. From is who gave somebody a
+// task, if a person did.
 type About struct {
-	Document, Instance uuid.UUID
-	Step, Task, From   *uuid.UUID
+	Document                            uuid.UUID
+	Instance, Step, Task, Comment, From *uuid.UUID
 }
 
 // Tell writes a message to each of the users, once, but not to the actor: whoever does
-// something sees it at once.
+// something sees it at once. About comments there is only one unread message for each person
+// and document. It stands for all that are written until it is read. For that the caller
+// has to lock the document.
 func Tell(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, actor *uuid.UUID, kind string, about About, users ...uuid.UUID) error {
 	var told []uuid.UUID
 	for _, user := range users {
@@ -47,10 +51,13 @@ func Tell(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, actor *uuid.UUID, ki
 		told = append(told, user)
 		if _, err := tx.Exec(ctx, `
 			WITH message AS (
-				INSERT INTO notifications (id, tenant_id, user_id, kind, document_id, instance_id, step_id, task_id, from_user_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+				INSERT INTO notifications (id, tenant_id, user_id, kind, document_id, instance_id, step_id, task_id, from_user_id, comment_id)
+				SELECT $1::uuid, $2::uuid, $3::uuid, $4::text, $5::uuid, $6::uuid, $7::uuid, $8::uuid, $9::uuid, $10::uuid
+				WHERE $4 <> 'comment' OR NOT EXISTS (SELECT FROM notifications WHERE tenant_id = $2 AND user_id = $3 AND document_id = $5 AND kind = 'comment' AND read_at IS NULL)
+				RETURNING tenant_id, id
 			)
-			INSERT INTO notification_emails (tenant_id, notification_id) VALUES ($2, $1)`,
-			uuid.NewV7(), tenant, user, kind, about.Document, about.Instance, about.Step, about.Task, about.From); err != nil {
+			INSERT INTO notification_emails (tenant_id, notification_id) SELECT tenant_id, id FROM message`,
+			uuid.NewV7(), tenant, user, kind, about.Document, about.Instance, about.Step, about.Task, about.From, about.Comment); err != nil {
 			return err
 		}
 	}
@@ -58,13 +65,19 @@ func Tell(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, actor *uuid.UUID, ki
 }
 
 // joins finds what a message n is about now.
-const joins = ` JOIN workflow_instances i ON i.tenant_id = n.tenant_id AND i.id = n.instance_id
+const joins = ` LEFT JOIN workflow_instances i ON i.tenant_id = n.tenant_id AND i.id = n.instance_id
 	JOIN documents d ON d.tenant_id = n.tenant_id AND d.id = n.document_id
 	LEFT JOIN workflow_steps s ON s.tenant_id = n.tenant_id AND s.id = n.step_id
-	LEFT JOIN workflow_tasks k ON k.tenant_id = n.tenant_id AND k.id = n.task_id `
+	LEFT JOIN workflow_tasks k ON k.tenant_id = n.tenant_id AND k.id = n.task_id
+	CROSS JOIN LATERAL (
+		SELECT count(*) AS written, (array_agg(m.author_id ORDER BY m.id))[1] AS first FROM document_comments m
+		WHERE n.kind = 'comment' AND m.tenant_id = n.tenant_id AND m.document_id = n.document_id AND m.id >= n.comment_id AND m.author_id <> n.user_id
+			AND m.removed_at IS NULL AND (n.read_at IS NULL OR m.created_at <= n.read_at)
+	) c `
 
 // current tells whether a message still matters. Somebody else may have done it meanwhile.
 const current = `CASE n.kind WHEN 'finished' THEN true
+	WHEN 'comment' THEN c.written > 0
 	WHEN 'stuck' THEN s.state = 'active' AND s.missing > 0
 	WHEN 'overdue' THEN s.state = 'active' AND coalesce(k.state = 'open', true)
 	ELSE k.state = 'open' END`
@@ -135,15 +148,16 @@ type Message struct {
 	Kind      string     `json:"kind"`
 	CreatedAt time.Time  `json:"created_at"`
 	Unread    bool       `json:"unread"`
-	Current   bool       `json:"current"`  // false: it has been settled meanwhile
-	Document  *document  `json:"document"` // null: the person can no longer see it
-	Instance  uuid.UUID  `json:"instance_id"`
+	Current   bool       `json:"current"`     // false: it has been settled meanwhile
+	Document  *document  `json:"document"`    // null: the person can no longer see it
+	Instance  *uuid.UUID `json:"instance_id"` // null: it is about a comment
 	Workflow  string     `json:"workflow"`
 	State     string     `json:"state"` // of the workflow
 	Step      string     `json:"step"`  // its name, or empty
 	DueAt     *time.Time `json:"due_at"`
 	Task      *task      `json:"task"`
-	From      *person    `json:"from"` // who gave them the task; null: the workflow
+	From      *person    `json:"from"`     // who gave them the task or wrote the first comment; null: the workflow
+	Comments  int        `json:"comments"` // how many came until it was read, without removed ones
 }
 
 const unread = `(n.read_at IS NULL AND ` + current + `)`
@@ -180,12 +194,12 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		rows, err := c.Query(c, `SELECT n.id, n.kind, n.created_at, `+unread+`, `+current+`, `+may+`, d.id, d.number, d.title, i.id, t.name, i.state, coalesce(s.name, ''), s.due_at,
-				k.kind, coalesce(k.escalated, false), nullif(k.for_user_id, k.user_id), coalesce(nullif(f.display_name, ''), f.email, ''), n.from_user_id, coalesce(nullif(g.display_name, ''), g.email, '')
+		rows, err := c.Query(c, `SELECT n.id, n.kind, n.created_at, `+unread+`, `+current+`, `+may+`, d.id, d.number, d.title, i.id, coalesce(t.name, ''), coalesce(i.state, ''), coalesce(s.name, ''), s.due_at,
+				k.kind, coalesce(k.escalated, false), nullif(k.for_user_id, k.user_id), coalesce(nullif(f.display_name, ''), f.email, ''), g.id, coalesce(nullif(g.display_name, ''), g.email, ''), c.written
 			FROM notifications n`+joins+`
-			JOIN workflow_templates t ON t.tenant_id = i.tenant_id AND t.id = i.template_id
+			LEFT JOIN workflow_templates t ON t.tenant_id = i.tenant_id AND t.id = i.template_id
 			LEFT JOIN users f ON f.tenant_id = k.tenant_id AND f.id = k.for_user_id
-			LEFT JOIN users g ON g.tenant_id = n.tenant_id AND g.id = n.from_user_id
+			LEFT JOIN users g ON g.tenant_id = n.tenant_id AND g.id = coalesce(n.from_user_id, c.first)
 			WHERE n.tenant_id = $1 AND n.user_id = $2 AND ($3::uuid IS NULL OR n.id < $3) AND ($5::uuid IS NULL OR n.document_id = $5) AND `+condition+`
 			ORDER BY n.id DESC LIMIT $4`, args...)
 		if err != nil {
@@ -199,7 +213,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 			var meantFor, from *uuid.UUID
 			var meantForName, fromName string
 			if err := row.Scan(&m.ID, &m.Kind, &m.CreatedAt, &m.Unread, &m.Current, &may, &d.ID, &d.Number, &d.Title, &m.Instance, &m.Workflow, &m.State, &m.Step, &m.DueAt,
-				&kind, &t.Escalated, &meantFor, &meantForName, &from, &fromName); err != nil {
+				&kind, &t.Escalated, &meantFor, &meantForName, &from, &fromName, &m.Comments); err != nil {
 				return m, err
 			}
 			if may {
@@ -214,6 +228,9 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 			}
 			if from != nil {
 				m.From = &person{*from, fromName}
+			}
+			if m.Kind == Comment && !may { // what happens there now is not for them
+				m.From, m.Comments = nil, 0
 			}
 			return m, nil
 		})
@@ -263,14 +280,15 @@ func (s *Service) read(w http.ResponseWriter, r *http.Request) error {
 
 // Settings say which messages a person also wants by email.
 type Settings struct {
-	Tasks   *bool `json:"email_tasks"`
-	Results *bool `json:"email_results"`
+	Tasks    *bool `json:"email_tasks"`
+	Results  *bool `json:"email_results"`
+	Comments *bool `json:"email_comments"`
 }
 
 func (s *Service) settings(w http.ResponseWriter, r *http.Request) error {
-	out := Settings{Tasks: new(true), Results: new(true)}
+	out := Settings{Tasks: new(true), Results: new(true), Comments: new(true)}
 	if err := s.in(r, func(c call) error {
-		err := c.QueryRow(c, `SELECT email_tasks, email_results FROM notification_preferences WHERE tenant_id = $1 AND user_id = $2`, c.tenant, c.user).Scan(&out.Tasks, &out.Results)
+		err := c.QueryRow(c, `SELECT email_tasks, email_results, email_comments FROM notification_preferences WHERE tenant_id = $1 AND user_id = $2`, c.tenant, c.user).Scan(&out.Tasks, &out.Results, &out.Comments)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -287,12 +305,12 @@ func (s *Service) setSettings(w http.ResponseWriter, r *http.Request) error {
 	if err := httpapi.ReadJSON(w, r, &in); err != nil {
 		return err
 	}
-	if in.Tasks == nil || in.Results == nil {
-		return httpapi.Invalid("Send email_tasks and email_results.")
+	if in.Tasks == nil || in.Results == nil || in.Comments == nil {
+		return httpapi.Invalid("Send email_tasks, email_results and email_comments.")
 	}
 	if err := s.in(r, func(c call) error {
-		_, err := c.Exec(c, `INSERT INTO notification_preferences (tenant_id, user_id, email_tasks, email_results) VALUES ($1, $2, $3, $4)
-			ON CONFLICT (tenant_id, user_id) DO UPDATE SET email_tasks = $3, email_results = $4`, c.tenant, c.user, in.Tasks, in.Results)
+		_, err := c.Exec(c, `INSERT INTO notification_preferences (tenant_id, user_id, email_tasks, email_results, email_comments) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (tenant_id, user_id) DO UPDATE SET email_tasks = $3, email_results = $4, email_comments = $5`, c.tenant, c.user, in.Tasks, in.Results, in.Comments)
 		return err
 	}); err != nil {
 		return err

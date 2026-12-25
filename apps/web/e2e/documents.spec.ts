@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { accept, choose, open, openItem, openTab, pdf, png, prepare, row, run } from "./helpers";
+import { accept, choose, email, inbox, open, openItem, openTab, pdf, png, prepare, row, run } from "./helpers";
 
 // The tenant of scripts/smoke.py: it has storage.
 const tenant = "smoke-a";
@@ -193,6 +193,46 @@ test("documents from upload to trash", async ({ browser }) => {
     await bob.getByLabel("Members of").selectOption({ label: sales });
     await bob.getByRole("button", { name: "Share", exact: true }).click();
     await expect(row(bob, `Members of ${sales}`)).toBeVisible();
+  });
+
+  await test.step("comments, and who may write them", async () => {
+    const comments = (page: Page) => page.getByRole("region", { name: "Comments" });
+    await bob.getByLabel("Share with").selectOption("a person");
+    await choose(bob, cleoMail);
+    await bob.getByLabel("They can also write comments").uncheck();
+    await bob.getByRole("button", { name: "Share", exact: true }).click();
+    await expect(row(bob, "Cleo")).toContainText("without writing comments");
+    await comments(bob).getByLabel("Write a comment").fill("Is page 2 right?\nPlease look.");
+    await comments(bob).getByRole("button", { name: "Add comment" }).click();
+    await expect(comments(bob).getByRole("listitem")).toContainText("Is page 2 right?\nPlease look.");
+    await cleo.goto(plan);
+    await expect(comments(cleo).getByRole("listitem")).toContainText(/Bob.*about version 3/);
+    await expect(comments(cleo).getByRole("textbox")).toHaveCount(0);
+
+    // Sharing again lets Cleo write, and Bob learns about it.
+    await choose(bob, cleoMail);
+    await expect(bob.getByLabel("They can also write comments")).toBeChecked();
+    await bob.getByRole("button", { name: "Share", exact: true }).click();
+    await expect(row(bob, "Shared by").filter({ hasText: "Cleo" })).not.toContainText("without writing comments");
+    await cleo.reload();
+    await comments(cleo).getByLabel("Write a comment").fill("It is <b>wrong</b>");
+    await comments(cleo).getByRole("button", { name: "Add comment" }).click();
+    await expect(comments(cleo).getByRole("listitem").first()).toContainText("It is <b>wrong</b>");
+    expect(await email(browser, bobMail, "New comment")).not.toContain("wrong");
+    await open(bob, inbox(bob), "Messages");
+    await expect(row(bob, "Comment by Cleo")).toContainText("New");
+    await bob.getByRole("link", { name: `Plan A ${run}` }).click();
+    await expect(bob).toHaveURL(/#comments$/);
+
+    await comments(bob).getByRole("listitem").filter({ hasText: "Cleo" }).getByRole("button", { name: "Remove" }).click();
+    await bob.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+    await expect(comments(bob).getByRole("listitem").first()).toContainText("Removed by Bob");
+    await cleo.reload();
+    await expect(comments(cleo).getByRole("listitem").first()).toContainText("Removed by Bob");
+    await expect(comments(cleo).getByRole("button", { name: "Remove" })).toHaveCount(0);
+    await open(bob, inbox(bob), "Messages");
+    await expect(row(bob, "Comments (removed)")).not.toContainText("New");
+    await bob.goto(plan);
   });
 
   await test.step("trash and restore", async () => {

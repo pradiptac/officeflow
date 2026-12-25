@@ -1310,3 +1310,37 @@ button.node:hover strong {
   align-items: center;
   margin: 0.75rem 0;
 }
+
+.comments {
+  list-style: none;
+  max-width: 44rem;
+  margin-top: 1.25rem;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.comments li {
+  padding: 0.875rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.comments .text,
+.comments .empty {
+  margin-top: 0.25rem;
+  padding: 0;
+}
+
+.comments button {
+  margin-top: 0.75rem;
+}
+
+.byline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.byline span {
+  color: var(--muted);
+}

@@ -94,6 +94,7 @@ func TestWords(t *testing.T) {
 		{func(f *facts) { f.kind, f.task = Overdue, "approve" }, "Overdue, to approve: 2026-1 Lease", "This is overdue. Please approve"},
 		{func(f *facts) { f.kind = Overdue }, "Overdue: 2026-1 Lease", "An answer about this document is overdue"},
 		{func(f *facts) { f.kind = Stuck }, "Nobody found: 2026-1 Lease", "https://acme.dms.example/workflows/" + id.String()},
+		{func(f *facts) { f.kind = Comment }, "New comment: 2026-1 Lease", "Somebody has written a comment"},
 		{func(f *facts) { f.kind, f.state = Finished, "rejected" }, "Rejected: 2026-1 Lease", "has ended: rejected.\r\n"},
 		{func(f *facts) { f.kind, f.state, f.title = Finished, "approved", strings.Repeat("ä", 500) }, "Approved: 2026-1 " + strings.Repeat("ä", 132) + "…", strings.Repeat("ä", 500)},
 	} {

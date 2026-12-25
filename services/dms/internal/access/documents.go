@@ -81,6 +81,9 @@ func (s Scope) Where(args *[]any) string { return s.where(args, "") }
 // the document is enough.
 func (s Scope) WhereDownload(args *[]any) string { return s.where(args, ` AND s.can_download`) }
 
+// WhereComment is the same for people who may also write comments.
+func (s Scope) WhereComment(args *[]any) string { return s.where(args, ` AND s.can_comment`) }
+
 func (s Scope) where(args *[]any, ofShare string) string {
 	p := func(v any) string {
 		*args = append(*args, v)

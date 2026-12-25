@@ -2,7 +2,7 @@
 
 | Acceptance criterion | State | Evidence |
 |---|---|---|
-| Permission and expiry tests pass | Done for links; internal shares since M4 | `TestExternalLinks`, `TestWhenLinksStop`, `TestWhoMayMakeLinks`, `TestShares`, `TestReadingWithoutDownload`, `TestWhoMayDownload` |
+| Permission and expiry tests pass | Done for links; internal shares since M4 | `TestExternalLinks`, `TestWhenLinksStop`, `TestWhoMayMakeLinks`, `TestShares`, `TestReadingWithoutDownload`, `TestWhoMayDownload`, `TestWhoMayComment` |
 | External access is auditable | Done | `TestExternalLinks`, `make e2e` (`links.spec.ts`) |
 | An editor saves only a new, controlled version | Open, part D (optional) | |
 
@@ -11,8 +11,8 @@
 |---|---|---|
 | A | Links for people outside: password or code by email, last day, limit, revocation, log of visits, settings (ADR-029) | Done |
 | B | Viewing without download, for shares and links: the server turns pages into pictures with a watermark (ADR-030) | Done |
-| C | Comments on documents, and who may write them | Next |
-| D | Editing Office files in the browser, optional: the owner decides whether it is wanted | Planned |
+| C | Comments on documents, and who may write them (ADR-031) | Done |
+| D | Editing Office files in the browser, optional: the owner decides whether it is wanted | Waits for the decision |
 
 ## Criteria for part A
 | Criterion | Evidence |
@@ -55,3 +55,19 @@
 - If one page cannot be drawn, the pages after it are not shown either.
 - Letters outside Latin, Greek and Cyrillic appear as "?" in the name on the page. Email addresses rarely have them.
 - The pictures do not count for the quota.
+
+## Criteria for part C
+| Criterion | Evidence |
+|---|---|
+| Whoever sees a document reads its comments, and nobody else does; nothing crosses tenants | `TestWhoMayComment`, `TestCommentsOfOthersAreOutOfReach`, `make smoke` |
+| A share can leave out writing; any other way to the document still gives it; a denial wins | `TestWhoMayComment`, `TestAccessAgreesWithTheRules`, `make e2e` |
+| Only authors and people who manage the document remove a comment, and then its text is gone | `TestComments`, `make smoke` |
+| Owner and earlier writers get one message until they have read it, also when many write at once | `TestMessagesAboutComments`, `TestCommentsAtTheSameTime`, `make e2e` |
+| No text of a comment in emails or in the audit log | `TestMessagesAboutComments`, `TestComments` |
+
+## Limits of part C
+- No answers to a single comment, no marks on a place in the page, no mentions of people and no changes to a comment.
+- The search does not look into comments.
+- People with a role that shows them documents can always write; only shares leave it out.
+- At most 50 people get a message about one comment: the owner and those who have written last.
+- A removed text stays in backups until they expire.

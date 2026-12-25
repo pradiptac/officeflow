@@ -676,8 +676,8 @@ func TestAccessAgreesWithTheRules(t *testing.T) {
 		}
 	}
 	type share struct {
-		reaches map[uuid.UUID]bool
-		canEdit bool
+		reaches                          map[uuid.UUID]bool
+		canEdit, canComment, canDownload bool
 	}
 	type document struct {
 		tasks        map[uuid.UUID]bool // those that give access
@@ -698,8 +698,9 @@ func TestAccessAgreesWithTheRules(t *testing.T) {
 		d.id, _ = a.admin.document(fmt.Sprint("doc ", i), d.department, class)
 		s.db.Exec(t, `UPDATE documents SET owner_id = $2 WHERE id = $1`, d.id, d.owner.String())
 		for range max(0, rnd.IntN(4)-2) {
-			sh := share{map[uuid.UUID]bool{}, rnd.IntN(2) == 0}
-			body := obj{"can_edit": sh.canEdit}
+			sh := share{map[uuid.UUID]bool{}, rnd.IntN(3) == 0, rnd.IntN(2) == 0, rnd.IntN(2) == 0}
+			sh.canComment, sh.canDownload = sh.canComment || sh.canEdit, sh.canDownload || sh.canEdit
+			body := obj{"can_edit": sh.canEdit, "can_comment": sh.canComment, "can_download": sh.canDownload}
 			switch some := people[rnd.IntN(len(people))]; rnd.IntN(3) {
 			case 0:
 				if some.id == d.owner {
@@ -742,7 +743,20 @@ func TestAccessAgreesWithTheRules(t *testing.T) {
 		}
 		docs = append(docs, d)
 	}
-	rule := func(p person, d document, permission string) bool {
+	const comment, download = "comment", "download" // these come with seeing it, but not with every share
+	var rule func(p person, d document, permission string) bool
+	rule = func(p person, d document, permission string) bool {
+		if permission == comment || permission == download {
+			var kept []share
+			for _, sh := range d.shares {
+				if permission == comment && sh.canComment || permission == download && sh.canDownload {
+					kept = append(kept, sh)
+				}
+			}
+			other := d
+			other.shares = kept
+			return rule(p, other, "documents.view") || rule(p, d, "documents.view") && (rule(p, d, "documents.edit") || rule(p, d, "documents.manage"))
+		}
 		allowed := d.owner == p.id || permission == "documents.view" && d.tasks[p.id]
 		if d.department != nil && permission == "documents.view" && !d.confidential && members[p.id][*d.department].member {
 			allowed = true
@@ -792,7 +806,8 @@ func TestAccessAgreesWithTheRules(t *testing.T) {
 			}
 			if ok {
 				seen++
-				if got["can_edit"] != rule(p, d, "documents.edit") || got["can_manage"] != rule(p, d, "documents.manage") {
+				if got["can_edit"] != rule(p, d, "documents.edit") || got["can_manage"] != rule(p, d, "documents.manage") ||
+					got["can_comment"] != rule(p, d, comment) || got["can_download"] != rule(p, d, download) {
 					t.Errorf("flags: %v", got)
 				}
 			}
@@ -969,13 +984,16 @@ func TestNobodyReachesDocumentsOfOtherTenants(t *testing.T) {
 	id, _ := a.admin.document("Secret", nil, "internal")
 	nobody := person{a, uuid.NewV4()}
 	for _, route := range s.routes {
-		method, path, _ := strings.Cut(strings.NewReplacer("/api/v1", "", "{id}", id, "{number}", "1", "{share}", id).Replace(route.Pattern), " ")
+		method, path, _ := strings.Cut(strings.NewReplacer("/api/v1", "", "{id}", id, "{number}", "1", "{share}", id, "{comment}", id).Replace(route.Pattern), " ")
 		nobody.want("401", method, path, nil)
 		person{a, b.admin.id}.want("401", method, path, nil) // session of another tenant
 		if strings.Contains(route.Pattern, "{id}") {
 			body := obj{"revision": 1, "title": "x"}
 			if strings.HasSuffix(path, "/versions") {
 				body = obj{"upload_id": b.admin.upload("x", "stored")}
+			}
+			if strings.HasSuffix(path, "/comments") {
+				body = obj{"text": "x"}
 			}
 			if strings.HasSuffix(path, "/shares") {
 				body = obj{"user_id": b.person("someone " + method).id}

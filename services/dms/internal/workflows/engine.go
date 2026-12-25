@@ -254,7 +254,7 @@ func (r *run) stuck(a *active) error {
 
 // tell writes a message in the same transaction as everything else.
 func (r *run) tell(kind string, about notifications.About, users ...uuid.UUID) error {
-	about.Document, about.Instance = r.document, r.id
+	about.Document, about.Instance = r.document, &r.id
 	return notifications.Tell(r, r.Tx, r.tenant, r.actor, kind, about, users...)
 }
 

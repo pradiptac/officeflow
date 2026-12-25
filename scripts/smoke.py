@@ -598,6 +598,26 @@ a.api("smoke-a", "DELETE", f"/documents/{shown}/shares/{get(a, f'/{shown}/shares
 user.open(first_page)
 check(user.code == 404, "and no page either when the sharing stops", user.code)
 
+print("\n## Comments")
+talk = settle(upload(b"talk", "talk.txt"))["document_id"]
+notes = f"/documents/{talk}/comments"
+a.api("smoke-a", "POST", f"/documents/{talk}/shares", {"user_id": me, "can_comment": False})
+code, out = a.api("smoke-a", "POST", notes, {"text": f"Please look {MARK}"})
+check(code == 201 and out["version"] == 1, "the owner writes a comment", out)
+code, out = user.api("smoke-a", "GET", notes)
+check(code == 200 and out["comments"][0]["text"] == f"Please look {MARK}", "somebody it is shared with reads it", out)
+code, out = user.api("smoke-a", "POST", notes, {"text": "x"})
+check(code == 403 and get(user, f"/{talk}")[1]["can_comment"] is False, "but cannot answer if the sharing does not allow it", out)
+a.api("smoke-a", "POST", f"/documents/{talk}/shares", {"user_id": me})
+code, answered = user.api("smoke-a", "POST", notes, {"text": "I did"})
+message = a.api("smoke-a", "GET", f"/notifications?document={talk}")[1]["notifications"]
+check(code == 201 and len(message) == 1 and message[0]["kind"] == "comment" and message[0]["comments"] == 1, "after that they can, and the owner gets a message", message)
+check(user.api("smoke-a", "DELETE", f"{notes}/{a.api('smoke-a', 'GET', notes)[1]['comments'][1]['id']}")[0] == 403, "nobody removes comments of others without managing the document")
+check(b.api("smoke-b", "GET", notes)[0] == 404 and b.api("smoke-b", "POST", notes, {"text": "x"})[0] == 404 and b.api("smoke-b", "DELETE", f"{notes}/{answered['id']}")[0] == 404, "another tenant reaches none of this")
+code, _ = a.api("smoke-a", "DELETE", f"{notes}/{answered['id']}")
+gone = a.api("smoke-a", "GET", notes)[1]["comments"][0]
+check(code == 204 and gone["text"] == "" and gone["removed_by"] and a.api("smoke-a", "GET", f"/notifications?document={talk}")[1]["notifications"][0]["unread"] is False, "the owner removes it, and only the trace stays", gone)
+
 print("\n## Quota and daily check")
 storage = lambda: a.api("smoke-a", "GET", "/storage")[1]
 now = storage()
@@ -674,7 +694,7 @@ for name, u in (("scanner", unchecked), ("OpenCloud", early), ("object storage",
     check(same(u), f"no file is lost: {name}", u)
 check(same(first), "the first file is still unchanged")
 got = sql(f"SELECT count(*), count(DISTINCT file_id) FROM uploads WHERE name LIKE '{MARK}%' AND state = 'stored'")
-check(got == "12|12", "every file is registered exactly once", got)
+check(got == "13|13", "every file is registered exactly once", got)
 got = sql("SELECT count(*) FROM files f LEFT JOIN uploads u ON u.file_id = f.id WHERE u.id IS NULL")
 check(got == "0", "no file is registered without its upload", got)
 docker("stop", FILES)

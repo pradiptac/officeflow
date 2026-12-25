@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ApiButton, ApiForm } from "@/components/api-form";
+import { Comments } from "@/components/comments";
 import { DocumentFields, DocumentTags } from "@/components/document-fields";
 import { FieldValue } from "@/components/field-value";
 import { Fold } from "@/components/fold";
@@ -25,12 +26,12 @@ import { signedIn } from "@/lib/me";
 import { textNote } from "@/lib/search";
 import { size } from "@/lib/storage";
 import { inTreeOrder } from "@/lib/tree";
-import type { Department, Document, Group, Instance, InstanceDetails, LinkSettings, Message, MyTask, OutsideLink, Page, Share, Template, Version, Workflow } from "@/lib/types";
+import type { Comment, Department, Document, Group, Instance, InstanceDetails, LinkSettings, Message, MyTask, OutsideLink, Page, Share, Template, Version, Workflow } from "@/lib/types";
 import { hasEnded, request, usableFor } from "@/lib/workflow";
 
 export const metadata: Metadata = { title: "Document" };
 
-type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ version?: string | string[] }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ version?: string | string[]; comments?: string | string[] }> };
 
 export default async function DocumentPage({ params, searchParams }: Props) {
   const path = `/documents/${encodeURIComponent((await params).id)}`;
@@ -40,7 +41,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
     load<{ versions: Version[] }>(`${path}/versions`),
     load<{ departments: Department[] }>("/departments"),
   ]);
-  const wanted = (await searchParams).version;
+  const { version: wanted, comments: before = "" } = await searchParams;
   const shown = wanted === undefined ? document.version : versions.find((v) => String(v.number) === wanted);
   if (!shown) {
     notFound();
@@ -62,7 +63,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   }
   const current = document.workflow && !hasEnded(document.workflow.state) ? document.workflow : null;
   const locked = current?.state === "running"; // only tags and shares can change
-  const [{ shares }, groups, { templates }, { tasks }, { instances }, instance, { workflows }, messages, outside] = await Promise.all([
+  const [{ shares }, groups, { templates }, { tasks }, { instances }, instance, { workflows }, messages, outside, comments] = await Promise.all([
     document.can_manage ? load<{ shares: Share[] }>(`${path}/shares`) : { shares: [] },
     document.can_manage || document.can_edit ? loadAll<"groups", Group>("/groups", "groups") : [],
     document.can_edit ? load<{ templates: Template[] }>("/document-templates") : { templates: [] },
@@ -70,8 +71,9 @@ export default async function DocumentPage({ params, searchParams }: Props) {
     document.workflow ? load<{ instances: Instance[] }>(`${path}/workflows`) : { instances: [] },
     current ? load<InstanceDetails>(`/workflow-instances/${current.id}`) : null,
     document.can_edit && !current ? load<{ workflows: Workflow[] }>("/workflow-templates") : { workflows: [] },
-    document.workflow ? tryLoad<Page<"notifications", Message>>(`/notifications?show=unread&limit=1&document=${document.id}`) : null,
+    tryLoad<Page<"notifications", Message>>(`/notifications?show=unread&limit=1&document=${document.id}`),
     document.can_manage ? load<{ links: OutsideLink[]; can_create: boolean; settings: LinkSettings }>(`${path}/external-links`) : null,
+    load<Page<"comments", Comment>>(`${path}/comments?${new URLSearchParams({ cursor: String(before) })}`),
   ]);
   const tree = inTreeOrder(departments);
   const old = shown.number !== document.version.number;
@@ -193,6 +195,8 @@ export default async function DocumentPage({ params, searchParams }: Props) {
         </section>
       )}
 
+      <Comments document={document} version={shown.number} found={comments} earlier={before !== ""} />
+
       <section className={styles.section}>
         <h2>Versions</h2>
         <ul className={styles.list}>
@@ -224,6 +228,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
                     <small>
                       Shared by {s.created_by.name}, <LocalDate value={s.created_at} />
                       {s.expires_at && <>, until <LocalDate value={s.expires_at} /></>}
+                      {!s.can_comment && ", without writing comments"}
                     </small>
                   </span>
                   <span className={styles.mark}>{s.can_edit ? "Can edit" : s.can_download ? "Can download" : "Can only read"}</span>

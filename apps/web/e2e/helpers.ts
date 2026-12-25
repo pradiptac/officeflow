@@ -87,6 +87,8 @@ export async function open(page: Page, link: Locator, heading: string) {
 export const openTab = (page: Page, name: string) => open(page, tab(page, name), name);
 export const openItem = (page: Page, name: string) => open(page, page.getByRole("main").getByRole("link", { name, exact: true }), name);
 
+export const inbox = (page: Page) => page.getByRole("banner").getByRole("link", { name: /^Messages/ });
+
 export const row = (page: Page, text: string) => page.getByRole("main").getByRole("listitem").filter({ hasText: text });
 
 /** Waits until all pages of a document are shown as pictures. */

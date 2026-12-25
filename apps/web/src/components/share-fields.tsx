@@ -7,13 +7,14 @@ import styles from "./ui.module.css";
 
 type Props = { groups: Group[]; departments: { id: string; path: string }[]; pages: boolean };
 
-/** Turns the chosen level into the two fields that the API knows. */
+/** Turns the chosen level into two of the fields that the API knows. */
 const levels = { read: [false, false], download: [true, false], edit: [true, true] } as const;
 
 /** With whom a document is shared, what they may do and until when. */
 export function ShareFields({ groups, departments, pages }: Props) {
   const [kind, setKind] = useState("person");
   const [level, setLevel] = useState<keyof typeof levels>("download");
+  const [canComment, setCanComment] = useState(true);
   const [canDownload, canEdit] = levels[level];
   return (
     <>
@@ -54,6 +55,11 @@ export function ShareFields({ groups, departments, pages }: Props) {
       </label>
       <input type="checkbox" name="can_download" checked={canDownload} readOnly hidden />
       <input type="checkbox" name="can_edit" checked={canEdit} readOnly hidden />
+      {!canEdit && (
+        <label className={styles.check}>
+          <input type="checkbox" name="can_comment" checked={canComment} onChange={(event) => setCanComment(event.target.checked)} /> They can also write comments
+        </label>
+      )}
       {level === "read" && (
         <p className={styles.hint}>
           {pages

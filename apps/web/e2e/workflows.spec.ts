@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { accept, address, choose, email, open, openItem, openTab, prepare, row, run } from "./helpers";
+import { accept, address, choose, email, inbox, open, openItem, openTab, prepare, row, run } from "./helpers";
 
 // The tenant of scripts/smoke.py: it has storage.
 const tenant = "smoke-a";
@@ -8,7 +8,6 @@ const [ada, bob, cleo] = [mail("ada"), mail("bob"), mail("cleo")];
 const [contract, release] = [`Contract ${run}`, `Release ${run}`];
 
 const summary = (page: Page, text: string) => page.locator("summary").filter({ hasText: text });
-const inbox = (page: Page) => page.getByRole("banner").getByRole("link", { name: /^Messages/ });
 const slip = (page: Page) => page.getByRole("region", { name: "Workflow" });
 
 /** Sends a request to the API as the person who is signed in. */

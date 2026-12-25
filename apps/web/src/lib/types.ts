@@ -66,6 +66,7 @@ export type Document = {
   references?: Record<string, string>; // names by ID
   workflow: { id: string; name: string; state: WorkflowState; document_version: number } | null; // the newest
   can_download: boolean; // false: only read the pages
+  can_comment: boolean;
   can_edit: boolean;
   can_manage: boolean;
 };
@@ -244,21 +245,22 @@ export type MyTask = Task & {
 /** Something that the signed-in person should know. */
 export type Message = {
   id: string;
-  kind: "task" | "overdue" | "stuck" | "finished";
+  kind: "task" | "overdue" | "stuck" | "finished" | "comment";
   created_at: string;
   unread: boolean;
   current: boolean; // false: it has been settled meanwhile
   document: Instance["document"] | null; // null: they can no longer see it
-  instance_id: string;
+  instance_id: string | null; // null: it is about comments
   workflow: string;
-  state: WorkflowState;
+  state: WorkflowState | "";
   step: string;
   due_at: string | null;
   task: Pick<Task, "kind" | "escalated" | "for"> | null;
-  from: Named | null; // who gave them the task
+  from: Named | null; // who gave them the task, or wrote the first comment
+  comments: number; // until they were read, without removed ones
 };
 
-export type NotificationSettings = { email_tasks: boolean; email_results: boolean };
+export type NotificationSettings = { email_tasks: boolean; email_results: boolean; email_comments: boolean };
 
 export type Absence = { deputy: Named; first_day: string; last_day: string };
 
@@ -278,10 +280,22 @@ export type Share = {
   kind: "user" | "group" | "department";
   with: { id: string; name: string };
   can_download: boolean;
+  can_comment: boolean;
   can_edit: boolean;
   expires_at: string | null;
   created_by: { id: string; name: string };
   created_at: string;
+};
+
+export type Comment = {
+  id: string;
+  version: number;
+  text: string; // empty if it was removed
+  author: Named;
+  created_at: string;
+  removed_at: string | null;
+  removed_by: Named | null;
+  can_remove: boolean;
 };
 
 export type LinkSettings = { enabled: boolean; max_days: number; protected: boolean };

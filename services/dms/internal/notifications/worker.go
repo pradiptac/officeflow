@@ -174,13 +174,13 @@ func (w *Worker) compose(ctx context.Context, e postgres.Email) (to string, cont
 		var f facts
 		var created time.Time
 		err = tx.QueryRow(ctx, `
-			SELECT n.kind, n.created_at, coalesce(k.kind, ''), coalesce(k.escalated, false), i.state, coalesce(s.name, ''), d.number, CASE d.classification WHEN 'internal' THEN d.title ELSE '' END,
-				coalesce(to_char(s.due_at AT TIME ZONE coalesce((SELECT time_zone FROM document_settings WHERE tenant_id = $1), 'UTC'), 'FMDD FMMonth YYYY'), ''), n.document_id, n.instance_id
+			SELECT n.kind, n.created_at, coalesce(k.kind, ''), coalesce(k.escalated, false), coalesce(i.state, ''), coalesce(s.name, ''), d.number, CASE d.classification WHEN 'internal' THEN d.title ELSE '' END,
+				coalesce(to_char(s.due_at AT TIME ZONE coalesce((SELECT time_zone FROM document_settings WHERE tenant_id = $1), 'UTC'), 'FMDD FMMonth YYYY'), ''), n.document_id, coalesce(n.instance_id, n.document_id)
 			FROM notifications n`+joins+`
 			JOIN users u ON u.tenant_id = n.tenant_id AND u.id = n.user_id
 			LEFT JOIN notification_preferences p ON p.tenant_id = n.tenant_id AND p.user_id = n.user_id
 			WHERE n.tenant_id = $1 AND n.id = $2 AND n.read_at IS NULL AND u.status <> 'disabled'
-				AND coalesce(CASE n.kind WHEN 'finished' THEN p.email_results ELSE p.email_tasks END, true) AND `+current+` AND `+may, args...).
+				AND coalesce(CASE n.kind WHEN 'finished' THEN p.email_results WHEN 'comment' THEN p.email_comments ELSE p.email_tasks END, true) AND `+current+` AND `+may, args...).
 			Scan(&f.kind, &created, &f.task, &f.escalated, &f.state, &f.step, &f.number, &f.title, &f.due, &f.document, &f.instance)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -243,6 +243,8 @@ func (f facts) words() (string, string) {
 	case Stuck:
 		path = "/workflows/" + f.instance.String()
 		what, sentence = "Nobody found", "The DMS did not find enough people for a step of a workflow. Please add somebody."
+	case Comment: // who wrote it, and what, is not for an email
+		what, sentence = "New comment", "Somebody has written a comment about this document. More may have come since. The next email comes only after you have opened it."
 	case Finished:
 		what = map[string]string{"approved": "Approved", "completed": "Completed", "rejected": "Rejected", "cancelled": "Cancelled"}[f.state]
 		sentence = "The workflow of this document has ended: " + strings.ToLower(what) + "."

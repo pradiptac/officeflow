@@ -320,6 +320,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`INSERT INTO notifications (id, tenant_id, user_id, kind, document_id, instance_id) VALUES ($2, $1, $2, 'finished', $2, $2)`,
 		`INSERT INTO notification_emails (tenant_id, notification_id) VALUES ($1, $2)`,
 		`INSERT INTO notification_preferences (tenant_id, user_id, email_tasks, email_results) VALUES ($1, $2, true, true)`,
+		`INSERT INTO document_comments (id, tenant_id, document_id, version, text, author_id) VALUES ($2, $1, $2, 1, 'secret', $2)`,
 		`WITH deputy AS (INSERT INTO users (id, tenant_id, email) VALUES (gen_random_uuid(), $1, 'deputy@example.org') RETURNING id)
 			INSERT INTO absences (tenant_id, user_id, deputy_id, first_day, last_day) SELECT $1, $2, id, now(), now() FROM deputy`,
 		`INSERT INTO external_link_settings (tenant_id) SELECT tenant_id FROM users WHERE tenant_id = $1 AND id = $2`,
@@ -368,7 +369,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 			}
 		}
 	}
-	if err := rows.Err(); err != nil || tables < 43 {
+	if err := rows.Err(); err != nil || tables < 44 {
 		t.Fatalf("%d tables, %v", tables, err)
 	}
 	err = roles[0].InTenant(t.Context(), a, func(tx pgx.Tx) error {
@@ -400,6 +401,7 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 	d.Exec(t, `INSERT INTO workflow_events (id, tenant_id, instance_id, kind) VALUES ($1, $1, $1, 'started')`, id)
 	d.Exec(t, `INSERT INTO notifications (id, tenant_id, user_id, kind, document_id, instance_id) VALUES ($1, $1, $1, 'finished', $1, $1)`, id)
 	d.Exec(t, `INSERT INTO notification_emails (tenant_id, notification_id) VALUES ($1, $1)`, id)
+	d.Exec(t, `INSERT INTO document_comments (id, tenant_id, document_id, version, text, author_id) VALUES ($1, $1, $1, 1, 'secret', $1)`, id)
 	d.Exec(t, `INSERT INTO search_checks VALUES ($1, 0, now())`, id)
 	d.Exec(t, `INSERT INTO external_links (id, tenant_id, document_id, token_hash, expires_at, created_by) VALUES ($1, $1, $1, sha256('x'), now(), $1)`, id)
 	d.Exec(t, `INSERT INTO external_link_visits (id, tenant_id, link_id, token_hash, expires_at) VALUES ($1, $1, $1, sha256('x'), now())`, id)
@@ -429,6 +431,7 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`UPDATE workflow_events SET kind = 'x'`, `DELETE FROM workflow_events`,
 			`UPDATE notifications SET user_id = id`, `DELETE FROM notifications`, `SELECT * FROM notification_emails`, `UPDATE notification_emails SET state = 'waiting'`,
 			`SELECT notification_emails_due()`, `SELECT * FROM claim_notification_email(gen_random_uuid(), interval '1 hour')`,
+			`UPDATE document_comments SET author_id = id`, `UPDATE document_comments SET version = 2`, `UPDATE document_comments SET created_at = now()`, `DELETE FROM document_comments`,
 			`SELECT * FROM search_entries`, `UPDATE search_entries SET wanted = 9`, `DELETE FROM search_entries`, `SELECT * FROM search_checks`,
 			`SELECT * FROM file_texts`, `SELECT text FROM file_texts`, `UPDATE file_texts SET state = 'read'`, `UPDATE file_texts SET text = 'x'`, `DELETE FROM file_texts`, `SELECT * FROM claim_file_text(gen_random_uuid(), gen_random_uuid(), interval '1 hour')`,
 			`UPDATE external_links SET expires_at = now()`, `UPDATE external_links SET emails = '{}'`, `UPDATE external_links SET password = NULL`, `UPDATE external_links SET version = 1`,
@@ -456,7 +459,8 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`SELECT * FROM external_links`, `SELECT * FROM external_link_visits`, `SELECT address FROM external_link_codes`, `SELECT code FROM external_link_codes`, `DELETE FROM external_link_codes`,
 			`UPDATE external_link_codes SET guesses = 0`,
 			`INSERT INTO file_pages (tenant_id, file_id) VALUES (current_tenant_id(), gen_random_uuid())`, `UPDATE file_pages SET used_at = now()`, `INSERT INTO file_page_views SELECT * FROM file_page_views`, `UPDATE file_page_views SET noted_at = now()`,
-			`UPDATE document_shares SET can_download = true`,
+			`UPDATE document_shares SET can_download = true`, `UPDATE document_shares SET can_comment = true`,
+			`SELECT text FROM document_comments`, `UPDATE document_comments SET text = 'x'`, `INSERT INTO document_comments SELECT * FROM document_comments`, `DELETE FROM document_comments`,
 			`DELETE FROM file_texts`, `INSERT INTO file_texts SELECT * FROM file_texts`, `UPDATE file_texts SET file_id = gen_random_uuid()`, `UPDATE document_settings SET text_languages = '{deu}'`,
 		},
 	} {

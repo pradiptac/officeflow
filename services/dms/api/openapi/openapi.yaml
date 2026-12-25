@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.17.0
+  version: 0.18.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -698,7 +698,8 @@ paths:
                 group_id: { type: [string, "null"], format: uuid }
                 department_id: { type: [string, "null"], format: uuid }
                 can_download: { type: boolean, default: true, description: "false: only see the pages" }
-                can_edit: { type: boolean, default: false, description: "Also change title and description, and add versions. Not without can_download" }
+                can_comment: { type: boolean, default: true, description: "false: only read the comments of others" }
+                can_edit: { type: boolean, default: false, description: "Also change title and description, and add versions. Not without can_download and can_comment" }
                 expires_at: { type: [string, "null"], format: date-time }
       responses:
         "204": { description: Shared }
@@ -713,6 +714,54 @@ paths:
       description: Only for people who may manage the document. It counts at once.
       responses:
         "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/comments:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: listComments
+      summary: What people wrote about a document, the newest first
+      description: |
+        For everybody who can see the document, also in the trash. Comments about all versions
+        are together. Of removed ones only the text is missing. Visitors of external links
+        never see them.
+      parameters:
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [comments, next_cursor], properties: { comments: { type: array, items: { $ref: "#/components/schemas/Comment" } }, next_cursor: { type: [string, "null"] } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: addComment
+      summary: Write a comment
+      description: |
+        Needs can_comment, also while a workflow is running. The owner and those who have
+        written before get a message, if they can see the document. A comment cannot be changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 4000, description: "Plain text, can have several lines" }
+                version: { type: [integer, "null"], description: "The version it is about. Missing: the current one" }
+      responses:
+        "201": { description: Written, content: { application/json: { schema: { $ref: "#/components/schemas/Comment" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/comments/{comment}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+      - { name: comment, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: removeComment
+      summary: Remove a comment
+      description: |
+        For its author and people who may manage the document. The text is deleted for good.
+        Who wrote it, who removed it and when stays visible.
+      responses:
+        "204": { description: Removed }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/documents/{id}/external-links:
     parameters:
@@ -1399,7 +1448,7 @@ paths:
     get:
       operationId: listNotifications
       summary: My messages, the newest first
-      description: "About tasks and workflows. Everybody only gets their own."
+      description: "About tasks, workflows and comments. Everybody only gets their own."
       parameters:
         - { name: show, in: query, schema: { enum: [all, unread], default: all } }
         - { name: document, in: query, description: Only those about this document, schema: { type: string, format: uuid } }
@@ -1686,7 +1735,7 @@ components:
         created_at: { type: string, format: date-time }
     Document:
       type: object
-      required: [id, number, title, description, classification, department, owner, created_at, updated_at, deleted_at, revision, version, template, tags, workflow, can_download, can_edit, can_manage]
+      required: [id, number, title, description, classification, department, owner, created_at, updated_at, deleted_at, revision, version, template, tags, workflow, can_download, can_comment, can_edit, can_manage]
       properties:
         id: { type: string, format: uuid }
         number: { type: string, description: Unique in the tenant and never changed or used again }
@@ -1730,6 +1779,7 @@ components:
           description: Names of the people, departments, groups and documents in fields, by ID. One is missing if it no longer exists or the user may not see it
           additionalProperties: { type: string }
         can_download: { type: boolean, description: "false: the document is only shared with the user for reading, so there are only pages" }
+        can_comment: { type: boolean, description: "false: the document is only shared with the user without that" }
         can_edit: { type: boolean }
         can_manage: { type: boolean }
     DocumentPage:
@@ -1977,15 +2027,16 @@ components:
             can_return: { type: boolean }
     Notification:
       type: object
-      required: [id, kind, created_at, unread, current, document, instance_id, workflow, state, step, due_at, task, from]
+      required: [id, kind, created_at, unread, current, document, instance_id, workflow, state, step, due_at, task, from, comments]
       properties:
         id: { type: string, format: uuid }
         kind:
-          enum: [task, overdue, stuck, finished]
+          enum: [task, overdue, stuck, finished, comment]
           description: |
             task: something to do. overdue: an answer is late, with task it is one's own.
             stuck: nobody was found for a step, and one can add somebody. finished: the
-            workflow of a document that one owns or has sent on its way has ended.
+            workflow of a document that one owns or has sent on its way has ended. comment: others have written about a
+            document that one owns or has written about. It stands for all comments until it is read.
         created_at: { type: string, format: date-time }
         unread: { type: boolean, description: "Not read, and still current" }
         current: { type: boolean, description: "false: it has been settled meanwhile" }
@@ -1994,9 +2045,9 @@ components:
           oneOf:
             - { type: object, required: [id, number, title], properties: { id: { type: string, format: uuid }, number: { type: string }, title: { type: string } } }
             - { type: "null" }
-        instance_id: { type: string, format: uuid }
+        instance_id: { type: [string, "null"], format: uuid, description: "null: about a comment. Then workflow and state are empty" }
         workflow: { type: string }
-        state: { enum: [running, returned, approved, completed, rejected, cancelled], description: Of the workflow now }
+        state: { enum: ["", running, returned, approved, completed, rejected, cancelled], description: Of the workflow now }
         step: { type: string, description: Its name, or empty }
         due_at: { type: [string, "null"], format: date-time }
         task:
@@ -2008,13 +2059,15 @@ components:
                 escalated: { type: boolean, description: Others have not answered in time }
                 for: { description: Whom one stands in for, oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
             - { type: "null" }
-        from: { description: "Who gave one the task. null: the workflow", oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
+        from: { description: "Who gave one the task, or wrote the first comment. null: the workflow", oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
+        comments: { type: integer, description: "comment: how many were written until it was read, without removed ones" }
     NotificationSettings:
       type: object
-      required: [email_tasks, email_results]
+      required: [email_tasks, email_results, email_comments]
       properties:
         email_tasks: { type: boolean, description: "Something to do: task, overdue, stuck" }
         email_results: { type: boolean, description: finished }
+        email_comments: { type: boolean, description: comment }
     Absence:
       type: object
       required: [deputy, first_day, last_day]
@@ -2024,16 +2077,29 @@ components:
         last_day: { type: string, format: date }
     Share:
       type: object
-      required: [id, kind, with, can_download, can_edit, expires_at, created_by, created_at]
+      required: [id, kind, with, can_download, can_comment, can_edit, expires_at, created_by, created_at]
       properties:
         id: { type: string, format: uuid }
         kind: { enum: [user, group, department] }
         with: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }
         can_download: { type: boolean }
+        can_comment: { type: boolean }
         can_edit: { type: boolean }
         expires_at: { type: [string, "null"], format: date-time }
         created_by: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }
         created_at: { type: string, format: date-time }
+    Comment:
+      type: object
+      required: [id, version, text, author, created_at, removed_at, removed_by, can_remove]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer, description: The version of the document that the author was looking at }
+        text: { type: string, description: Empty if it was removed }
+        author: { $ref: "#/components/schemas/Person" }
+        created_at: { type: string, format: date-time }
+        removed_at: { type: [string, "null"], format: date-time }
+        removed_by: { oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
+        can_remove: { type: boolean }
     ExternalLinkSettings:
       type: object
       required: [enabled, max_days, protected]

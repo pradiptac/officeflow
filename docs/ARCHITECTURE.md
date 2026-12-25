@@ -1,6 +1,6 @@
 # Architecture
 
-State: M8, part B. What is built is listed in `docs/STATUS.md`.
+State: M8, part C. What is built is listed in `docs/STATUS.md`.
 Reasons for each choice are in `docs/DECISIONS.md`; threats are in `docs/SECURITY.md`.
 
 ## Overview
@@ -132,6 +132,8 @@ sequenceDiagram
 - The worker connects to the mail server only if something is due, takes one email at a time for
   two minutes, and the tenants take turns. Before it sends, it checks again whether the message
   still matters and whether the person may see the document.
+- A message about comments stands for all that come until it is read (ADR-031). It keeps only the first comment; how many
+  there are is counted when somebody looks. Writing a comment locks the document, so that nobody gets two messages or none.
 
 ## Search
 

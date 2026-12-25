@@ -59,6 +59,9 @@ func (s *Service) Routes() []httpapi.Route {
 		{Pattern: "GET /api/v1/documents/{id}/shares", Handler: s.listShares},
 		{Pattern: "POST /api/v1/documents/{id}/shares", Handler: s.share},
 		{Pattern: "DELETE /api/v1/documents/{id}/shares/{share}", Handler: s.unshare},
+		{Pattern: "GET /api/v1/documents/{id}/comments", Handler: s.listComments},
+		{Pattern: "POST /api/v1/documents/{id}/comments", Handler: s.addComment},
+		{Pattern: "DELETE /api/v1/documents/{id}/comments/{comment}", Handler: s.removeComment},
 		{Pattern: "GET /api/v1/document-settings", Handler: s.getSettings},
 		{Pattern: "PUT /api/v1/document-settings", Handler: s.setSettings},
 	}
@@ -124,6 +127,7 @@ type Document struct {
 	References map[uuid.UUID]string `json:"references,omitempty"`
 	// For the website, to show only what works. Every request is checked again.
 	CanDownload bool `json:"can_download"` // false: only the pages as pictures
+	CanComment  bool `json:"can_comment"`
 	CanEdit     bool `json:"can_edit"`
 	CanManage   bool `json:"can_manage"`
 }
@@ -177,7 +181,7 @@ func (v *Version) fields() []any {
 // those that they may restore. filter may use the arguments $1 (tenant) and those in args.
 func (c call) find(filter string, args ...any) ([]Document, error) {
 	args = append([]any{c.tenant}, args...)
-	may, download := map[string]string{}, ""
+	may, download, comment := map[string]string{}, "", ""
 	for _, permission := range []string{access.ViewDocuments, access.EditDocuments, access.ManageDocuments} {
 		scope, err := access.Documents(c, c.Tx, c.tenant, c.user, permission)
 		if err != nil {
@@ -185,13 +189,13 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 		}
 		may[permission] = scope.Where(&args)
 		if permission == access.ViewDocuments {
-			download = scope.WhereDownload(&args)
+			download, comment = scope.WhereDownload(&args), scope.WhereComment(&args)
 		}
 	}
 	manage := may[access.ManageDocuments]
 	rows, err := c.Query(c, `
 		SELECT d.id, d.number, d.title, d.description, d.classification, d.department_id, p.name, d.owner_id, coalesce(nullif(o.display_name, ''), o.email),
-			d.created_at, d.updated_at, d.deleted_at, d.revision, `+download+`, `+may[access.EditDocuments]+`, `+manage+`,
+			d.created_at, d.updated_at, d.deleted_at, d.revision, `+download+`, `+comment+`, `+may[access.EditDocuments]+`, `+manage+`,
 			d.template_id, t.name, d.template_version, t.current_version, d.fields,
 			(SELECT coalesce(json_agg(json_build_object('id', x.tag_id, 'name', n.name) ORDER BY lower(n.name)), '[]') FROM document_tags x
 				JOIN tag_names n ON n.tenant_id = x.tenant_id AND n.tag_id = x.tag_id AND n.main WHERE x.tenant_id = d.tenant_id AND x.document_id = d.id),
@@ -213,9 +217,10 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 		var name, kindName *string
 		var version, latest *int
 		err = row.Scan(append([]any{&d.ID, &d.Number, &d.Title, &d.Description, &d.Classification, &dep, &name, &d.Owner.ID, &d.Owner.Name,
-			&d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Revision, &d.CanDownload, &d.CanEdit, &d.CanManage,
+			&d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Revision, &d.CanDownload, &d.CanComment, &d.CanEdit, &d.CanManage,
 			&kind, &kindName, &version, &latest, &d.Fields, &d.Tags, &d.Workflow}, d.Version.fields()...)...)
 		d.CanDownload = d.CanDownload || d.CanEdit || d.CanManage // they could replace or share it
+		d.CanComment = d.CanComment || d.CanEdit || d.CanManage
 		d.Version.shown()
 		if dep != nil {
 			d.Department = &named{*dep, *name}

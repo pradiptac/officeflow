@@ -638,7 +638,7 @@ cannot be forgotten when somebody leaves. Codes by email need no accounts for st
 - A file that was loaded stays with the visitor. View only, with a watermark, comes in part B.
 - The DMS does not send the link itself.
 
-## ADR-030: Reading without a download — Proposed
+## ADR-030: Reading without a download — Accepted (owner, 2026-12-25)
 **Decision.**
 - *Three levels.* A share inside the organization lets people only read, or also download, or also edit. A link for people
   outside lets them only read, or also download. Everything that existed before keeps its download.
@@ -667,3 +667,29 @@ is a large program of its own; part D decides about it.
 - A hostile PDF can make the worker use more than 1 GB for a moment. The worker draws one file at a time, unless
   `DMS_PAGES_PARALLEL` says more.
 - Whoever destroys a file (M9) must also remove its pictures.
+
+## ADR-031: Comments on documents — Proposed
+**Decision.**
+- *Everybody who can see a document can read its comments.* There are no private comments. Visitors of external links
+  see none, not even that there are some.
+- *Writing comes with every way to the document.* Only a share can leave it out: "They can also write comments" is
+  a choice for each share, also for one that is only for reading. It is on by default, and on for shares from before.
+  Who can edit can always comment. The strongest way wins, as for downloads (ADR-030).
+- *A plain list.* A comment is text of up to 4,000 characters without formatting, and belongs to the version that its
+  author was looking at. The comments about all versions stand together, the newest first.
+- *Comments are not changed, only removed*: by their author, or by whoever manages the document. The text is deleted at
+  once and for good. Who wrote it, who removed it and when stays visible.
+- *Also while a workflow is running.* Comments are talk; what people answer in a workflow stays separate and cannot be
+  removed. In the trash comments can only be read.
+- *Messages* go to the owner and to everybody who has written about the document before, if they can still see it. One message
+  stands for all comments until it is read, so a lively talk does not fill the list or the mailbox. The email says neither what
+  was written nor by whom. Everybody can switch these emails off.
+- *Log.* The audit log says who has written or removed a comment, but never the text.
+**Why.** People answer each other more freely if they know who reads it, and one rule for reading is easy to
+understand. Without changes nobody can put other words under an answer that was already given.
+**Consequence.**
+- Whoever shares a document also shows the comments that are already there. The page says so where people write.
+- A removed text is still in backups until they expire, and is no evidence later. If comments must be kept, that belongs in a workflow.
+- There are no answers to a single comment, no marks on a place in the page and no mentions of people.
+- The search does not look into comments.
+- Whoever destroys a document (M9) must also delete its comments. A legal hold must keep them from being removed.
