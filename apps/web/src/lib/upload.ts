@@ -73,6 +73,9 @@ export function problemOf({ state, reason }: Pick<Upload, "state" | "reason">): 
     case "infected":
       return `Refused: it contains malware (${reason}).`;
     case "failed":
+      if (reason === "HAS_PASSWORD") {
+        return "Refused: archives with a password cannot be checked for malware. Upload it without the password.";
+      }
       return reason === "CANNOT_BE_CHECKED"
         ? "Refused: it cannot be checked for malware, for example because it is packed too often."
         : "It could not be stored. Upload it again.";

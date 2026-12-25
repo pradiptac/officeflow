@@ -49,6 +49,7 @@ const (
 // Reasons for a failed upload.
 const (
 	reasonUnchecked   = "CANNOT_BE_CHECKED"
+	reasonLocked      = "HAS_PASSWORD"
 	reasonUnavailable = "STORAGE_UNAVAILABLE"
 )
 
@@ -222,6 +223,8 @@ func (w *Worker) work(ctx context.Context, j *job) (err error) {
 		return w.refuse(ctx, *j, infected, verdict.Malware, "upload.infected")
 	case verdict.Unchecked != "":
 		return w.refuse(ctx, *j, failed, reasonUnchecked, "upload.unchecked")
+	case verdict.Locked:
+		return w.refuse(ctx, *j, failed, reasonLocked, "upload.unchecked")
 	}
 	file, err := w.store(ctx, *j)
 	if err != nil {
@@ -244,7 +247,7 @@ func (w *Worker) check(ctx context.Context, j job) (clamav.Verdict, string, erro
 	hash, start := sha256.New(), &beginning{}
 	read := io.TeeReader(content, io.MultiWriter(hash, start))
 	verdict, err := w.scanner.Scan(ctx, read)
-	if err != nil || verdict.Unchecked != "" || verdict.Malware != "" {
+	if err != nil || verdict != (clamav.Verdict{}) {
 		return verdict, "", err
 	}
 	// Only a verdict about the complete content counts.

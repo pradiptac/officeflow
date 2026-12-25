@@ -199,7 +199,7 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) error {
 		if t.Versions, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Version]); err != nil {
 			return err
 		}
-		older, err := c.published(id)
+		older, err := Published(c, c.Tx, c.tenant, id)
 		if err != nil {
 			return err
 		}
@@ -384,9 +384,9 @@ func (c call) checkTags(ids []uuid.UUID) error {
 	return nil
 }
 
-// published returns all versions of a template.
-func (c call) published(id uuid.UUID) ([]Definition, error) {
-	rows, err := c.Query(c, `SELECT definition FROM document_template_versions WHERE tenant_id = $1 AND template_id = $2`, c.tenant, id)
+// Published returns all versions of a template, the newest first.
+func Published(ctx context.Context, tx pgx.Tx, tenant, id uuid.UUID) ([]Definition, error) {
+	rows, err := tx.Query(ctx, `SELECT definition FROM document_template_versions WHERE tenant_id = $1 AND template_id = $2 ORDER BY number DESC`, tenant, id)
 	if err != nil {
 		return nil, err
 	}
@@ -415,7 +415,7 @@ func (s *Service) publish(w http.ResponseWriter, r *http.Request) error {
 		if t.Draft == nil {
 			return errNoDraft
 		}
-		older, err := c.published(id)
+		older, err := Published(c, c.Tx, c.tenant, id)
 		if err != nil {
 			return err
 		}

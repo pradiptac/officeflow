@@ -115,6 +115,9 @@ func (s *Service) addVersion(w http.ResponseWriter, r *http.Request) error {
 		if !d.CanEdit {
 			return q, errForbidden
 		}
+		if err := c.notInWorkflow(d.ID, false); err != nil {
+			return q, err
+		}
 		q = request{Document: &d.ID, Owner: d.Owner.ID, Fields: map[string]any{}}
 		q.Comment, err = cleanText(in.Comment, 1000, "The comment")
 		return q, err

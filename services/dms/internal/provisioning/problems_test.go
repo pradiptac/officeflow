@@ -24,6 +24,17 @@ func TestProblems(t *testing.T) {
 		VALUES (gen_random_uuid(), $1, now(), now() - interval '1 day', 0, 0, 'solved long ago'), (gen_random_uuid(), $1, now(), now(), 0, 0, 'no answer')`, id)
 	db.Exec(t, `INSERT INTO storage_findings (id, tenant_id, kind, external_id, path, check_id, resolved_at)
 		VALUES (gen_random_uuid(), $1, 'unknown', 'e1', 'day/strange', $1, NULL), (gen_random_uuid(), $1, 'unknown', 'e2', 'day/old', $1, now())`, id)
+	for _, stmt := range []string{
+		`WITH d AS (INSERT INTO documents (id, tenant_id, number, title, classification, owner_id, created_by) VALUES ($1, $1, '1', 't', 'internal', $1, $1))
+			INSERT INTO document_versions (tenant_id, document_id, number, file_id, name, created_by) VALUES ($1, $1, 1, $1, 'n', $1)`,
+		`INSERT INTO workflow_templates (id, tenant_id, name, draft) VALUES ($1, $1, 'w', '{}')`,
+		`INSERT INTO workflow_template_versions (tenant_id, template_id, number, definition, published_by) VALUES ($1, $1, 1, '{}', $1)`,
+		`INSERT INTO workflow_instances (id, tenant_id, document_id, template_id, template_version, document_version, started_by) VALUES ($1, $1, $1, $1, 1, 1, $1)`,
+		`WITH s AS (INSERT INTO workflow_steps (id, tenant_id, instance_id, round, key, name, type) SELECT gen_random_uuid(), $1, $1, 1, 's' || n, 'S', 'wait' FROM generate_series(2, 3) n RETURNING id)
+			INSERT INTO workflow_timers (tenant_id, step_id, instance_id, fires_at, attempts) SELECT $1, id, $1, now(), 1 + row_number() OVER () FROM s`,
+	} {
+		db.Exec(t, stmt, id)
+	}
 	problems, err := s.Problems(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -33,12 +44,12 @@ func TestProblems(t *testing.T) {
 		text.WriteString(p.Tenant + " " + p.Text + "\n")
 	}
 	for _, want := range []string{"acme", "waiting to be stored", "infected: EICAR", "STORAGE_UNAVAILABLE", "does not let go",
-		"unknown file in OpenCloud: day/strange", "not complete: no answer", "no storage check since", "1 files were not read back"} {
+		"unknown file in OpenCloud: day/strange", "not complete: no answer", "no storage check since", "1 files were not read back", "cannot go on by itself, 3 tries"} {
 		if !strings.Contains(text.String(), want) {
 			t.Errorf("%q is missing", want)
 		}
 	}
-	if len(problems) != 8 {
+	if len(problems) != 9 {
 		t.Errorf("got:\n%s", &text)
 	}
 }

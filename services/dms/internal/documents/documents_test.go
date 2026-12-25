@@ -31,6 +31,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/tags"
 	"github.com/pradiptac/officeflow/services/dms/internal/templates"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
+	"github.com/pradiptac/officeflow/services/dms/internal/workflows"
 )
 
 type obj = map[string]any
@@ -55,7 +56,7 @@ func start(t *testing.T) *system {
 	users := identity.New(db, tenancy.NewDirectory(db, base), base, kc.RealmsURL(), keys, log)
 	content := files.New(db, nil, files.NewPlatforms(kc.RealmsURL(), keys), 1<<20, log)
 	s.routes = documents.New(db, content).Routes()
-	more := slices.Concat(templates.New(db).Routes(), tags.New(db).Routes(), organization.New(db, base, kc.RealmsURL(), keys, log).Routes())
+	more := slices.Concat(templates.New(db).Routes(), workflows.New(db).Routes(), tags.New(db).Routes(), organization.New(db, base, kc.RealmsURL(), keys, log).Routes())
 	s.api = httpapi.NewHandler(log, users.Guard, slices.Concat(users.Routes(), s.routes, more))
 	return s
 }
@@ -662,12 +663,14 @@ func TestAccessAgreesWithTheRules(t *testing.T) {
 		canEdit bool
 	}
 	type document struct {
+		tasks        map[uuid.UUID]bool // those that give access
 		shares       []share
 		id           string
 		department   *uuid.UUID
 		owner        uuid.UUID
 		confidential bool
 	}
+	workflow := a.admin.workflow(`[{"key": "a", "name": "A", "type": "wait", "days": 1}]`, nil)
 	var docs []document
 	for i := range 40 {
 		d := document{department: departments[rnd.IntN(len(departments))], owner: people[rnd.IntN(len(people))].id, confidential: rnd.IntN(2) == 0}
@@ -705,10 +708,25 @@ func TestAccessAgreesWithTheRules(t *testing.T) {
 			a.admin.want("204", "POST", "/documents/"+d.id+"/shares", body)
 			d.shares = append(d.shares, sh)
 		}
+		if d.tasks = map[uuid.UUID]bool{}; rnd.IntN(2) == 0 {
+			state, ended := []string{"running", "returned", "approved"}[rnd.IntN(3)], any(nil)
+			if state == "approved" {
+				ended = time.Now()
+			}
+			instance := uuid.NewV7().String()
+			s.db.Exec(t, `INSERT INTO workflow_instances (id, tenant_id, document_id, template_id, template_version, document_version, state, started_by, ended_at)
+				VALUES ($1, $2, $3, $4, 1, 1, $5, $6, $7)`, instance, a.id.String(), d.id, workflow, state, a.admin.id.String(), ended)
+			for _, i := range rnd.Perm(len(people))[:3] {
+				task := []string{"waiting", "open", "approved", "closed"}[rnd.IntN(4)]
+				s.db.Exec(t, `INSERT INTO workflow_tasks (id, tenant_id, instance_id, kind, user_id, for_user_id, position, state, ended_at)
+					VALUES (gen_random_uuid(), $1, $2, 'correct', $3, $3, 0, $4::text, CASE WHEN $4 IN ('waiting', 'open') THEN NULL ELSE now() END)`, a.id.String(), instance, people[i].id.String(), task)
+				d.tasks[people[i].id] = ended == nil && (task == "open" || task == "approved")
+			}
+		}
 		docs = append(docs, d)
 	}
 	rule := func(p person, d document, permission string) bool {
-		allowed := d.owner == p.id
+		allowed := d.owner == p.id || permission == "documents.view" && d.tasks[p.id]
 		if d.department != nil && permission == "documents.view" && !d.confidential && members[p.id][*d.department].member {
 			allowed = true
 		}

@@ -97,6 +97,19 @@ func (db *DB) ClaimUpload(ctx context.Context, lease uuid.UUID, duration time.Du
 	return tenant, upload, err
 }
 
+// Timer belongs to a step of a workflow.
+type Timer struct{ Tenant, Instance, Step uuid.UUID }
+
+// DueTimers returns up to most timers that have ended, of all tenants, the oldest first.
+// Only the worker may ask.
+func (db *DB) DueTimers(ctx context.Context, most int) ([]Timer, error) {
+	rows, err := db.pool.Query(ctx, `SELECT tenant, instance, step FROM workflow_timers_due($1)`, most)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Timer])
+}
+
 // Violates tells whether a statement failed because of the named constraint or index.
 func Violates(err error, constraint string) bool {
 	var e *pgconn.PgError

@@ -127,6 +127,8 @@ func start(t *testing.T) *system {
 			return clamav.Verdict{Malware: "Test.Virus"}, nil
 		case strings.Contains(content, "too deep"):
 			return clamav.Verdict{Unchecked: "Heuristics.Limits.Exceeded"}, nil
+		case strings.Contains(content, "password"):
+			return clamav.Verdict{Locked: true}, nil
 		}
 		return clamav.Verdict{}, nil
 	}
@@ -513,7 +515,7 @@ func TestNobodyReachesFilesOfOthers(t *testing.T) {
 func TestMalwareNeverReachesStorage(t *testing.T) {
 	s := start(t)
 	p, w := s.tenant("acme"), s.worker(quick)
-	bad, deep := p.upload("bad.exe", "a virus"), p.upload("deep.zip", "too deep")
+	bad, deep, locked := p.upload("bad.exe", "a virus"), p.upload("deep.zip", "too deep"), p.upload("locked.zip", "needs a password")
 	s.run(w)
 	if state, reason, file := p.look(bad); state != "infected" || reason != "Test.Virus" || file != "" {
 		t.Errorf("malware: %s %s %s", state, reason, file)
@@ -521,10 +523,13 @@ func TestMalwareNeverReachesStorage(t *testing.T) {
 	if state, reason, file := p.look(deep); state != "failed" || reason != "CANNOT_BE_CHECKED" || file != "" {
 		t.Errorf("unchecked: %s %s %s", state, reason, file)
 	}
+	if state, reason, file := p.look(locked); state != "failed" || reason != "HAS_PASSWORD" || file != "" {
+		t.Errorf("with a password: %s %s %s", state, reason, file)
+	}
 	if len(s.oc.Files)+len(s.oc.Trash) != 0 {
 		t.Errorf("it reached the storage: %v %v", s.oc.Files, s.oc.Trash)
 	}
-	// The infected file stays locked for 30 days, the other one is gone.
+	// The infected file stays locked for 30 days, the others are gone.
 	w.Clean(t.Context())
 	if len(s.staging.content) != 1 {
 		t.Errorf("staging: %v", s.staging.content)
@@ -534,7 +539,7 @@ func TestMalwareNeverReachesStorage(t *testing.T) {
 	if len(s.staging.content) != 0 || s.db.Count(t, `SELECT count(*) FROM audit_logs WHERE action = 'upload.quarantine_ended'`) != 1 {
 		t.Errorf("after 31 days: %v", s.staging.content)
 	}
-	if n := s.db.Count(t, `SELECT count(*) FROM audit_logs WHERE action IN ('upload.infected', 'upload.unchecked')`); n != 2 {
+	if n := s.db.Count(t, `SELECT count(*) FROM audit_logs WHERE action IN ('upload.infected', 'upload.unchecked')`); n != 3 {
 		t.Errorf("%d audit entries", n)
 	}
 }

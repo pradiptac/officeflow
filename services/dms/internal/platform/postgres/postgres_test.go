@@ -310,6 +310,15 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`INSERT INTO tag_names (tenant_id, tag_id, name, main) VALUES ($1, $2, 't', true)`,
 		`INSERT INTO document_tags (tenant_id, document_id, tag_id) VALUES ($1, $2, $2)`,
 		`INSERT INTO document_shares (id, tenant_id, document_id, user_id, can_edit, created_by) VALUES ($2, $1, $2, $2, false, $2)`,
+		`INSERT INTO workflow_templates (id, tenant_id, name, draft) VALUES ($2, $1, 'w', '{}')`,
+		`INSERT INTO workflow_template_versions (tenant_id, template_id, number, definition, published_by) VALUES ($1, $2, 1, '{}', $2)`,
+		`INSERT INTO workflow_instances (id, tenant_id, document_id, template_id, template_version, document_version, started_by) VALUES ($2, $1, $2, $2, 1, 1, $2)`,
+		`INSERT INTO workflow_steps (id, tenant_id, instance_id, round, key, name, type) VALUES ($2, $1, $2, 1, 's', 'S', 'approval')`,
+		`INSERT INTO workflow_tasks (id, tenant_id, instance_id, step_id, kind, user_id, for_user_id, position, state) VALUES ($2, $1, $2, $2, 'approve', $2, $2, 0, 'open')`,
+		`INSERT INTO workflow_events (id, tenant_id, instance_id, kind) VALUES ($2, $1, $2, 'started')`,
+		`INSERT INTO workflow_timers (tenant_id, step_id, instance_id, fires_at) VALUES ($1, $2, $2, now())`,
+		`WITH deputy AS (INSERT INTO users (id, tenant_id, email) VALUES (gen_random_uuid(), $1, 'deputy@example.org') RETURNING id)
+			INSERT INTO absences (tenant_id, user_id, deputy_id, first_day, last_day) SELECT $1, $2, id, now(), now() FROM deputy`,
 	} {
 		d.Exec(t, insert, b.String(), user.String())
 	}
@@ -349,7 +358,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 			}
 		}
 	}
-	if err := rows.Err(); err != nil || tables < 23 {
+	if err := rows.Err(); err != nil || tables < 31 {
 		t.Fatalf("%d tables, %v", tables, err)
 	}
 	err = roles[0].InTenant(t.Context(), a, func(tx pgx.Tx) error {
@@ -373,6 +382,12 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 	d.Exec(t, `WITH d AS (INSERT INTO documents (id, tenant_id, number, title, classification, owner_id, created_by) VALUES ($1, $1, '1', 't', 'internal', $1, $1))
 		INSERT INTO document_versions (tenant_id, document_id, number, file_id, name, created_by) VALUES ($1, $1, 1, $1, 'n', $1)`, id)
 	d.Exec(t, `INSERT INTO document_counters VALUES ($1, '#', 1)`, id)
+	d.Exec(t, `INSERT INTO workflow_templates (id, tenant_id, name, draft) VALUES ($1, $1, 'w', '{}')`, id)
+	d.Exec(t, `INSERT INTO workflow_template_versions (tenant_id, template_id, number, definition, published_by) VALUES ($1, $1, 1, '{}', $1)`, id)
+	d.Exec(t, `INSERT INTO workflow_instances (id, tenant_id, document_id, template_id, template_version, document_version, started_by) VALUES ($1, $1, $1, $1, 1, 1, $1)`, id)
+	d.Exec(t, `INSERT INTO workflow_steps (id, tenant_id, instance_id, round, key, name, type) VALUES ($1, $1, $1, 1, 's', 'S', 'approval')`, id)
+	d.Exec(t, `INSERT INTO workflow_tasks (id, tenant_id, instance_id, step_id, kind, user_id, for_user_id, position, state) VALUES ($1, $1, $1, $1, 'approve', $1, $1, 0, 'open')`, id)
+	d.Exec(t, `INSERT INTO workflow_events (id, tenant_id, instance_id, kind) VALUES ($1, $1, $1, 'started')`, id)
 	for role, statements := range map[string][]string{
 		"dms_app": {
 			`UPDATE uploads SET state = 'stored'`,
@@ -388,15 +403,23 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`UPDATE documents SET number = '2'`, `UPDATE documents SET created_by = owner_id`, `DELETE FROM documents`,
 			`UPDATE document_versions SET name = 'x'`, `DELETE FROM document_versions`, `DELETE FROM document_counters`, `UPDATE document_counters SET series = 'x'`,
 			`SELECT * FROM claim_upload(gen_random_uuid(), interval '1 hour', 1)`,
-			`SELECT tenants_with_files()`, `SELECT tenants_due_for_check()`,
+			`SELECT tenants_with_files()`, `SELECT tenants_due_for_check()`, `SELECT * FROM workflow_timers_due(1)`,
+			`UPDATE workflow_template_versions SET definition = '[]'`, `DELETE FROM workflow_template_versions`,
+			`UPDATE workflow_instances SET template_version = 2`, `UPDATE workflow_instances SET document_id = id`, `DELETE FROM workflow_instances`,
+			`UPDATE workflow_steps SET key = 'x'`, `DELETE FROM workflow_steps`,
+			`UPDATE workflow_tasks SET user_id = for_user_id`, `UPDATE workflow_tasks SET for_user_id = user_id`, `DELETE FROM workflow_tasks`,
+			`UPDATE workflow_events SET kind = 'x'`, `DELETE FROM workflow_events`,
 		},
 		"dms_worker": {
-			`SELECT * FROM users`, `SELECT * FROM sessions`, `SELECT * FROM audit_logs`, `SELECT * FROM role_grants`,
+			`SELECT * FROM users`, `SELECT * FROM sessions`, `SELECT * FROM audit_logs`,
 			`UPDATE files SET sha256 = sha256('y')`,
 			`DELETE FROM files`,
 			`UPDATE file_platforms SET endpoint = 'http://evil'`, `UPDATE file_platforms SET quota = 1`,
 			`UPDATE documents SET title = 'x'`, `UPDATE documents SET owner_id = id`, `UPDATE documents SET deleted_at = now()`, `DELETE FROM documents`,
 			`UPDATE document_versions SET name = 'x'`, `UPDATE document_settings SET company_code = 'X'`, `UPDATE departments SET name = 'x'`,
+			`SELECT email FROM users`, `UPDATE users SET status = 'active'`, `DELETE FROM role_grants`, `DELETE FROM group_members`,
+			`UPDATE workflow_template_versions SET definition = '[]'`, `SELECT * FROM workflow_templates`, `DELETE FROM workflow_events`, `UPDATE workflow_events SET kind = 'x'`,
+			`INSERT INTO workflow_instances SELECT * FROM workflow_instances`, `UPDATE workflow_tasks SET user_id = for_user_id`, `DELETE FROM absences`,
 			`SELECT * FROM storage_usage`, `DELETE FROM storage_findings`, `DELETE FROM storage_checks`,
 			`SELECT * FROM find_active_tenant('tenant-a')`,
 		},

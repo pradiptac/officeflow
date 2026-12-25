@@ -12,6 +12,7 @@ const names: Record<string, string> = {
   "documents.manage": "Move, hand over, classify, delete and restore documents",
   "templates.manage": "Create templates and publish new versions",
   "tags.manage": "Create, change, merge and delete tags",
+  "workflows.manage": "Create workflows, and look after running ones, with the titles of all their documents",
   "settings.manage": "Change how documents are numbered",
   "storage.view": "See used storage, and the names of all infected and damaged files",
 };

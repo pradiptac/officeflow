@@ -75,7 +75,23 @@ func (s Scope) Where(args *[]any) string {
 		}
 		shared += `)`
 	}
+	tasks := `false`
+	if s.permission == ViewDocuments {
+		tasks = `EXISTS (SELECT FROM workflow_tasks k JOIN workflow_instances i ON i.tenant_id = k.tenant_id AND i.id = k.instance_id
+			WHERE k.tenant_id = d.tenant_id AND k.user_id = ` + user + ` AND k.state NOT IN ('waiting', 'closed') AND i.document_id = d.id AND i.ended_at IS NULL)`
+	}
 	// Without a department some comparisons are unknown; that must mean "no".
 	return `coalesce(NOT ` + p(s.denied) + ` AND (d.department_id IS NULL OR d.department_id <> ALL (` + p(s.notIn) + `)) AND (` + p(s.allowed) +
-		` OR d.owner_id = ` + user + ` OR d.department_id = ANY (` + p(s.in) + `) OR (d.classification = 'internal' AND d.department_id = ANY (` + p(s.member) + `)) OR ` + shared + `), false)`
+		` OR d.owner_id = ` + user + ` OR d.department_id = ANY (` + p(s.in) + `) OR (d.classification = 'internal' AND d.department_id = ANY (` + p(s.member) + `)) OR ` + shared + ` OR ` + tasks + `), false)`
+}
+
+// InWorkflow locks a document and tells the state of its unfinished workflow: running,
+// returned (to the author), or empty. While one is running, nobody changes the document;
+// the lock keeps one from starting at the same moment.
+func InWorkflow(ctx context.Context, tx pgx.Tx, tenant, document uuid.UUID) (state string, err error) {
+	if _, err := tx.Exec(ctx, `SELECT FROM documents WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tenant, document); err != nil {
+		return "", err
+	}
+	err = tx.QueryRow(ctx, `SELECT coalesce((SELECT state FROM workflow_instances WHERE tenant_id = $1 AND document_id = $2 AND ended_at IS NULL), '')`, tenant, document).Scan(&state)
+	return state, err
 }

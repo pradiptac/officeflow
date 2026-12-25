@@ -6,7 +6,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Problem is something with files that an operator should look at.
+// Problem is something that an operator should look at.
 type Problem struct{ Tenant, Text string }
 
 // Problems lists what the worker could not solve on its own.
@@ -38,6 +38,9 @@ func (s *Service) Problems(ctx context.Context) ([]Problem, error) {
 		UNION ALL
 			SELECT tenant_id, min(verified_at), format('%s files were not read back for more than 45 days', count(*))
 			FROM file_verifications WHERE verified_at < now() - interval '45 days' AND verified_at > '-infinity' GROUP BY tenant_id
+		UNION ALL
+			SELECT tenant_id, fires_at, format('workflow %s cannot go on by itself, %s tries', instance_id, attempts)
+			FROM workflow_timers WHERE attempts >= 3
 		) p ON p.tenant_id = t.id
 		ORDER BY t.slug, p.since`)
 	if err != nil {

@@ -32,6 +32,15 @@ func zipped(t *testing.T, content []byte) []byte {
 	return b.Bytes()
 }
 
+// locked changes a zip so that it says that its content needs a password.
+func locked(z []byte) []byte {
+	z = bytes.Clone(z)
+	for header, flags := range map[string]int{"PK\x03\x04": 6, "PK\x01\x02": 8} {
+		z[bytes.Index(z, []byte(header))+flags] |= 1
+	}
+	return z
+}
+
 func TestRealScanner(t *testing.T) {
 	s := clamav.Scanner{Address: os.Getenv("DMS_CLAMAV_ADDR")}
 	if version, err := s.Version(t.Context()); err != nil || !strings.HasPrefix(version, "ClamAV ") {
@@ -47,15 +56,18 @@ func TestRealScanner(t *testing.T) {
 	for name, test := range map[string]struct {
 		content            io.Reader
 		malware, unchecked bool
+		locked             bool
 	}{
 		"empty":            {content: strings.NewReader("")},
 		"harmless":         {content: io.LimitReader(rand.Reader, 5<<20)},
 		"malware":          {content: strings.NewReader(eicar), malware: true},
 		"malware in a zip": {content: bytes.NewReader(zipped(t, zipped(t, []byte(eicar)))), malware: true},
 		"too deep":         {content: bytes.NewReader(deep), unchecked: true},
+		"password":         {content: bytes.NewReader(locked(zipped(t, []byte("secret")))), locked: true},
+		"password inside":  {content: bytes.NewReader(zipped(t, locked(zipped(t, []byte("secret"))))), locked: true},
 	} {
 		v, err := s.Scan(t.Context(), test.content)
-		if err != nil || (v.Malware != "") != test.malware || (v.Unchecked != "") != test.unchecked {
+		if err != nil || (v.Malware != "") != test.malware || (v.Unchecked != "") != test.unchecked || v.Locked != test.locked {
 			t.Errorf("%s: %+v, %v", name, v, err)
 		}
 	}

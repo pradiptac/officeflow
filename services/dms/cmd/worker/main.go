@@ -1,4 +1,5 @@
-// Command worker checks uploads for malware and moves them into storage.
+// Command worker checks uploads for malware, moves them into storage, and keeps the time for
+// workflows.
 package main
 
 import (
@@ -18,6 +19,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/staging"
+	"github.com/pradiptac/officeflow/services/dms/internal/workflows"
 )
 
 func main() {
@@ -74,9 +76,12 @@ func run() error {
 			time.Sleep(time.Second)
 		}
 	}()
+	timed := make(chan struct{})
+	go func() { workflows.NewWorker(db, log).Run(ctx, 5*time.Second); close(timed) }()
 	files.NewWorker(db, area, scanner, files.NewPlatforms(cfg.RealmsURL, cfg.FileKeys), documents.Stored, files.DefaultTimes, log).Run(ctx, cfg.Parallel)
 	log.Info("stopping")
 	<-checked
+	<-timed
 	end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	err = server.Shutdown(end)

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.8.0
+  version: 0.9.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -808,6 +808,245 @@ paths:
       responses:
         "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/workflow-templates:
+    get:
+      operationId: listWorkflows
+      summary: Workflows that can be started
+      parameters:
+        - { name: all, in: query, description: "true: also drafts and those that are switched off; needs workflows.manage", schema: { type: boolean, default: false } }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [workflows], properties: { workflows: { type: array, items: { $ref: "#/components/schemas/Workflow" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createWorkflow
+      summary: Create a workflow with an empty draft
+      description: Needs workflows.manage for the whole tenant.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { $ref: "#/components/schemas/Name" } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Workflow" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/workflow-templates/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: getWorkflow
+      summary: One workflow
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Workflow" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: changeWorkflow
+      summary: Change a workflow or its draft
+      description: Needs workflows.manage. Running ones and those that begin before the next publication are not affected by the draft.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [revision], properties: { revision: { type: integer, description: "The one that was loaded; otherwise 409 CHANGED_MEANWHILE" }, name: { $ref: "#/components/schemas/Name" }, active: { type: boolean, description: "false: cannot be started" }, draft: { $ref: "#/components/schemas/WorkflowDefinition" } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteWorkflow
+      summary: Delete a workflow that was never published
+      description: Needs workflows.manage.
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/workflow-templates/{id}/publish:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: publishWorkflow
+      summary: Make a new version of the draft
+      description: Needs workflows.manage. Running ones keep the version they began with.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [revision], properties: { revision: { type: integer } } } } }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [version], properties: { version: { type: integer } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/workflow-templates/{id}/versions/{number}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+      - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      operationId: getWorkflowVersion
+      summary: A published version, which never changes
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowDefinition" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/workflows:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: listDocumentWorkflows
+      summary: What has happened with a document, the newest first
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [instances], properties: { instances: { type: array, items: { $ref: "#/components/schemas/WorkflowInstance" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: startWorkflow
+      summary: Start a workflow
+      description: "Needs documents.edit. A document has one at a time; otherwise 409 IN_WORKFLOW. While it runs nobody can change the document, except its tags and shares."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [workflow_id], properties: { workflow_id: { type: string, format: uuid } } } } }
+      responses:
+        "201": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowInstance" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/workflow-instances:
+    get:
+      operationId: listWorkflowInstances
+      summary: What people with workflows.manage look after, the newest first
+      description: Contains the titles of documents that they may not open.
+      parameters:
+        - { name: show, in: query, schema: { enum: [running, needs_help, overdue, all], default: running } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [instances, next_cursor], properties: { instances: { type: array, items: { $ref: "#/components/schemas/WorkflowInstance" } }, next_cursor: { type: [string, "null"] } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/workflow-instances/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: getWorkflowInstance
+      summary: One workflow with its whole history
+      description: For everybody who sees the document, and for people with workflows.manage for its department.
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowDetails" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/workflow-instances/{id}/cancel:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: cancelWorkflow
+      summary: End a workflow without a result
+      description: Needs documents.manage or workflows.manage for the document. The owner may do it too.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 2000 } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/workflow-instances/{id}/steps/{step}/people:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+      - { name: step, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: addWorkflowPerson
+      summary: Give one more person a part in an active step
+      description: Needs workflows.manage. Mostly because nobody was found for it.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [user_id], properties: { user_id: { type: string, format: uuid } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/workflow-tasks:
+    get:
+      operationId: listMyTasks
+      summary: Tasks of the logged-in user
+      description: "open: the oldest first. done: the newest first."
+      parameters:
+        - { name: show, in: query, schema: { enum: [open, done], default: open } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [tasks, next_cursor], properties: { tasks: { type: array, items: { $ref: "#/components/schemas/MyTask" } }, next_cursor: { type: [string, "null"] } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/workflow-tasks/{id}/approve:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: approveTask
+      summary: Approve
+      description: "Sending the same answer again changes nothing. Another one gives 409 TASK_CLOSED. Before the turn of this person it is 409 NOT_YOUR_TURN."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { comment: { type: string, maxLength: 2000 } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/workflow-tasks/{id}/reject:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: rejectTask
+      summary: Reject, which ends the workflow if the step ends with it
+      description: "Only if the step allows it. Needs a comment."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [comment], properties: { comment: { type: string, maxLength: 2000 } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/workflow-tasks/{id}/return:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: returnTask
+      summary: Send back to the author or to an earlier step
+      description: "Only if the step allows it. Needs a comment."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [comment], properties: { comment: { type: string, maxLength: 2000 } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/workflow-tasks/{id}/complete:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: completeTask
+      summary: Finish a review or a correction
+      description: "After a correction all steps begin again with the current version."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { comment: { type: string, maxLength: 2000 } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/workflow-tasks/{id}/reassign:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: reassignTask
+      summary: Give a task to somebody else
+      description: "For the person who has it, and with workflows.manage for all."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [user_id], properties: { user_id: { type: string, format: uuid }, comment: { type: string, maxLength: 2000 } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/users/{id}/absence:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: getAbsence
+      summary: Who gets new tasks while somebody is away
+      description: For oneself, and with workflows.manage for everybody.
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [absence], properties: { absence: { oneOf: [{ $ref: "#/components/schemas/Absence" }, { type: "null" }] } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setAbsence
+      summary: Name a deputy
+      description: "Tasks that are already there stay. Reassign them if needed."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [deputy_id, first_day, last_day], properties: { deputy_id: { type: string, format: uuid }, first_day: { type: string, format: date }, last_day: { type: string, format: date } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: endAbsence
+      summary: Come back early
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/document-settings:
     get:
       operationId: getDocumentSettings
@@ -1006,7 +1245,7 @@ components:
         created_at: { type: string, format: date-time }
     Document:
       type: object
-      required: [id, number, title, description, classification, department, owner, created_at, updated_at, deleted_at, revision, version, template, tags, can_edit, can_manage]
+      required: [id, number, title, description, classification, department, owner, created_at, updated_at, deleted_at, revision, version, template, tags, workflow, can_edit, can_manage]
       properties:
         id: { type: string, format: uuid }
         number: { type: string, description: Unique in the tenant and never changed or used again }
@@ -1035,6 +1274,15 @@ components:
             latest: { type: integer }
             fields: { type: array, items: { $ref: "#/components/schemas/Field" }, description: Only for a single document }
         tags: { type: array, items: { $ref: "#/components/schemas/Reference" } }
+        workflow:
+          type: [object, "null"]
+          description: The newest one. While it is running nobody can change the document
+          required: [id, name, state, document_version]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            state: { enum: [running, returned, approved, completed, rejected, cancelled] }
+            document_version: { type: integer, description: The version it was about }
         fields: { $ref: "#/components/schemas/Values", description: Only for a single document }
         references:
           type: object
@@ -1128,6 +1376,167 @@ components:
         active: { type: boolean }
         can_manage: { type: boolean }
         documents: { type: [integer, "null"], description: How many documents have it; only for people who manage it }
+    Workflow:
+      type: object
+      required: [id, name, active, version, has_draft, revision, updated_at, definition]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        active: { type: boolean }
+        version: { type: [integer, "null"], description: "null: never published" }
+        has_draft: { type: boolean }
+        revision: { type: integer }
+        updated_at: { type: string, format: date-time }
+        definition: { oneOf: [{ $ref: "#/components/schemas/WorkflowDefinition" }, { type: "null" }], description: The published version }
+        draft: { $ref: "#/components/schemas/WorkflowDefinition", description: Only for people who manage workflows }
+        versions:
+          type: array
+          description: Only for people who manage workflows
+          items:
+            type: object
+            required: [number, published_at, published_by]
+            properties: { number: { type: integer }, published_at: { type: string, format: date-time }, published_by: { type: string } }
+    WorkflowDefinition:
+      type: object
+      properties:
+        description: { type: string, maxLength: 1000 }
+        template_id: { type: [string, "null"], format: uuid, description: "Only for documents with this template, whose fields can then be used" }
+        steps: { type: array, items: { $ref: "#/components/schemas/WorkflowStep" }, description: Up to 50 with those inside of others }
+    WorkflowStep:
+      type: object
+      required: [key, name, type]
+      properties:
+        key: { type: string, pattern: "^[a-z][a-z0-9_]{0,39}$" }
+        name: { type: string, maxLength: 100 }
+        type: { enum: [approval, review, choice, parallel, wait] }
+        people: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/WorkflowRule" }, description: "approval, review" }
+        mode: { enum: [any, all, in_order, quorum], description: "any: the first answer counts. all, in_order: everybody. quorum: a number of them" }
+        quorum: { type: integer, minimum: 1, maximum: 100 }
+        allow_author: { type: boolean, description: Whoever started the workflow and the owner of the document may take part }
+        due_days: { type: integer, minimum: 1, maximum: 365 }
+        escalate_to: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/WorkflowRule" }, description: "When it is overdue, one of these people decides instead" }
+        can_reject: { type: boolean, description: approval }
+        send_back: { type: string, description: "approval: author, or the key of an earlier step" }
+        branches:
+          type: array
+          description: "choice: the first way whose conditions are all met; the last one has none. parallel: all ways at once"
+          items:
+            type: object
+            required: [name, steps]
+            properties:
+              name: { type: string, maxLength: 100 }
+              if: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/WorkflowCondition" } }
+              steps: { type: array, items: { $ref: "#/components/schemas/WorkflowStep" } }
+        days: { type: integer, minimum: 1, maximum: 365, description: wait }
+        until: { type: string, description: "wait: key of a field with a date" }
+    WorkflowRule:
+      type: object
+      required: [type]
+      properties:
+        type: { enum: [user, group, manager, owner, field] }
+        id: { type: string, format: uuid, description: "user, group. manager: of this department instead of that of the document" }
+        up: { type: integer, minimum: 0, maximum: 10, description: "manager: so many departments higher. If nobody there can do it, the next higher one" }
+        field: { type: string, description: "field: key of a field with a person" }
+    WorkflowCondition:
+      type: object
+      required: [about, is]
+      properties:
+        about: { enum: [field, department, classification] }
+        field: { type: string }
+        is: { enum: [one_of, none_of, at_least, more_than, at_most, less_than, filled, empty] }
+        values: { type: array, items: { type: string }, description: "department: also those below it" }
+    WorkflowInstance:
+      type: object
+      required: [id, name, template_id, version, document, document_version, state, round, started_by, started_at, ended_at, overdue, needs_help]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        template_id: { type: string, format: uuid }
+        version: { type: integer, description: Of the workflow }
+        document: { type: object, required: [id, number, title], properties: { id: { type: string, format: uuid }, number: { type: string }, title: { type: string } } }
+        document_version: { type: integer, description: The one that is decided about }
+        state: { enum: [running, returned, approved, completed, rejected, cancelled], description: "returned: the author corrects the document. completed: finished without a step that approves" }
+        round: { type: integer, description: Begins again after each correction }
+        started_by: { $ref: "#/components/schemas/Person" }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: [string, "null"], format: date-time }
+        overdue: { type: boolean }
+        needs_help: { type: boolean, description: "It cannot go on until somebody with workflows.manage adds or replaces a person" }
+    WorkflowDetails:
+      allOf:
+        - { $ref: "#/components/schemas/WorkflowInstance" }
+        - type: object
+          required: [workflow, steps, corrections, events, names, can_cancel, can_manage]
+          properties:
+            workflow: { $ref: "#/components/schemas/WorkflowDefinition" }
+            steps:
+              type: array
+              description: Those that have begun
+              items:
+                type: object
+                required: [id, round, key, name, type, state, way, missing, due_at, started_at, ended_at, tasks]
+                properties:
+                  id: { type: string, format: uuid }
+                  round: { type: integer }
+                  key: { type: string }
+                  name: { type: string }
+                  type: { type: string }
+                  state: { enum: [active, done, refused, stopped] }
+                  way: { type: [integer, "null"], description: "choice: which one, from 0" }
+                  missing: { type: integer, description: People who were not found }
+                  due_at: { type: [string, "null"], format: date-time }
+                  started_at: { type: string, format: date-time }
+                  ended_at: { type: [string, "null"], format: date-time }
+                  tasks: { type: array, items: { $ref: "#/components/schemas/WorkflowTask" } }
+            corrections: { type: array, items: { $ref: "#/components/schemas/WorkflowTask" } }
+            events:
+              type: array
+              description: The history. Nothing in it is ever changed
+              items:
+                type: object
+                required: [at, actor, kind, step, details]
+                properties:
+                  at: { type: string, format: date-time }
+                  actor: { oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }], description: "null: the DMS itself" }
+                  kind: { enum: [started, step_started, way_chosen, waiting, wait_over, task_approved, task_reviewed, task_returned, task_rejected, task_corrected, step_done, sent_back, overdue, escalated, reassigned, person_added, cancelled, finished] }
+                  step: { type: string, description: Its key }
+                  details: { type: object, additionalProperties: true }
+            names: { type: object, additionalProperties: { type: string }, description: Of the people in the details of the history }
+            can_cancel: { type: boolean }
+            can_manage: { type: boolean }
+    WorkflowTask:
+      type: object
+      required: [id, kind, user, for, state, escalated, comment, created_at, ended_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { enum: [approve, review, correct] }
+        user: { $ref: "#/components/schemas/Person" }
+        for: { oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }], description: Whom this person stands in for }
+        state: { enum: [waiting, open, approved, reviewed, returned, rejected, corrected, closed], description: "waiting: others come first. closed: no longer needed, or given to somebody else" }
+        escalated: { type: boolean }
+        comment: { type: string }
+        created_at: { type: string, format: date-time }
+        ended_at: { type: [string, "null"], format: date-time }
+    MyTask:
+      allOf:
+        - { $ref: "#/components/schemas/WorkflowTask" }
+        - type: object
+          required: [instance_id, workflow, step, due_at, document, can_reject, can_return]
+          properties:
+            instance_id: { type: string, format: uuid }
+            workflow: { type: string }
+            step: { type: string, description: "Its name. Empty: correct the document" }
+            due_at: { type: [string, "null"], format: date-time }
+            document: { type: object, required: [id, number, title], properties: { id: { type: string, format: uuid }, number: { type: string }, title: { type: string } } }
+            can_reject: { type: boolean }
+            can_return: { type: boolean }
+    Absence:
+      type: object
+      required: [deputy, first_day, last_day]
+      properties:
+        deputy: { $ref: "#/components/schemas/Person" }
+        first_day: { type: string, format: date }
+        last_day: { type: string, format: date }
     Share:
       type: object
       required: [id, kind, with, can_edit, expires_at, created_by, created_at]
@@ -1206,7 +1615,7 @@ components:
         state:
           enum: [waiting, checking, stored, infected, failed, expired]
           description: "waiting: for the content. checking: for malware, then storing. All others are final."
-        reason: { type: string, description: "infected: name of the malware. failed: CANNOT_BE_CHECKED or STORAGE_UNAVAILABLE. Otherwise empty" }
+        reason: { type: string, description: "infected: name of the malware. failed: CANNOT_BE_CHECKED, HAS_PASSWORD (an archive with a password) or STORAGE_UNAVAILABLE. Otherwise empty" }
         file_id: { type: [string, "null"], format: uuid, description: Set when it is stored }
         created_at: { type: string, format: date-time }
         document_id: { type: [string, "null"], format: uuid, description: The document that it became or whose version it is }

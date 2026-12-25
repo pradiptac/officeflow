@@ -1,10 +1,11 @@
 # Status
 
-**Current milestone:** M5, templates and tags (`docs/milestones/M05-templates-and-tags.md`)
+**Current milestone:** M6, workflows (`docs/milestones/M06-workflows.md`)
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
-M4, document registry and file explorer (`docs/milestones/M04-documents.md`)
+M4, document registry and file explorer (`docs/milestones/M04-documents.md`);
+M5, templates and tags (`docs/milestones/M05-templates-and-tags.md`)
 **Last updated:** 2026-12-25
 
 ## Done in M1
@@ -66,12 +67,19 @@ M4, document registry and file explorer (`docs/milestones/M04-documents.md`)
 - Pages for templates (builder with live preview, publishing, old versions) and for tags.
 - Fields and tags when uploading, on every document and in lists; filters by template and tag.
 
+## Done in M6, part A
+- Archives with a password are refused (ADR-023, proposed).
+- Workflow engine and API: definitions with versions, approvals, reviews, choices, parallel
+  ways, waiting, deputies, escalation, history (ADR-024, proposed). The worker does the timers.
+- New permission `workflows.manage`. No pages yet.
+
 ## Blockers
+- ADR-023 and ADR-024 need the owner's approval.
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-M6: workflows. Begin with the design and its ADR.
+M6, part B: pages for tasks, for starting a workflow, and for its progress on the document.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

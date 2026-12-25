@@ -8,7 +8,7 @@ password=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 id=$(docker run -d --rm -p 127.0.0.1::5432 --tmpfs /var/lib/postgresql/data \
   -e POSTGRES_PASSWORD="$password" -e DMS_OWNER_PASSWORD="$password" \
   -e DMS_APP_PASSWORD="$password" -e DMS_WORKER_PASSWORD="$password" -e KEYCLOAK_DB_PASSWORD="$password" \
-  -v "$root/deployments/postgres/init.sh:/docker-entrypoint-initdb.d/10-dms.sh:ro" "$image" -c fsync=off)
+  -v "$root/deployments/postgres/init.sh:/docker-entrypoint-initdb.d/10-dms.sh:ro" "$image" -c fsync=off -c max_connections=400)
 trap 'docker stop -t 1 "$id" >/dev/null' EXIT
 trap 'exit 130' INT TERM
 port=$(docker port "$id" 5432/tcp | sed 's/.*://;q')

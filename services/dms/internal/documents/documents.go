@@ -67,6 +67,7 @@ var (
 	errInTrash       = problem(http.StatusConflict, "DOCUMENT_IN_TRASH", "This document is in the trash. Restore it first.")
 	errChanged       = problem(http.StatusConflict, "CHANGED_MEANWHILE", "Somebody else has changed this document. Load it again.")
 	errTooManyShares = problem(http.StatusConflict, "TOO_MANY_SHARES", "This document is shared with too many people. Use a group instead.")
+	errInWorkflow    = problem(http.StatusConflict, "IN_WORKFLOW", "A workflow is running for this document. It can be changed when the workflow has ended or sends it back.")
 	errNoPreview     = problem(http.StatusUnsupportedMediaType, "NO_PREVIEW", "This type of file can only be downloaded.")
 	errUploadEnded   = problem(http.StatusConflict, "UPLOAD_NOT_USABLE", "This upload was refused or not finished. Upload the file again.")
 )
@@ -109,6 +110,7 @@ type Document struct {
 	Version        Version    `json:"version"` // the current one
 	Template       *template  `json:"template"`
 	Tags           []named    `json:"tags"`
+	Workflow       *workflow  `json:"workflow"` // the newest one
 	// Only for a single document. References are the names of what the fields point to;
 	// one is missing if it no longer exists or if the user may not see that document.
 	Fields     map[string]any       `json:"fields,omitempty"`
@@ -121,6 +123,14 @@ type Document struct {
 type named struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
+}
+
+// workflow is the short form; package workflows has the rest.
+type workflow struct {
+	ID              uuid.UUID `json:"id"`
+	Name            string    `json:"name"`
+	State           string    `json:"state"`
+	DocumentVersion int       `json:"document_version"` // the version it was about
 }
 
 // Version is one state of the content.
@@ -164,6 +174,8 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 			d.template_id, t.name, d.template_version, t.current_version, d.fields,
 			(SELECT coalesce(json_agg(json_build_object('id', x.tag_id, 'name', n.name) ORDER BY lower(n.name)), '[]') FROM document_tags x
 				JOIN tag_names n ON n.tenant_id = x.tenant_id AND n.tag_id = x.tag_id AND n.main WHERE x.tenant_id = d.tenant_id AND x.document_id = d.id),
+			(SELECT json_build_object('id', i.id, 'name', w.name, 'state', i.state, 'document_version', i.document_version) FROM workflow_instances i
+				JOIN workflow_templates w ON w.tenant_id = i.tenant_id AND w.id = i.template_id WHERE i.tenant_id = d.tenant_id AND i.document_id = d.id ORDER BY i.id DESC LIMIT 1),
 			`+versionColumns+`
 		FROM documents d
 		JOIN users o ON o.tenant_id = d.tenant_id AND o.id = d.owner_id
@@ -181,7 +193,7 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 		var version, latest *int
 		err = row.Scan(append([]any{&d.ID, &d.Number, &d.Title, &d.Description, &d.Classification, &dep, &name, &d.Owner.ID, &d.Owner.Name,
 			&d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Revision, &d.CanEdit, &d.CanManage,
-			&kind, &kindName, &version, &latest, &d.Fields, &d.Tags}, d.Version.fields()...)...)
+			&kind, &kindName, &version, &latest, &d.Fields, &d.Tags, &d.Workflow}, d.Version.fields()...)...)
 		d.Version.Preview, _ = preview(d.Version.MediaType)
 		if dep != nil {
 			d.Department = &named{*dep, *name}
@@ -193,14 +205,9 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 	})
 }
 
-// document returns one that the user may see. For others the answer is the same as for an
-// ID that does not exist.
-func (c call) document(r *http.Request) (d Document, err error) {
-	id, err := httpapi.PathID(r, "id")
-	if err != nil {
-		return d, err
-	}
-	found, err := c.find(`d.id = $2`, id)
+// Visible returns a document if the user may see it, otherwise httpapi.ErrNotFound.
+func Visible(ctx context.Context, tx pgx.Tx, tenant, user, id uuid.UUID) (d Document, err error) {
+	found, err := call{ctx, tx, tenant, user}.find(`d.id = $2`, id) //nolint:contextcheck // a call is a context
 	if err != nil {
 		return d, err
 	}
@@ -208,6 +215,16 @@ func (c call) document(r *http.Request) (d Document, err error) {
 		return d, httpapi.ErrNotFound
 	}
 	return found[0], nil
+}
+
+// document returns one that the user may see. For others the answer is the same as for an
+// ID that does not exist.
+func (c call) document(r *http.Request) (d Document, err error) {
+	id, err := httpapi.PathID(r, "id")
+	if err != nil {
+		return d, err
+	}
+	return Visible(c, c.Tx, c.tenant, c.user, id)
 }
 
 // usable is document for everything that makes no sense in the trash.
@@ -497,6 +514,11 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 		if len(changes) > edits && !d.CanManage {
 			return errForbidden
 		}
+		if len(changes) > 0 { // tags can always be changed
+			if err := c.notInWorkflow(d.ID, false); err != nil {
+				return err
+			}
+		}
 		var add, remove []uuid.UUID
 		if in.Tags != nil {
 			if add, remove, err = tags.Difference(c, c.Tx, c.tenant, c.user, place, ids(d.Tags), *in.Tags); err != nil {
@@ -538,6 +560,16 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 	return noContent(w, err)
 }
 
+// notInWorkflow protects what others are deciding about. The author can correct a document
+// that was sent back to them, but not throw it away: the workflow must be cancelled first.
+func (c call) notInWorkflow(id uuid.UUID, returned bool) error {
+	state, err := access.InWorkflow(c, c.Tx, c.tenant, id)
+	if err == nil && (state == "running" || returned && state != "") {
+		err = errInWorkflow
+	}
+	return err
+}
+
 func same(a, b *uuid.UUID) bool { return a == b || a != nil && b != nil && *a == *b }
 
 // trash hides a document. Its files stay, until rules for destruction exist (M9).
@@ -557,6 +589,9 @@ func (s *Service) move(w http.ResponseWriter, r *http.Request, action, set, unle
 		}
 		if !d.CanManage {
 			return errForbidden
+		}
+		if err := c.notInWorkflow(d.ID, true); err != nil {
+			return err
 		}
 		tag, err := c.Exec(c, `UPDATE documents SET `+set+`, revision = revision + 1, updated_at = now() WHERE tenant_id = $1 AND id = $2 AND $3::uuid IS NOT NULL AND `+unless,
 			c.tenant, d.ID, c.user)

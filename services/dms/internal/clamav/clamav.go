@@ -17,15 +17,17 @@ import (
 type Verdict struct {
 	Malware   string // name of what was found
 	Unchecked string // why the file could not be checked completely, for example a very deep archive
+	Locked    bool   // it is or contains an archive with a password, so it could not be checked either
 }
 
 // Scanner knows the address of the server, like clamav:3310.
 type Scanner struct{ Address string }
 
 const (
-	limitPrefix = "Heuristics.Limits.Exceeded" // needs AlertExceedsMax in clamd.conf
-	idle        = 30 * time.Second             // for one block of the transfer
-	scanTime    = 6 * time.Minute              // after the transfer; more than MaxScanTime in clamd.conf
+	limitPrefix  = "Heuristics.Limits.Exceeded" // needs AlertExceedsMax in clamd.conf
+	lockedPrefix = "Heuristics.Encrypted"       // needs AlertEncryptedArchive
+	idle         = 30 * time.Second             // for one block of the transfer
+	scanTime     = 6 * time.Minute              // after the transfer; more than MaxScanTime in clamd.conf
 )
 
 // Scan sends the content to the server. Every error means "not checked", never "clean".
@@ -55,6 +57,8 @@ func (s Scanner) Scan(ctx context.Context, content io.Reader) (Verdict, error) {
 		return Verdict{}, nil
 	case found && strings.HasPrefix(name, limitPrefix):
 		return Verdict{Unchecked: name}, nil
+	case found && strings.HasPrefix(name, lockedPrefix):
+		return Verdict{Locked: true}, nil
 	case found:
 		return Verdict{Malware: name}, nil
 	}

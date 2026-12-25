@@ -400,3 +400,61 @@ by the values of fields follows in M7.
 **Why.** Free tags soon give "Invoice", "invoices" and "bill" for the same thing.
 **Consequence.** The names of all tags are visible to everybody in the tenant, also those of
 other departments. Do not put secrets into them.
+
+## ADR-023: Archives with a password — Proposed
+**Decision.** Extends ADR-017.
+- An archive with a password, or one that contains such an archive, is refused. The person is
+  told why and can upload it again without the password. The refusal is in the audit log.
+- PDF and Office files with a password stay allowed.
+**Why.** The scanner cannot look into them, so it would call them clean. Protected archives
+are a common way to bring malware past a scanner. Protected PDF files are common in normal
+business, for example payslips, and refusing them would stop honest work.
+**Consequence.** What is inside a protected PDF or Office file is not checked either. The
+antivirus program on the computer of whoever opens it is the only protection.
+
+## ADR-024: Workflows — Proposed
+**Decision.**
+- *What a workflow is.* Steps, one after the other: approval, review, choice (one of several
+  ways, by the values of fields, the department or the classification), parallel ways, and
+  waiting (some days, or until the date in a field). Ways contain steps of their own. This is
+  a tree and not a free drawing, so no workflow can wait for something that never comes.
+- *Draft and version*, as with templates (ADR-021). A running workflow keeps the version it
+  began with. Whoever has the new permission `workflows.manage` for the whole tenant makes them.
+- *Who starts.* Whoever may edit the document. One workflow at a time for each document.
+- *Who decides.* Named people, a group, the managers of the document's department or of one
+  above it, or the person in a field. Without a manager who can do it, the next department
+  above is asked. The person who started the workflow and the owner of the document do not
+  approve their own work, unless the step allows it. Neither does somebody who may not see
+  the document because of a role that denies it.
+- *How several people decide.* The first answer counts, everybody must agree, everybody in a
+  fixed order, or a number of them. One person has one voice in a step.
+- *Answers.* Approve; send back to the author or to an earlier step; reject, which ends the
+  workflow. The last two need a comment. A step says which of them it allows. An answer is
+  final.
+- *Sent back to the author.* They can change the document and add a version. Then all steps
+  begin again, because nobody has seen the changes yet.
+- *The document is locked* while others decide: no new version, no changes and no trash. Only
+  tags and shares can change.
+- *Access.* Whoever has a task may open the document until the workflow ends. "Deny" wins.
+- *Absence.* Somebody names a deputy for some days. New tasks go to the deputy, and the
+  history shows for whom. A task can also be given to somebody else, by the person who has it
+  or with `workflows.manage`. The author cannot choose who approves.
+- *Overdue.* A step can have a number of days. After that the people named for this case get
+  it, and one of them decides. Without such people it is only marked as overdue.
+- *Nobody found.* The step waits and is listed for those with `workflows.manage`. They add a
+  person. A step is never skipped.
+- *Cancelling* needs a reason. The owner, those who manage the document, and those with
+  `workflows.manage` can do it.
+- *History.* Every event is added to a list that nobody can change, not even the program: its
+  database role has no right to. It is in the audit log too, there without the comments.
+- *How it runs.* The whole state is in PostgreSQL and each action is one transaction that
+  locks the workflow. So nothing is lost when a program stops, two answers at once are taken
+  one after the other, and an answer sent twice counts once. The worker looks for timers that
+  have ended every 5 seconds.
+**Why.** The rules need no other product. A workflow engine such as Temporal would be one more
+service with its own database to run, secure and back up, and it would not know our access
+rules. PostgreSQL is authoritative for workflows anyway.
+**Consequence.** People with `workflows.manage` see the titles of documents in workflows of
+their departments, even confidential ones, but cannot open them. Nobody gets a message about a
+task yet; that follows in M6, part D. Signatures, forms inside a step and calls to other
+systems are not part of this.

@@ -55,9 +55,8 @@ are on private networks.
 | Process | Task |
 |---|---|
 | `api` | login, sessions, authorization, all business rules, file streaming |
-| `worker` | malware scan, storing files, removing leftovers, daily comparison with OpenCloud |
+| `worker` | malware scan, storing files, removing leftovers, daily comparison with OpenCloud, timers of workflows |
 | `dms-worker-documents` | planned: text extraction, OCR, indexing |
-| `dms-worker-workflows` | planned: workflow steps, timers, escalation |
 | `dms-worker-integrations` | planned: notifications, tenant provisioning |
 | `dms-scheduler` | planned: starts due jobs: retention, timers |
 
@@ -119,6 +118,17 @@ sequenceDiagram
 - Each version is its own file and is never overwritten (ADR-006).
 - An infected file stays in staging, blocked, and never reaches OpenCloud or search.
 
+## Workflows
+
+- A workflow is a tree of steps in a version that never changes (ADR-024). `internal/workflows`
+  walks through it: every action locks the row of the workflow, stores the answer, and begins
+  all steps that can begin now, in one transaction. No state exists anywhere else.
+- Timers are rows. The worker asks for those that have ended, locks the workflow and does the
+  rest with the same code as the API. After a pause it catches up. What fails is tried again
+  after 1 minute up to 1 hour and shown by `tenantctl problems` after three attempts.
+- The document knows only whether a workflow runs. It locks its own row before it changes, so
+  a change and the start of a workflow cannot overtake each other.
+
 ## Failure behaviour
 
 | Failure | Behaviour | Basis |
@@ -127,6 +137,7 @@ sequenceDiagram
 | OpenCloud crashes | that tenant cannot load files; uploads are accepted and stored later | tested, `make smoke` |
 | ClamAV down | uploads are accepted and wait; nothing passes unchecked | tested, `make smoke` |
 | Worker crashes | another one continues after at most one minute | tested, `make smoke` |
+| API or worker stops during a workflow | the transaction is undone or complete; timers that ended meanwhile are done at the next start | tested, `make smoke` |
 | OpenCloud answers with an error | retry, including 401; never treated as "file is gone" | proven, `poc/events` |
 | File missing, unknown or changed | the daily check reports it by file ID and changes nothing | tested, `make smoke` |
 | Keycloak down | no new logins; running sessions continue for one hour (ADR-014) | tested |

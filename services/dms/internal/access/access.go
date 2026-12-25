@@ -9,6 +9,7 @@
 //   - The owner of a document may do everything with it.
 //   - The members of a department may see its documents, unless they are confidential.
 //   - Whoever a document is shared with may see it, and also edit it if the share says so.
+//   - Whoever has a task in a workflow may see the document until the workflow ends.
 package access
 
 import (
@@ -31,12 +32,13 @@ const (
 	ManageDocuments   = "documents.manage" // owner, department, classification and trash
 	ManageTemplates   = "templates.manage"
 	ManageTags        = "tags.manage"
+	ManageWorkflows   = "workflows.manage" // definitions, and running ones: give tasks to others, cancel
 	ManageSettings    = "settings.manage"
 	ViewStorage       = "storage.view" // includes the names of infected and damaged files of everybody
 )
 
 // Permissions lists all of them.
-var Permissions = []string{ManageUsers, ManageDepartments, ManageGroups, ManageRoles, CreateDocuments, ViewDocuments, EditDocuments, ManageDocuments, ManageTemplates, ManageTags, ManageSettings, ViewStorage}
+var Permissions = []string{ManageUsers, ManageDepartments, ManageGroups, ManageRoles, CreateDocuments, ViewDocuments, EditDocuments, ManageDocuments, ManageTemplates, ManageTags, ManageWorkflows, ManageSettings, ViewStorage}
 
 // What the manager of a department may do there without a role.
 var managers = []string{ManageDepartments, CreateDocuments, ViewDocuments, EditDocuments, ManageDocuments, ManageTags}
@@ -122,6 +124,27 @@ func Departments(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permiss
 		}
 	}
 	return allowed, err
+}
+
+// Denied returns those of the users to whom a role denies the permission in a department, or
+// with nil in the whole tenant.
+func Denied(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, users []uuid.UUID, permission string, department *uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := tx.Query(ctx, `
+		WITH RECURSIVE place AS (
+			SELECT id, parent_id FROM departments WHERE tenant_id = $1 AND id = $4
+			UNION
+			SELECT d.id, d.parent_id FROM departments d JOIN place p ON d.id = p.parent_id WHERE d.tenant_id = $1
+		)
+		SELECT DISTINCT coalesce(g.user_id, m.user_id) FROM role_grants g JOIN roles r ON r.tenant_id = g.tenant_id AND r.id = g.role_id
+		LEFT JOIN group_members m ON m.tenant_id = g.tenant_id AND m.group_id = g.group_id
+		WHERE g.tenant_id = $1 AND g.effect = 'deny' AND (g.expires_at IS NULL OR g.expires_at > now()) AND coalesce(g.user_id, m.user_id) = ANY ($2)
+			AND (g.department_id IS NULL OR g.department_id IN (SELECT id FROM place))
+			AND (r.administrator OR EXISTS (SELECT FROM role_permissions p WHERE p.tenant_id = $1 AND p.role_id = r.id AND p.permission = $3))`,
+		tenant, users, permission, department)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
 // Somewhere tells whether the user has the permission for the whole tenant or for any department.

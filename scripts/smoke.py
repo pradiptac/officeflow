@@ -360,6 +360,44 @@ check(bill["fields"] == {"amount": "12.50"} and [t["id"] for t in bill["tags"]] 
       "the worker registers fields and tags with the version that was chosen", bill)
 first = settle(upload(os.urandom(8 << 20), "Bericht.pdf"))  # with one version, for the checks below
 
+print("\n## Workflows")
+dated = a.api("smoke-a", "POST", "/document-templates", {"name": f"Contract {key}"})[1]["id"]
+a.api("smoke-a", "PATCH", f"/document-templates/{dated}", {"revision": 1, "draft": {"fields": [{"key": "day", "label": "Day", "type": "date"}]}})
+a.api("smoke-a", "POST", f"/document-templates/{dated}/publish", {"revision": 2})
+flow = a.api("smoke-a", "POST", "/workflow-templates", {"name": f"Contract {key}"})[1]["id"]
+approve = lambda key: {"key": key, "name": key, "type": "approval", "mode": "all", "people": [{"type": "user", "id": me}], "can_reject": True}
+steps = [approve("before"), {"key": "day", "name": "On this day", "type": "wait", "until": "day"}, approve("after")]
+saved = a.api("smoke-a", "PATCH", f"/workflow-templates/{flow}", {"revision": 1, "draft": {"template_id": dated, "steps": steps}})[0]
+check((saved, a.api("smoke-a", "POST", f"/workflow-templates/{flow}/publish", {"revision": 2})) == (204, (200, {"version": 1})), "an administrator publishes a workflow")
+ticket = a.api("smoke-a", "POST", "/uploads", {"name": "contract.pdf", "size": 8}, {"Idempotency-Key": str(uuid.uuid4())})[1]["id"]
+sent[ticket] = b"contract"
+a.api("smoke-a", "POST", "/documents", {"upload_id": ticket, "template_id": dated, "classification": "confidential", "fields": {"day": "2026-01-01"}})
+put(ticket)
+paper = "/" + settle(ticket)["document_id"]
+hidden = get(user, paper)[0]
+code, running = a.api("smoke-a", "POST", f"/documents{paper}/workflows", {"workflow_id": flow})
+check((hidden, code, get(user, paper)[0]) == (404, 201, 200), "whoever has to approve a confidential document can see it", running)
+check(a.api("smoke-a", "PATCH", f"/documents{paper}", {"revision": get(a, paper)[1]["revision"], "title": "x"})[1]["error"]["code"] == "IN_WORKFLOW", "nobody changes it meanwhile")
+compose("kill", "api", "worker")  # like a power cut
+compose("start", "api")
+wait("ok")
+mine = lambda: [t for t in user.api("smoke-a", "GET", "/workflow-tasks")[1]["tasks"] if t["instance_id"] == running["id"]]
+state = lambda: a.api("smoke-a", "GET", f"/workflow-instances/{running['id']}")[1]
+first_task = mine()
+check(len(first_task) == 1 and [user.api("smoke-a", "POST", f"/workflow-tasks/{first_task[0]['id']}/approve", {})[0] for _ in range(2)] == [204, 204], "the task survives a crash, and an answer sent twice is fine")
+time.sleep(1)
+check(not mine() and state()["events"][-1]["kind"] == "waiting", "without the worker the workflow waits", state()["events"][-1])
+compose("start", "worker")
+end = time.time() + 30
+while not mine() and time.time() < end:
+    time.sleep(0.3)
+second_task = mine()
+check(len(second_task) == 1 and user.api("smoke-a", "POST", f"/workflow-tasks/{second_task[0]['id']}/approve", {"comment": "yes"})[0] == 204, "the worker catches up")
+check(state()["state"] == "approved" and [e["kind"] for e in state()["events"]] == ["started", "step_started", "task_approved", "step_done", "waiting", "wait_over", "step_started", "task_approved", "step_done", "finished"],
+      "the document is approved, with a complete history", state()["events"])
+check(get(user, paper)[0] == 404, "afterwards the access ends")
+check(b.api("smoke-b", "GET", f"/workflow-instances/{running['id']}")[0] == 404, "another tenant finds nothing")
+
 print("\n## Quota and daily check")
 sql = lambda q: compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "dms", "-Atc", q).strip()
 storage = lambda: a.api("smoke-a", "GET", "/storage")[1]

@@ -71,6 +71,7 @@ func TestScan(t *testing.T) {
 		"stream: OK":                         {},
 		"stream: Win.Test.EICAR_HDB-1 FOUND": {Malware: "Win.Test.EICAR_HDB-1"},
 		"stream: Heuristics.Limits.Exceeded.MaxRecursion FOUND": {Unchecked: "Heuristics.Limits.Exceeded.MaxRecursion"},
+		"stream: Heuristics.Encrypted.Zip FOUND":                {Locked: true},
 	} {
 		var got []byte
 		s := server(t, 1<<30, func(c []byte) string { got = c; return answer })

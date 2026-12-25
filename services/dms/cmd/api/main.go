@@ -28,6 +28,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/tags"
 	"github.com/pradiptac/officeflow/services/dms/internal/templates"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
+	"github.com/pradiptac/officeflow/services/dms/internal/workflows"
 )
 
 const (
@@ -85,7 +86,7 @@ func run() error {
 
 	org := organization.New(db, cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
 	uploads := files.New(db, area, files.NewPlatforms(cfg.RealmsURL, cfg.FileKeys), cfg.MaxUpload, log)
-	docs := slices.Concat(documents.New(db, uploads).Routes(), templates.New(db).Routes(), tags.New(db).Routes())
+	docs := slices.Concat(documents.New(db, uploads).Routes(), templates.New(db).Routes(), tags.New(db).Routes(), workflows.New(db).Routes())
 	users := identity.New(db, tenancy.NewDirectory(db, cfg.BaseURL), cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
 	public := newServer(cfg.ListenAddr, httpapi.NewHandler(log, users.Guard, routes(monitor, users, org, uploads, docs)))
 	internal := newServer(cfg.InternalAddr, health.Handler(monitor))

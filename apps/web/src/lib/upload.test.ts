@@ -69,6 +69,10 @@ it("tells why a file was refused", async () => {
   expect(seen).toEqual([{ state: "failed", problem: "Refused: it contains malware (X).", again: false }]);
 });
 
+it("explains archives with a password", () => {
+  expect(problemOf({ state: "failed", reason: "HAS_PASSWORD" })).toContain("without the password");
+});
+
 it("ends when nobody looks any more, or after signing out", async () => {
   server([401, {}]);
   await follow("u1", report, () => false, now);

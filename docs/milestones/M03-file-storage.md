@@ -37,8 +37,7 @@ A list of 1500 files in one folder took 0.3 seconds in the development stack.
 
 ## Limits of M3
 - There is no page for uploads yet. It comes with the document explorer in M4.
-- ClamAV cannot look into archives with a password and reports them as clean. A rule for
-  them belongs to the document policies (M5).
+- Archives with a password cannot be checked. Since M6 they are refused (ADR-023).
 - The signatures are as old as the ClamAV image. Production must update them every day (M11).
 - A part of a file (`Range`) is sent without checking the checksum of the whole file.
 - Administrators see infected and damaged files on the website; there are no emails yet.
