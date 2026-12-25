@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -13,14 +14,16 @@ import (
 
 	"github.com/pradiptac/officeflow/services/dms/internal/access"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/texts"
 )
 
-// Settings say how a tenant numbers its documents.
+// Settings say how a tenant numbers its documents, and how the text in scans is recognized.
 type Settings struct {
-	CompanyCode        string `json:"company_code"`
-	NumberFormat       string `json:"number_format"`
-	TimeZone           string `json:"time_zone"`            // decides when a year begins
-	FinancialYearStart int    `json:"financial_year_start"` // month
+	CompanyCode        string   `json:"company_code"`
+	NumberFormat       string   `json:"number_format"`
+	TimeZone           string   `json:"time_zone"`            // decides when a year begins
+	FinancialYearStart int      `json:"financial_year_start"` // month
+	TextLanguages      []string `json:"text_languages"`       // the most frequent one first
 }
 
 const (
@@ -33,9 +36,9 @@ func settings(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) (s Settings, err
 	var slug string
 	var own *string
 	err = tx.QueryRow(ctx, `
-		SELECT t.slug, s.company_code, coalesce(s.number_format, $2), coalesce(s.time_zone, 'UTC'), coalesce(s.financial_year_start, 4)
+		SELECT t.slug, s.company_code, coalesce(s.number_format, $2), coalesce(s.time_zone, 'UTC'), coalesce(s.financial_year_start, 4), coalesce(s.text_languages, '{eng}')
 		FROM tenants t LEFT JOIN document_settings s ON s.tenant_id = t.id WHERE t.id = $1`, tenant, defaultFormat).
-		Scan(&slug, &own, &s.NumberFormat, &s.TimeZone, &s.FinancialYearStart)
+		Scan(&slug, &own, &s.NumberFormat, &s.TimeZone, &s.FinancialYearStart, &s.TextLanguages)
 	if own != nil {
 		s.CompanyCode = *own
 	} else {
@@ -56,6 +59,17 @@ func (s Settings) check() error {
 	}
 	if s.FinancialYearStart < 1 || s.FinancialYearStart > 12 {
 		return httpapi.Invalid("financial_year_start must be a month from 1 to 12.")
+	}
+	if n := len(s.TextLanguages); n < 1 || n > texts.Most {
+		return httpapi.Invalid(fmt.Sprintf("Choose 1 to %d languages for scanned pages.", texts.Most))
+	}
+	for i, l := range s.TextLanguages {
+		if !texts.Known(l) {
+			return httpapi.Invalid("text_languages must be languages from the list.")
+		}
+		if slices.Contains(s.TextLanguages[:i], l) {
+			return httpapi.Invalid("Choose each language for scanned pages only once.")
+		}
 	}
 	seen := map[string]bool{}
 	for _, p := range placeholder.FindAllString(s.NumberFormat, -1) {
@@ -150,12 +164,13 @@ func nextNumber(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, department, te
 
 type settingsView struct {
 	Settings
-	Example string `json:"example"`
+	Example   string           `json:"example"`
+	Languages []texts.Language `json:"languages"` // to choose from
 }
 
 func (c call) view(s Settings) (settingsView, error) {
 	series, err := s.series(c, c.Tx, c.tenant, nil, nil, time.Now())
-	return settingsView{s, numbered(series, 1)}, err
+	return settingsView{s, numbered(series, 1), texts.Languages}, err
 }
 
 func (s *Service) getSettings(w http.ResponseWriter, r *http.Request) error {
@@ -178,7 +193,8 @@ func (s *Service) getSettings(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// setSettings changes the numbers of future documents. Existing ones keep theirs.
+// setSettings changes the numbers of future documents; existing ones keep theirs. With other
+// languages, scanned pages are read again.
 func (s *Service) setSettings(w http.ResponseWriter, r *http.Request) error {
 	var in Settings
 	if err := httpapi.ReadJSON(w, r, &in); err != nil {
@@ -203,14 +219,14 @@ func (s *Service) setSettings(w http.ResponseWriter, r *http.Request) error {
 		if out, err = c.view(in); err != nil {
 			return err
 		}
-		if _, err := c.Exec(c, `INSERT INTO document_settings (tenant_id, company_code, number_format, time_zone, financial_year_start) VALUES ($1, $2, $3, $4, $5)
+		if _, err := c.Exec(c, `INSERT INTO document_settings (tenant_id, company_code, number_format, time_zone, financial_year_start, text_languages) VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (tenant_id) DO UPDATE SET company_code = excluded.company_code, number_format = excluded.number_format,
-				time_zone = excluded.time_zone, financial_year_start = excluded.financial_year_start, updated_at = now()`,
-			c.tenant, in.CompanyCode, in.NumberFormat, in.TimeZone, in.FinancialYearStart); err != nil {
+				time_zone = excluded.time_zone, financial_year_start = excluded.financial_year_start, text_languages = excluded.text_languages, updated_at = now()`,
+			c.tenant, in.CompanyCode, in.NumberFormat, in.TimeZone, in.FinancialYearStart, in.TextLanguages); err != nil {
 			return err
 		}
 		return c.audit("document_settings.changed", c.tenant, map[string]any{"company_code": in.CompanyCode, "number_format": in.NumberFormat,
-			"time_zone": in.TimeZone, "financial_year_start": in.FinancialYearStart})
+			"time_zone": in.TimeZone, "financial_year_start": in.FinancialYearStart, "text_languages": in.TextLanguages})
 	})
 	if err != nil {
 		return err

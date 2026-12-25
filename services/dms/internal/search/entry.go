@@ -15,7 +15,7 @@ import (
 )
 
 // format is the meaning of the fields below. When it goes up, every entry is written again.
-const format = 1
+const format = 2
 
 // entry is what the index knows about a document: deployments/solr/documents/conf/schema.xml.
 type entry struct {
@@ -36,6 +36,8 @@ type entry struct {
 	Names          []string    `json:"names,omitempty"`
 	File           string      `json:"file,omitempty"`
 	Details        []string    `json:"details,omitempty"`
+	Text           string      `json:"text,omitempty"`
+	Version        int         `json:"version,omitempty"` // the text is from this one
 }
 
 // read makes the entries of documents. The stamp comes from the same moment as the rest.
@@ -47,11 +49,12 @@ func read(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, ids []uuid.UUID) ([]
 			f.media_type, d.created_at, d.number, d.title, d.description, v.name,
 			ARRAY(SELECT n.name FROM document_tags x JOIN tag_names n ON n.tenant_id = x.tenant_id AND n.tag_id = x.tag_id WHERE x.tenant_id = d.tenant_id AND x.document_id = d.id ORDER BY n.name)
 				|| ARRAY[coalesce(o.display_name, ''), coalesce(p.name, ''), coalesce(t.name, '')],
-			d.fields, w.definition
+			d.fields, w.definition, coalesce(x.text, ''), v.number
 		FROM search_entries e
 		JOIN documents d ON d.tenant_id = e.tenant_id AND d.id = e.document_id
 		JOIN document_versions v ON v.tenant_id = d.tenant_id AND v.document_id = d.id AND v.number = d.current_version
 		JOIN files f ON f.tenant_id = v.tenant_id AND f.id = v.file_id
+		LEFT JOIN file_texts x ON x.tenant_id = v.tenant_id AND x.file_id = v.file_id
 		JOIN users o ON o.tenant_id = d.tenant_id AND o.id = d.owner_id
 		LEFT JOIN departments p ON p.tenant_id = d.tenant_id AND p.id = d.department_id
 		LEFT JOIN document_templates t ON t.tenant_id = d.tenant_id AND t.id = d.template_id
@@ -67,7 +70,7 @@ func read(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, ids []uuid.UUID) ([]
 		var fields map[string]any
 		var definition *templates.Definition
 		if err := row.Scan(&e.ID, &e.Stamp, &e.Trash, &e.Owner, &e.Department, &e.Classification, &e.Template, &e.Tags, &e.Workflow,
-			&media, &e.Created, &number, &e.Title, &description, &e.File, &names, &fields, &definition); err != nil {
+			&media, &e.Created, &number, &e.Title, &description, &e.File, &names, &fields, &definition, &e.Text, &e.Version); err != nil {
 			return e, err
 		}
 		*e.Created = e.Created.UTC()

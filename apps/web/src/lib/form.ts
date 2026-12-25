@@ -1,5 +1,5 @@
 /**
- * Turns form fields into a request body: "name[]" becomes a list, a checkbox true or
+ * Turns form fields into a request body: "name[]" becomes a list of what is chosen, a checkbox true or
  * false, a date the end of that day, and an empty field null. data-as="day" keeps the date
  * as it is. With data-as="text" an empty
  * field stays an empty text, which clears the old one; data-as="number" makes a number, and
@@ -14,7 +14,7 @@ export function toBody(form: HTMLFormElement): Record<string, unknown> {
     const value = field.value.trim();
     if (field.name.endsWith("[]")) {
       const list = (body[field.name.slice(0, -2)] ??= []) as string[];
-      if (!(field instanceof HTMLInputElement) || field.checked) {
+      if (value && (!(field instanceof HTMLInputElement) || field.checked)) {
         list.push(value);
       }
     } else if (field.type === "checkbox") {

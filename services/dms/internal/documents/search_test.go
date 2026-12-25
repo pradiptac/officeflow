@@ -221,7 +221,7 @@ func TestSearch(t *testing.T) {
 
 	results, _ := a.admin.results("?q=" + url.QueryEscape(`"post office" altona b`))
 	snippets, _ := json.Marshal(results[0]["snippets"])
-	if want := `[[{"hit":false,"text":"The first floor of the old "},{"hit":true,"text":"post office"},{"hit":false`; !strings.HasPrefix(string(snippets), want) || !strings.Contains(string(snippets), `{"hit":true,"text":"Altona"}`) {
+	if want := `[{"in":"details","pieces":[{"hit":false,"text":"The first floor of the old "},{"hit":true,"text":"post office"},{"hit":false`; !strings.HasPrefix(string(snippets), want) || !strings.Contains(string(snippets), `{"hit":true,"text":"Altona"}`) {
 		t.Errorf("snippets: %s", snippets)
 	}
 	if d := results[0]["document"].(obj); d["number"] != number || d["fields"] != nil || d["can_edit"] != true {

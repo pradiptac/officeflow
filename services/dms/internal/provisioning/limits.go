@@ -44,6 +44,27 @@ func (s *Service) Reindex(ctx context.Context, slug string) error {
 	})
 }
 
+// Reread lets the worker try all files of a tenant again whose text could not be read.
+func (s *Service) Reread(ctx context.Context, slug string) (files int64, err error) {
+	return files, pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		var tenant uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT id FROM tenants WHERE slug = $1`, slug).Scan(&tenant)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("there is no tenant %s", slug)
+		}
+		if err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE file_texts SET state = 'waiting', attempts = 0, next_try_at = now() WHERE tenant_id = $1 AND state = 'failed'`, tenant)
+		if err != nil {
+			return err
+		}
+		files = tag.RowsAffected()
+		return audit.Write(ctx, tx, audit.Event{Tenant: tenant, Actor: audit.Operator, Action: "files.reread_requested", ResourceType: "tenant", ResourceID: tenant.String(),
+			Details: map[string]any{"files": files}})
+	})
+}
+
 func (s *Service) changePlatform(ctx context.Context, slug, action string, details map[string]any, set string, args ...any) error {
 	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		var tenant uuid.UUID

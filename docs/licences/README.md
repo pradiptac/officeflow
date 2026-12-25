@@ -23,7 +23,8 @@ That build passes `poc/s3-storage` with the same results as the original.
 | PostgreSQL | PostgreSQL Licence | fine |
 | **Redis 8** | choice of RSALv2, SSPLv1 or AGPLv3 [1] | use **Valkey** (BSD-3-Clause) instead |
 | Next.js, React | MIT | fine; image tool `sharp` brings LGPL `libvips`, fine unmodified |
-| PaddleOCR, Tesseract | Apache-2.0 | fine |
+| PaddleOCR | Apache-2.0 | fine; not used |
+| Apache Tika 4.3, Tesseract 5 (ADR-027) | Apache-2.0 | fine; see below |
 | **PyMuPDF** | AGPL-3.0 or commercial [2] | do not use; `pypdfium2` or `pypdf` instead |
 | ClamAV | GPL-2.0 | fine as a separate service; do not link `libclamav` |
 | Collabora Online | MPL-2.0 (vendor statement) | preferred for office editing; confirm support terms |
@@ -33,6 +34,12 @@ Solr, Tesseract, PostgreSQL and Collabora are from general knowledge or vendor
 statements. Each is checked again with `scripts/licences/check.py` when it is added.
 The other container images (Keycloak, PostgreSQL, NATS) were scanned, but about 200
 Java packages in Keycloak declare no licence in their files; they are not resolved here.
+
+**The reader** (`deployments/docker/reader.Dockerfile`) is the official image of Apache Tika plus Tesseract
+from Ubuntu. It runs as a separate program and is not linked with the DMS. Scanned on 2026-12-25: 219 Ubuntu
+packages, some GPL or LGPL, and 157 Java packages. Of these, most are Apache-2.0, MIT or BSD; Jetty is Apache-2.0 or
+EPL-2.0, `jhighlight` CDDL or LGPL-2.1. `junrar` may be used and passed on, but not to build a RAR packer. `boilerpipe`, `parso`
+and `isorelax` state no licence in their files; this must be resolved before the image is given to customers.
 
 [1] https://redis.io/legal/licenses/  [2] PyPI metadata of PyMuPDF
 [3] https://helpcenter.onlyoffice.com/docs/faq/docs-community.aspx

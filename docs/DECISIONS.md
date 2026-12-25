@@ -499,7 +499,7 @@ before it sends. It needs `DMS_BASE_URL` and the `DMS_SMTP_` settings. Messages 
 retention rules exist (M9). Texts are in English, like the website. Messages about sharing can
 use the same way later. There is no daily summary: every message is an email of its own.
 
-## ADR-026: Search with Solr — Proposed
+## ADR-026: Search with Solr — Accepted (owner, 2026-12-25)
 **Decision.**
 - *What is found.* Number, title, description, values of fields, tags with their synonyms, file
   name, and the names of template, department and owner. All words must occur. The beginning
@@ -541,3 +541,43 @@ task until the end of M7. If text recognition does not need it either, it should
 **Consequence.** The worker can now read the names of people, tags and templates. The index holds
 titles and values of all tenants, so its volume needs the same protection as the database.
 Backups of it are not needed. The tests need a real Solr: `scripts/test-services.sh`.
+
+## ADR-027: Text from files with Apache Tika — Proposed
+**Decision.**
+- *What is read.* PDF, Office files (old and new, also OpenDocument), emails with their
+  attachments, plain text, web pages, and pictures. Text in pictures and on scanned pages is
+  recognized. Archives, videos, other kinds and files above 200 MB are not read. Of a very
+  long text the first million characters are kept.
+- *Apache Tika 4.3 with Tesseract 5* does it, in one container called the reader.
+- *The reader is locked in.* It gets files from strangers, so it gets nothing else: no network
+  except to the worker, no password, no storage, no account, no writable disk except a
+  temporary one, and limits for memory, processes and time. Not even the name of a file or a tenant
+  is sent to it. Every file is read in a process of its own that Tika can lose without harm to other files.
+- *Each version has its own text.* The worker sends a file to the reader after it is registered as
+  a version, checks its SHA-256 on the way, and saves the text in the table `file_texts` in
+  PostgreSQL. Only the worker can read this table.
+- *The search shows the current version only.* A new version hides the old text at once: the
+  index knows from which version its text is, and the API compares this with PostgreSQL.
+- *Languages.* Each tenant chooses one to four of 50 languages for recognition. After a change,
+  everything that came from pictures is read again; the old text counts until then.
+- *Failures.* If the reader is away or busy, files wait. If a file breaks the reader or takes more
+  than 20 minutes, it is tried again after 1 and 10 minutes and then given up. A password or a damaged file
+  ends at once. `tenantctl problems` shows what was given up and what waits for more than an hour;
+  `tenantctl reread SLUG` tries it again. The document itself always stays usable.
+**Why.** Tika reads all these kinds, is free (Apache-2.0) and maintained; since version 4 it runs
+every file in its own process. Several smaller tools would mean several sources of security holes. The texts are
+in PostgreSQL and not only in Solr, so that the index can be written again within minutes
+instead of reading all files again for days.
+**NATS should be removed.** ADR-026 left it in the stack until the end of M7, in case text recognition
+needs it. It does not: the table is the list of work here too. With this decision NATS leaves the
+development stack, the settings and the health checks in part C. If a later milestone needs events for other
+systems, it can come back with a purpose.
+**Consequence.**
+- PostgreSQL and its backups now contain the text of documents. They need the same protection as
+  the files. Destroying a document (M9) must also remove its texts.
+- The reader needs up to 4 GB of memory, and recognition takes one to two seconds for each page.
+- If somebody takes over the reader through a hostile file, they could see or change the text of files that
+  are read afterwards, until the container starts again. They reach nothing else, and texts never decide
+  who may see a document.
+- Recognition makes mistakes, above all with bad scans and with handwriting.
+- Tika needs updates whenever holes are found in it; CI scans the image.

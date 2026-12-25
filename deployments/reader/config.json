@@ -1,0 +1,24 @@
+{
+  "server": {
+    "endpoints": ["rmeta", "version"],
+    "allowPerRequestConfig": true,
+    "maxRequestSizeBytes": 220200960
+  },
+  "pipes": {
+    "numClients": 2,
+    "maxFilesProcessedPerProcess": 100,
+    "maxWaitForClientMillis": 5000,
+    "forkedJvmArgs": ["-Xmx1g"]
+  },
+  "text-recognizers": [
+    { "tesseract-ocr-parser": { "language": "eng", "timeoutMillis": 120000 } }
+  ],
+  "parse-context": {
+    "pages": { "text": "AUTO", "ocr": { "maxPages": 1000 } },
+    "embedded-limits": { "maxDepth": 5, "maxCount": 500 },
+    "output-limits": { "writeLimit": 2000000 },
+    "timeout-limits": { "totalTaskTimeoutMillis": 1200000, "progressTimeoutMillis": 120000 },
+    "temp-limits": { "maxTempBytes": 262144000 },
+    "exception-reporting": { "level": "REDACTED", "maxLength": 1000 }
+  }
+}

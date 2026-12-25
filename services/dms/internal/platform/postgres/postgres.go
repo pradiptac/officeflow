@@ -149,6 +149,13 @@ func (db *DB) ClaimSearchCheck(ctx context.Context, format int, lease time.Durat
 	return tenant, db.pool.QueryRow(ctx, `SELECT t FROM claim_search_check($1, $2) t WHERE t IS NOT NULL`, format, lease).Scan(&tenant)
 }
 
+// ClaimFileText reserves the next file whose text must be read, if possible of another tenant
+// than the last one. Only the worker may ask. It returns pgx.ErrNoRows if there is nothing to do.
+func (db *DB) ClaimFileText(ctx context.Context, last, lease uuid.UUID, duration time.Duration) (tenant, file uuid.UUID, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT tenant, file FROM claim_file_text($1, $2, $3)`, last, lease, duration).Scan(&tenant, &file)
+	return tenant, file, err
+}
+
 // Violates tells whether a statement failed because of the named constraint or index.
 func Violates(err error, constraint string) bool {
 	var e *pgconn.PgError

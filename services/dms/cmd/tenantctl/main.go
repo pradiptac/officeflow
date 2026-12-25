@@ -28,6 +28,7 @@ const usage = `usage:
   tenantctl limit SLUG QUOTA_GB MAX_FILE_MB  how much it can store, and the largest file
   tenantctl check SLUG                     compare its files with OpenCloud within a minute
   tenantctl reindex SLUG                   write its search index again, starting within a minute
+  tenantctl reread SLUG                    try all files again whose text could not be read
   tenantctl problems                       what needs the attention of an operator`
 
 func main() {
@@ -38,7 +39,7 @@ func main() {
 }
 
 func run(args []string) error {
-	want := map[string]int{"create": 3, "connect": 2, "list": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "check": 1, "reindex": 1}
+	want := map[string]int{"create": 3, "connect": 2, "list": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "check": 1, "reindex": 1, "reread": 1}
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -98,6 +99,12 @@ func run(args []string) error {
 		return s.CheckNow(ctx, args[1])
 	case "reindex":
 		return s.Reindex(ctx, args[1])
+	case "reread":
+		files, err := s.Reread(ctx, args[1])
+		if err != nil {
+			return err
+		}
+		fmt.Println("Files to read again:", files)
 	case "problems":
 		problems, err := s.Problems(ctx)
 		if err != nil {

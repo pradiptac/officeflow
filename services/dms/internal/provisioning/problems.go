@@ -58,6 +58,12 @@ func (s *Service) Problems(ctx context.Context) ([]Problem, error) {
 		UNION ALL
 			SELECT tenant_id, due_at, format('the search index was not compared since it was due on %s', date_trunc('minute', due_at))
 			FROM search_checks WHERE due_at < now() - interval '1 day'
+		UNION ALL
+			SELECT tenant_id, max(finished_at), format('the text of %s files could not be read, such as file %s: %s', count(*), max(file_id::text), problem)
+			FROM file_texts WHERE state = 'failed' AND finished_at > now() - interval '30 days' GROUP BY tenant_id, problem
+		UNION ALL
+			SELECT tenant_id, min(next_try_at), format('%s files are waiting for their text to be read since %s', count(*), date_trunc('minute', min(next_try_at)))
+			FROM file_texts WHERE state = 'waiting' AND next_try_at < now() - interval '1 hour' GROUP BY tenant_id
 		) p ON p.tenant_id = t.id
 		ORDER BY t.slug, p.since`)
 	if err != nil {

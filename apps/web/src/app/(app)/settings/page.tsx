@@ -33,10 +33,10 @@ export default async function Settings() {
     <>
       <h1>Settings</h1>
       <section className={styles.section}>
-        <h2>Document numbers</h2>
+        <h2>Documents</h2>
         <p>The first document without a department gets a number like</p>
         <p id="example" className={styles.figure}>{settings.example}</p>
-        <p className={styles.intro}>Changes count for new documents. Existing documents keep their numbers.</p>
+        <p className={styles.intro}>Changes to the number count for new documents. Existing documents keep theirs.</p>
         <div className={styles.after}>
           <ApiForm method="PUT" path="/document-settings" submit="Save settings" done="Settings saved." keep>
             <label className={styles.field}>
@@ -62,6 +62,21 @@ export default async function Settings() {
                 {zones(settings.time_zone).map((zone) => <option key={zone}>{zone}</option>)}
               </select>
             </label>
+            <fieldset className={styles.group} aria-describedby="languages">
+              <legend>Languages of scanned pages</legend>
+              <p id="languages" className={styles.hint}>
+                The search also finds the words in scans and pictures. For this it must know their languages. Choose only those you need, because each one makes it slower. After a change, all scans are read again, which can take a while.
+              </p>
+              {["Main language", "Second language", "Third language", "Fourth language"].map((label, i) => (
+                <label key={label} className={styles.field}>
+                  {label}
+                  <select name="text_languages[]" defaultValue={settings.text_languages[i] ?? ""} required={i === 0}>
+                    {i > 0 && <option value="">None</option>}
+                    {settings.languages.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+                  </select>
+                </label>
+              ))}
+            </fieldset>
           </ApiForm>
         </div>
       </section>

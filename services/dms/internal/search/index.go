@@ -89,11 +89,13 @@ type object = map[string]any
 type answer struct {
 	Response struct {
 		Docs []struct {
-			ID    uuid.UUID `json:"id"`
-			Stamp int64     `json:"stamp"`
+			ID      uuid.UUID `json:"id"`
+			Stamp   int64     `json:"stamp"`
+			Version int       `json:"version"`
 		} `json:"docs"`
 	} `json:"response"`
 	Highlighting map[string]struct {
 		Details []string `json:"details"`
+		Text    []string `json:"text"`
 	} `json:"highlighting"`
 }

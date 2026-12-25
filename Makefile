@@ -40,12 +40,13 @@ reset: ## Stop everything and delete all development data, after a question
 	scripts/files.sh delete
 	docker compose down --volumes
 
-contract: ## Test the running OpenCloud (tenants dev and demo), ClamAV and S3 against what the DMS expects
+contract: ## Test the running OpenCloud (tenants dev and demo), ClamAV, S3 and the reader against what the DMS expects
 	@mkdir -p $(OUT)/contract-tests
-	cd services/dms && CGO_ENABLED=0 go test -c -tags contract -o ../../$(OUT)/contract-tests/ ./internal/opencloud ./internal/clamav ./internal/staging
+	cd services/dms && CGO_ENABLED=0 go test -c -tags contract -o ../../$(OUT)/contract-tests/ ./internal/opencloud ./internal/clamav ./internal/staging ./internal/texts
 	docker compose run --rm -T -v "$(CURDIR)/$(OUT)/contract-tests:/contract:ro" --entrypoint /contract/opencloud.test tenantctl -test.v -test.timeout 5m
 	docker compose run --rm -T -v "$(CURDIR)/$(OUT)/contract-tests:/contract:ro" --entrypoint /contract/clamav.test worker -test.v -test.run Real -test.timeout 5m
 	docker compose run --rm -T -v "$(CURDIR)/$(OUT)/contract-tests:/contract:ro" --entrypoint /contract/staging.test worker -test.v -test.timeout 1m
+	docker compose run --rm -T -v "$(CURDIR)/$(OUT)/contract-tests:/contract:ro" -v "$(CURDIR)/services/dms/internal/texts/testdata:/testdata:ro" --entrypoint /contract/texts.test worker -test.v -test.run Real -test.timeout 5m
 
 smoke: ## Test the running stack, including failures
 	scripts/smoke.py
@@ -80,7 +81,7 @@ lint-web:
 lint-files:
 	@scripts/dev-env.sh
 	docker compose config --quiet
-	$(IN_REPO) $(HADOLINT) hadolint deployments/docker/dms.Dockerfile deployments/docker/web.Dockerfile deployments/docker/opencloud.Dockerfile
+	$(IN_REPO) $(HADOLINT) hadolint deployments/docker/dms.Dockerfile deployments/docker/web.Dockerfile deployments/docker/opencloud.Dockerfile deployments/docker/reader.Dockerfile
 
 vulnerabilities: vulnerabilities-api vulnerabilities-web ## Known vulnerabilities in our dependencies
 
@@ -96,7 +97,7 @@ secrets: ## Secrets in the Git history
 # The libraries inside OpenCloud are tracked privately (docs/SECURITY.md), so only
 # its system packages are checked here.
 scan-images: ## Known vulnerabilities in our images; needs built images
-	@for image in dms:dev dms-web:dev "--pkg-types os dms-opencloud:9.1.2"; do \
+	@for image in dms:dev dms-web:dev dms-reader:dev "--pkg-types os dms-opencloud:9.1.2"; do \
 	  $(WITH_DOCKER) -v dms-trivy:/root/.cache/trivy $(TRIVY_ARGS) $(TRIVY) image --scanners vuln \
 	    --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress $$image || exit 1; done
 

@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BASE, HOST, AUTH = "http://127.0.0.1:8080", "localhost:8080", "auth.localhost:8080"
 MAIL = "mail.localhost:8080"
-SERVICES = {"api", "web", "proxy", "postgres", "valkey", "nats", "solr", "keycloak", "s3", "mail", "worker", "clamav"}
+SERVICES = {"api", "web", "proxy", "postgres", "valkey", "nats", "solr", "keycloak", "s3", "mail", "worker", "clamav", "reader"}
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 failed = 0
 
@@ -448,7 +448,7 @@ patch = lambda **new: a.api("smoke-a", "PATCH", f"/documents/{bill['id']}", {"re
 check(patch(description=f"For the {secret} project") == 204 and found(secret, 10), "a change can be found within seconds")
 check(hits(a, f"12.50 receipt invoice {key}") == [bill["id"]] and hits(a, f'"{bill["number"]}"') == [bill["id"]], "also by field value, synonym, template and number")
 snippet = search(a, secret)[1]["results"][0]["snippets"]
-check(snippet == [[{"text": "For the ", "hit": False}, {"text": secret, "hit": True}, {"text": " project", "hit": False}]], "with the place where it was found", snippet)
+check(snippet == [{"in": "details", "pieces": [{"text": "For the ", "hit": False}, {"text": secret, "hit": True}, {"text": " project", "hit": False}]}], "with the place where it was found", snippet)
 nobody = (search(user, secret), search(b, secret, "smoke-b"))
 check(nobody == ((200, {"results": [], "next_cursor": None}),) * 2, "whoever may not see the document and another tenant learn nothing", nobody)
 a.api("smoke-a", "POST", f"/documents/{bill['id']}/shares", {"user_id": me})
@@ -468,6 +468,53 @@ compose("exec", "-T", "solr", "wget", "-qO-", "--auth-no-challenge", "--user", "
 check(hits(a, secret) == [], "the index is lost")
 tenantctl("reindex", "smoke-a")
 check(found(f"renamed {secret}2"), "tenantctl reindex brings it back")
+
+print("\n## Text in files")
+samples = ROOT / "services/dms/internal/texts/testdata"
+settings = a.api("smoke-a", "GET", "/document-settings")[1]
+change = lambda languages: a.api("smoke-a", "PUT", "/document-settings", {k: v for k, v in settings.items() if k not in ("example", "languages")} | {"text_languages": languages})[0]
+
+
+def until(words, wanted, seconds=60):
+    """Waits until the administrator finds this document; earlier runs left others."""
+    end = time.time() + seconds
+    while not (there := wanted in hits(a, words)) and time.time() < end:
+        time.sleep(0.5)
+    return there
+
+
+change(["eng"])
+scan = settle(upload((samples / "scan.pdf").read_bytes(), "scan.pdf"))["document_id"]
+check(until("seventeen lanterns", scan), "a scanned page is found by its words")
+snippet = next(r["snippets"] for r in search(a, "seventeen lanterns")[1]["results"] if r["document"]["id"] == scan)
+check([s["in"] for s in snippet] == ["content"] and [p["text"] for p in snippet[0]["pieces"] if p["hit"]] == ["seventeen lanterns"], "with the place in the text", snippet)
+check(scan not in str(search(user, "lanterns")) + str(search(b, "lanterns", "smoke-b")), "others and other tenants do not find it")
+check(change(["deu", "eng"]) == 200 and until("Straßenlaternen", scan), "with German as a language, it is read again and its German words are found")
+code = subprocess.run(["docker", "compose", "exec", "-T", "reader", "bash", "-c",
+                       "for a in postgres/5432 solr/8983 opencloud/9200 worker/8081 1.1.1.1/443; do timeout 3 bash -c \"exec 3<>/dev/tcp/$a\" && exit 1; done; ! touch /etc/x /opt/x && touch /tmp/x"],
+                      cwd=ROOT, capture_output=True).returncode
+check(code == 0, "the reader reaches no other service and cannot change its own programs")
+compose("stop", "-t", "2", "reader")
+try:
+    new = a.api("smoke-a", "POST", "/uploads", {"name": f"{MARK} note.txt", "size": 27}, {"Idempotency-Key": str(uuid.uuid4())})[1]["id"]
+    sent[new] = b"Pelicans in place of lamps."
+    a.api("smoke-a", "POST", f"/documents/{scan}/versions", {"upload_id": new, "comment": ""})
+    put(new)
+    check(settle(new)["state"] == "stored" and not any(s["in"] == "content" for r in search(a, "seventeen lanterns")[1]["results"] if r["document"]["id"] == scan for s in r["snippets"]),
+          "without the reader a new version is stored, and the old text is not shown any more")
+finally:
+    compose("start", "reader")
+check(until("pelicans", scan, 90) and scan not in hits(a, "lanterns"), "when it is back, the new text is found and the old one is not")
+locked = settle(upload((samples / "locked.pdf").read_bytes(), "locked.pdf"))["document_id"]
+state = lambda: sql(f"SELECT state || ' ' || problem || ' ' || (finished_at > now() - interval '2 minutes') FROM file_texts JOIN document_versions USING (tenant_id, file_id) WHERE document_id = '{locked}'")
+end = time.time() + 30
+while state() != "failed HAS_PASSWORD true" and time.time() < end:
+    time.sleep(0.5)
+listed = subprocess.run(["docker", "compose", "run", "--rm", "-T", "tenantctl", "problems"], cwd=ROOT, capture_output=True, text=True).stdout
+check("could not be read" in listed and "HAS_PASSWORD" in listed, "a file with a password is listed for operators", listed)
+tenantctl("reread", "smoke-a")
+time.sleep(3)
+check(state() == "failed HAS_PASSWORD true" and a.open(f"http://smoke-a.{HOST}/api/v1/documents/{locked}/content").code == 200, "it can be tried again, and can still be downloaded")
 
 print("\n## Quota and daily check")
 storage = lambda: a.api("smoke-a", "GET", "/storage")[1]
@@ -545,7 +592,7 @@ for name, u in (("scanner", unchecked), ("OpenCloud", early), ("object storage",
     check(same(u), f"no file is lost: {name}", u)
 check(same(first), "the first file is still unchanged")
 got = sql(f"SELECT count(*), count(DISTINCT file_id) FROM uploads WHERE name LIKE '{MARK}%' AND state = 'stored'")
-check(got == "8|8", "every file is registered exactly once", got)
+check(got == "11|11", "every file is registered exactly once", got)
 got = sql("SELECT count(*) FROM files f LEFT JOIN uploads u ON u.file_id = f.id WHERE u.id IS NULL")
 check(got == "0", "no file is registered without its upload", got)
 docker("stop", FILES)

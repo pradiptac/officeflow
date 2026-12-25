@@ -53,7 +53,7 @@ func LoadAPI() (API, error) {
 		NATSURL:      r.url("DMS_NATS_URL", "nats", "tls"),
 		SolrURL:      r.url("DMS_SOLR_URL", "http", "https"),
 		Files:        r.files(),
-		MaxUpload:    int64(r.number("DMS_MAX_UPLOAD_MB", 1024, 1, 1024)) << 20,
+		MaxUpload:    int64(r.number("DMS_MAX_UPLOAD_MB", 1024, 1024)) << 20,
 		Login:        r.login(),
 		LogLevel:     r.logLevel(),
 	}
@@ -70,6 +70,8 @@ type Worker struct {
 	SolrURL      string // with the account that can write
 	Scanner      string // host and port of ClamAV
 	Parallel     int    // uploads at the same time
+	ReaderURL    string // Tika, which reads the text in files
+	Readers      int    // files that are read at the same time
 	BaseURL      *url.URL
 	Mail         Mail
 	Files
@@ -85,7 +87,9 @@ func LoadWorker() (Worker, error) {
 		RealmsURL:    strings.TrimRight(r.url("DMS_REALMS_URL", "http", "https"), "/"),
 		SolrURL:      r.url("DMS_SOLR_URL", "http", "https"),
 		Scanner:      r.required("DMS_CLAMAV_ADDR"),
-		Parallel:     r.number("DMS_WORKER_PARALLEL", 4, 1, 64),
+		Parallel:     r.number("DMS_WORKER_PARALLEL", 4, 64),
+		ReaderURL:    r.url("DMS_READER_URL", "http", "https"),
+		Readers:      r.number("DMS_READER_PARALLEL", 2, 16),
 		BaseURL:      r.baseURL(),
 		Files:        r.files(),
 	}
@@ -103,7 +107,7 @@ type Mail struct {
 
 // mail allows a connection without encryption only where the website has none either.
 func (r *reader) mail(base *url.URL) Mail {
-	m := Mail{Host: r.required("DMS_SMTP_HOST"), Port: strconv.Itoa(r.number("DMS_SMTP_PORT", 587, 1, 65535)), From: r.required("DMS_SMTP_FROM"), User: r.value("DMS_SMTP_USER")}
+	m := Mail{Host: r.required("DMS_SMTP_HOST"), Port: strconv.Itoa(r.number("DMS_SMTP_PORT", 587, 65535)), From: r.required("DMS_SMTP_FROM"), User: r.value("DMS_SMTP_USER")}
 	if a, err := mail.ParseAddress(m.From); m.From != "" && (err != nil || a.Address != m.From) {
 		r.fail("DMS_SMTP_FROM must be an email address without a name")
 	}
@@ -217,10 +221,10 @@ func (r *reader) logLevel() (level slog.Level) {
 	return level
 }
 
-func (r *reader) number(name string, fallback, least, most int) int {
+func (r *reader) number(name string, fallback, most int) int {
 	n, err := strconv.Atoi(r.optional(name, strconv.Itoa(fallback)))
-	if err != nil || n < least || n > most {
-		r.fail("%s must be a number from %d to %d", name, least, most)
+	if err != nil || n < 1 || n > most {
+		r.fail("%s must be a number from 1 to %d", name, most)
 	}
 	return n
 }

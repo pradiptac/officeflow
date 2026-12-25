@@ -287,7 +287,9 @@ export type DocumentSettings = {
   number_format: string;
   time_zone: string;
   financial_year_start: number;
+  text_languages: string[];
   example: string;
+  languages: { code: string; name: string }[];
 };
 
 export type Storage = {

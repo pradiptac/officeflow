@@ -26,8 +26,9 @@ import (
 )
 
 const (
-	longest = 5 * time.Second // that somebody waits
-	deepest = 10000           // after so many results better words help more than another page
+	longest        = 5 * time.Second // that somebody waits
+	deepest        = 10000           // after so many results better words help more than another page
+	longestSnippet = 1000            // bytes
 	// Around the words that were found. People cannot type them.
 	hitStart, hitEnd = "\ue000", "\ue001"
 )
@@ -52,10 +53,17 @@ func (s *Service) Routes() []httpapi.Route {
 	return []httpapi.Route{{Pattern: "GET /api/v1/search", Handler: s.search}}
 }
 
-// Result is a document and where the words were found in its description and fields.
+// Result is a document and where the words were found in it.
 type Result struct {
 	Document documents.Document `json:"document"`
-	Snippets [][]Piece          `json:"snippets"`
+	Snippets []Snippet          `json:"snippets"`
+}
+
+// Snippet is a place in the "details", which are the description and the fields, or in the
+// "content" of the current version.
+type Snippet struct {
+	In     string  `json:"in"`
+	Pieces []Piece `json:"pieces"`
 }
 
 // Piece is a part of a snippet.
@@ -134,15 +142,17 @@ func (s *Service) find(ctx context.Context, tenant, user uuid.UUID, question any
 	for rows := limit + 1; start < deepest; rows = min(2*rows, 1000) {
 		var a answer
 		if err := s.index.call(ctx, "/select", object{
-			"query": question, "filter": filters, "sort": order, "offset": start, "limit": rows,
-			"params": object{"hl": "true", "hl.method": "unified", "hl.fl": "details", "hl.snippets": "2", "hl.fragsize": "150", "hl.tag.pre": hitStart, "hl.tag.post": hitEnd},
+			"query": question, "filter": filters, "sort": order, "offset": start, "limit": rows, "fields": "id,version",
+			"params": object{"hl": "true", "hl.method": "unified", "hl.fl": "details,text", "hl.snippets": "2", "hl.fragsize": "150", "hl.maxAnalyzedChars": "1100000",
+				"f.text.hl.bs.type": "WORD", // texts from files often have no sentences
+				"hl.tag.pre":        hitStart, "hl.tag.post": hitEnd},
 		}, &a); err != nil {
 			s.log.WarnContext(ctx, "search failed", "error", err)
 			return nil, 0, errAway
 		}
-		ids := make([]uuid.UUID, len(a.Response.Docs))
+		ids, versions := make([]uuid.UUID, len(a.Response.Docs)), make([]int, len(a.Response.Docs))
 		for i, d := range a.Response.Docs {
-			ids[i] = d.ID
+			ids[i], versions[i] = d.ID, d.Version
 		}
 		var allowed map[uuid.UUID]documents.Document
 		if err := s.db.InTenant(ctx, tenant, func(tx pgx.Tx) (err error) {
@@ -159,9 +169,17 @@ func (s *Service) find(ctx context.Context, tenant, user uuid.UUID, question any
 			if len(results) == limit {
 				return results, start + i, nil
 			}
-			snippets := [][]Piece{}
-			for _, text := range a.Highlighting[id.String()].Details {
-				snippets = append(snippets, pieces(text))
+			snippets, found := []Snippet{}, a.Highlighting[id.String()]
+			for _, text := range found.Details {
+				snippets = append(snippets, Snippet{"details", pieces(text)})
+			}
+			if versions[i] == d.Version.Number { // a new version does not show the old text
+				for _, text := range found.Text {
+					if len(text) > longestSnippet { // one endless word
+						continue
+					}
+					snippets = append(snippets, Snippet{"content", pieces(text)})
+				}
 			}
 			results = append(results, Result{d, snippets})
 		}

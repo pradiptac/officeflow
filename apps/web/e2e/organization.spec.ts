@@ -105,11 +105,19 @@ test("an administrator builds an organization and gives limited rights", async (
     await admin.getByLabel("Format").fill("{company}-{financial_year}-{sequence}");
     await admin.getByLabel("Financial year starts in").selectOption("January");
     await admin.getByLabel("Time zone").selectOption("Asia/Kolkata");
+    await admin.getByLabel("Main language").selectOption("Hindi");
+    await admin.getByLabel("Second language").selectOption("Hindi");
+    await admin.getByRole("button", { name: "Save settings" }).click();
+    await expect(admin.getByText("Choose each language for scanned pages only once.")).toBeVisible();
+    await admin.getByLabel("Second language").selectOption("English");
     await admin.getByRole("button", { name: "Save settings" }).click();
     await expect(admin.getByText("Settings saved.")).toBeVisible();
     await expect(admin.getByText(new RegExp(`^C${run}-20\\d\\d-000001$`))).toBeVisible();
     await admin.reload();
     await expect(admin.getByLabel("Financial year starts in")).toHaveValue("1");
+    await expect(admin.getByLabel("Main language")).toHaveValue("hin");
+    await expect(admin.getByLabel("Second language")).toHaveValue("eng");
+    await expect(admin.getByLabel("Third language")).toHaveValue("");
   });
 
   await test.step("a problem is explained and nothing is lost", async () => {

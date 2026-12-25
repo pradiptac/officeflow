@@ -45,6 +45,11 @@ func NewPlatforms(realmsURL string, keys *secret.Keys) *Platforms {
 	return &Platforms{realmsURL: realmsURL, keys: keys, clients: map[[2]string]*opencloud.Client{}}
 }
 
+// Open streams a stored file of a tenant.
+func (p *Platforms) Open(ctx context.Context, slug, endpoint, externalID string) (io.ReadCloser, error) {
+	return p.client(slug, endpoint).Open(ctx, externalID, 0)
+}
+
 // client returns the same client every time, because it keeps its login.
 func (p *Platforms) client(slug, endpoint string) *opencloud.Client {
 	p.mu.Lock()

@@ -1,6 +1,6 @@
 # Security and threat model
 
-State: M7, part A. **Proven** means tested in `poc/`, **built** means part of the product and tested in CI. **Planned** means designed, not
+State: M7, part B. **Proven** means tested in `poc/`, **built** means part of the product and tested in CI. **Planned** means designed, not
 built; the milestone that must deliver and test it is given. A planned control
 protects nothing yet.
 
@@ -35,14 +35,14 @@ production.
 | 5 | Token **stolen or forged** | tokens stay in the backend; signature, issuer, audience, nonce and expiry checked; refresh tokens encrypted | built, M2 (ADR-014) |
 | 6 | **Disabled user** keeps access | DMS checks user status on each request and asks Keycloak every 5 minutes | built, M2 (ADR-014) |
 | 7 | **Session theft, CSRF, XSS** | HttpOnly SameSite cookie, only its hash stored; changes from other websites refused by `Sec-Fetch-Site` and `Origin`; Content Security Policy with nonce; no CORS | built, M2 |
-| 8 | **Malicious upload** | staging and scan before OpenCloud, nothing passes unchecked; type detection by content; size limits; scanner in a container that reaches no other service; files only as download, with a policy that allows no scripts; preview only for images, PDF and plain text, with a fixed type (M4); later: processing in a container without network, separate origin for previews | built in M3; processing and previews planned, M7. Archives with a password are refused; PDF and Office files with one are accepted unchecked (ADR-023) |
-| 9 | **Search shows** titles or snippets without permission | permission filter in the query, checked again against PostgreSQL before results are returned; no totals or suggestions | built, M7 (ADR-026): tested with random organizations, an index that is behind, and a manipulated one |
+| 8 | **Malicious upload** | staging and scan before OpenCloud, nothing passes unchecked; type detection by content; size limits; scanner in a container that reaches no other service; files only as download, with a policy that allows no scripts; preview only for images, PDF and plain text, with a fixed type (M4); text is read in a container without network, storage or passwords, one process for each file (ADR-027) | built, M3 and M7; tested with files that want to harm the reader. A separate origin for previews is not planned at the moment. Archives with a password are refused; PDF and Office files with one are accepted unchecked (ADR-023) |
+| 9 | **Search shows** titles or snippets without permission | permission filter in the query, checked again against PostgreSQL before results are returned; no totals or suggestions | built, M7 (ADR-026): text from files is shown only if it belongs to the current version (ADR-027); tested with random organizations, an index that is behind, and a manipulated one |
 | 10 | **External link** leaks or is guessed | 256-bit random token stored only as a hash; expiry, password, OTP, revocation and access log; rate limit | planned, M8 |
 | 11 | **Retention or legal hold bypassed** | destruction only through one DMS service that checks holds in the same transaction; separate approval; OpenCloud's trash is not a safeguard | planned, M9 |
 | 12 | Destruction is **incomplete** | one file per version; certificate states when the last backup expires | file removal proven; certificate planned, M9 |
 | 13 | **Two approvals at once**, or a repeated click | row lock and expected version; unique constraint per decision; the ID of the task as idempotency key | built, M6: tested with everybody answering twice at the same moment |
 | 14 | **File changed in storage** | SHA-256 in PostgreSQL, checked at registration and by a regular job | built in M3: checked at registration and at every complete download; OpenCloud itself does not notice a same-size change; every file is read again about every 30 days, sizes are compared daily |
-| 15 | **Worker taken over** | separate database role and credentials per worker; the processing worker gets one file, not storage access | database role built in M3: it reads no names, addresses, sessions or audit log. Since M6 it reads who is in which group, department and role, to find the next person of a workflow, and since part D which documents are shared with whom. It gets an email address only from a database function, one for each email that is due. Since M7 it reads the names of people and tags for the search index. The worker does hold the key to the files of every tenant; processing worker planned, M7 |
+| 15 | **Worker taken over** | separate database role and credentials per worker; the processing worker gets one file, not storage access | database role built in M3: it reads no names, addresses, sessions or audit log. Since M6 it reads who is in which group, department and role, to find the next person of a workflow, and since part D which documents are shared with whom. It gets an email address only from a database function, one for each email that is due. Since M7 it reads the names of people and tags for the search index, and it can read and write the texts of files; the API cannot. The worker does hold the key to the files of every tenant. The program that opens the files, the reader, is built in M7: it gets one file at a time, without names. If it is taken over, it can see the files that are read afterwards |
 | 16 | **Service credentials stolen** | secret manager; rotation; daily account without rights to create spaces | rights proven; settings can come from secret files; secret manager and rotation planned, M11 |
 | 17 | **Audit log changed** or incomplete | written in the same transaction as the action; application role can only insert; hash chain later | built, M2; hash chain M9 or later |
 | 18 | **Operator misuse** | named accounts with MFA; support access to a tenant is time-limited, approved and visible to it | planned, M10 |
@@ -62,6 +62,9 @@ production.
 4. **We patch the OpenCloud image ourselves** (ADR-012). CI rebuilds it every week and
    checks its system packages. Findings in the libraries inside OpenCloud are assessed
    privately, because they cannot be fixed without changing the pinned source.
+
+5. **The text of documents is in PostgreSQL, Solr and their backups** (ADR-027), not only in the file storage.
+   All three need the same protection, and destruction (M9) must cover them.
 
 ## Rules for every feature
 - Validate and authorize in the backend. Deny overrides allow.

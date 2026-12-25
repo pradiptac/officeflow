@@ -362,7 +362,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 			}
 		}
 	}
-	if err := rows.Err(); err != nil || tables < 36 {
+	if err := rows.Err(); err != nil || tables < 37 {
 		t.Fatalf("%d tables, %v", tables, err)
 	}
 	err = roles[0].InTenant(t.Context(), a, func(tx pgx.Tx) error {
@@ -419,6 +419,7 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`UPDATE notifications SET user_id = id`, `DELETE FROM notifications`, `SELECT * FROM notification_emails`, `UPDATE notification_emails SET state = 'waiting'`,
 			`SELECT notification_emails_due()`, `SELECT * FROM claim_notification_email(gen_random_uuid(), interval '1 hour')`,
 			`SELECT * FROM search_entries`, `UPDATE search_entries SET wanted = 9`, `DELETE FROM search_entries`, `SELECT * FROM search_checks`,
+			`SELECT * FROM file_texts`, `UPDATE file_texts SET text = 'x'`, `DELETE FROM file_texts`, `SELECT * FROM claim_file_text(gen_random_uuid(), gen_random_uuid(), interval '1 hour')`,
 			`SELECT * FROM claim_search_entries(gen_random_uuid(), 1, interval '1 hour')`, `SELECT claim_search_check(1, interval '1 hour')`,
 		},
 		"dms_worker": {
@@ -436,6 +437,7 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`UPDATE notifications SET read_at = now()`, `DELETE FROM notifications`, `DELETE FROM notification_emails`, `UPDATE notification_emails SET attempts = 0`,
 			`UPDATE notification_preferences SET email_tasks = true`, `UPDATE document_shares SET can_edit = true`, `INSERT INTO document_shares SELECT * FROM document_shares`,
 			`DELETE FROM search_entries`, `INSERT INTO search_entries SELECT * FROM search_entries`, `DELETE FROM search_checks`, `UPDATE tag_names SET name = 'x'`,
+			`DELETE FROM file_texts`, `INSERT INTO file_texts SELECT * FROM file_texts`, `UPDATE file_texts SET file_id = gen_random_uuid()`, `UPDATE document_settings SET text_languages = '{deu}'`,
 		},
 	} {
 		db := d.As(t, role, 1)

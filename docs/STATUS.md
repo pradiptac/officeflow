@@ -97,12 +97,21 @@ M6, workflows (`docs/milestones/M06-workflows.md`)
   `tenantctl reindex`. `make smoke` stops Solr and empties the index.
 - The Go tests use a real Solr: `scripts/test-services.sh`.
 
+## Done in M7, part B
+- Text from PDF, Office files, emails, text files and pictures, with recognition of scanned pages (ADR-027,
+  proposed). Apache Tika and Tesseract run in a container that reaches nothing but the worker.
+- One text for each version, in PostgreSQL. The search finds the text of the current version only and shows
+  the place. The shape of `snippets` in the API changed: each says where it is from.
+- Languages of scanned pages on the page "Settings". `tenantctl reread` tries failed files again.
+- `make contract` reads real and hostile files; `make smoke` stops the reader.
+
 ## Blockers
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-M7, part B: text from files, with recognition of scanned pages.
+M7, part C: search pages, advanced filters, a note on documents whose text could not be read, and removing
+NATS if ADR-027 is accepted.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

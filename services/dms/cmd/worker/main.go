@@ -1,5 +1,5 @@
-// Command worker checks uploads for malware, moves them into storage, keeps the time for
-// workflows, sends emails, and keeps the search index up to date.
+// Command worker checks uploads for malware, moves them into storage, has their text read,
+// keeps the time for workflows, sends emails, and keeps the search index up to date.
 package main
 
 import (
@@ -23,6 +23,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/search"
 	"github.com/pradiptac/officeflow/services/dms/internal/staging"
+	"github.com/pradiptac/officeflow/services/dms/internal/texts"
 	"github.com/pradiptac/officeflow/services/dms/internal/workflows"
 )
 
@@ -61,12 +62,14 @@ func run() error {
 	indexer := search.NewWorker(db, index, log)
 	mailer := notifications.NewWorker(db, notifications.Server{Host: cfg.Mail.Host, Port: cfg.Mail.Port, From: cfg.Mail.From, StartTLS: cfg.Mail.StartTLS,
 		User: cfg.Mail.User, Password: cfg.Mail.Password, Hello: cfg.BaseURL.Hostname()}, cfg.BaseURL, log)
+	platforms, reader := files.NewPlatforms(cfg.RealmsURL, cfg.FileKeys), texts.NewReader(cfg.ReaderURL)
 	monitor := health.NewMonitor(log, 2*time.Second,
 		health.Check{Name: "postgres", Required: true, Run: db.Ping},
 		health.Check{Name: "staging", Run: area.Check},
 		health.Check{Name: "clamav", Run: scanner.Check},
 		health.Check{Name: "mail", Run: mailer.Check},
 		health.Check{Name: "solr", Run: indexer.Check},
+		health.Check{Name: "reader", Run: reader.Check},
 	)
 	server := &http.Server{Addr: cfg.InternalAddr, Handler: health.Handler(monitor), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second}
 	failed := make(chan error, 1)
@@ -93,7 +96,8 @@ func run() error {
 	others.Go(func() { workflows.NewWorker(db, log).Run(ctx, 5*time.Second) })
 	others.Go(func() { mailer.Run(ctx, 5*time.Second) })
 	others.Go(func() { indexer.Run(ctx, time.Second) })
-	files.NewWorker(db, area, scanner, files.NewPlatforms(cfg.RealmsURL, cfg.FileKeys), documents.Stored, files.DefaultTimes, log).Run(ctx, cfg.Parallel)
+	others.Go(func() { texts.NewWorker(db, platforms, reader, texts.DefaultTimes, log).Run(ctx, cfg.Readers) })
+	files.NewWorker(db, area, scanner, platforms, documents.Stored, files.DefaultTimes, log).Run(ctx, cfg.Parallel)
 	log.Info("stopping")
 	<-checked
 	others.Wait()

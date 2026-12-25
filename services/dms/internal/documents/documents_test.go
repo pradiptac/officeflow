@@ -44,6 +44,8 @@ type system struct {
 	db     testdb.DB
 	oc     *opencloudtest.Server
 	solr   *solr
+	keys   *secret.Keys
+	realms string
 	api    http.Handler
 	routes []httpapi.Route
 }
@@ -54,7 +56,8 @@ func start(t *testing.T) *system {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, kc := &system{t: t, db: testdb.Migrated(t), oc: opencloudtest.New(t, "operator")}, keycloaktest.New(t)
+	kc := keycloaktest.New(t)
+	s := &system{t: t, db: testdb.Migrated(t), oc: opencloudtest.New(t, "operator"), keys: keys, realms: kc.RealmsURL()}
 	base, _ := url.Parse("https://dms.example")
 	db, log := s.db.App(t, 8), slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelError}))
 	users := identity.New(db, tenancy.NewDirectory(db, base), base, kc.RealmsURL(), keys, log)
@@ -393,7 +396,7 @@ func TestNumberFormat(t *testing.T) {
 	clerk := a.person("clerk")
 	a.grant(a.role("documents.manage", "documents.create"), clerk, nil, "allow")
 	clerk.want("403", "GET", "/document-settings", nil)
-	good := obj{"company_code": "AB-1", "number_format": "{company}/{department}/{financial_year}/{sequence}", "time_zone": "Asia/Kolkata", "financial_year_start": 4}
+	good := obj{"company_code": "AB-1", "number_format": "{company}/{department}/{financial_year}/{sequence}", "time_zone": "Asia/Kolkata", "financial_year_start": 4, "text_languages": []string{"eng"}}
 	clerk.want("403", "PUT", "/document-settings", good)
 	if got := a.admin.want("200", "GET", "/document-settings", nil); got["company_code"] != "ACME" || got["example"] != "ACME/GEN/"+year()+"/000001" {
 		t.Errorf("defaults: %v", got)

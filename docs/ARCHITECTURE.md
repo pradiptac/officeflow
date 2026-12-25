@@ -1,6 +1,6 @@
 # Architecture
 
-State: M7, part A. What is built is listed in `docs/STATUS.md`.
+State: M7, part B. What is built is listed in `docs/STATUS.md`.
 Reasons for each choice are in `docs/DECISIONS.md`; threats are in `docs/SECURITY.md`.
 
 ## Overview
@@ -21,6 +21,7 @@ flowchart TB
     workers --> solr
     workers --> staging
     workers --> clamav[ClamAV]
+    workers --> reader[Reader<br/>Tika and Tesseract]
     nats[NATS, without a task so far]
   end
 
@@ -39,10 +40,11 @@ are on private networks.
 
 | System | Owns | If it is lost |
 |---|---|---|
-| PostgreSQL | documents, versions, checksums, permissions, workflow, retention, audit | restore from backup; nothing else can rebuild it |
+| PostgreSQL | documents, versions, checksums, text of files, permissions, workflow, retention, audit | restore from backup; nothing else can rebuild it |
 | OpenCloud and its bucket | file content and file metadata, one instance per tenant | restore both together, then reconcile |
 | Keycloak | logins, MFA, directory connections, one realm per tenant | restore from backup |
-| Solr | search index | rebuild from PostgreSQL and files |
+| Solr | search index | rebuild from PostgreSQL |
+| Reader | nothing | not needed |
 | Valkey | cache, rate limits, short locks | starts empty |
 | NATS (DMS) | nothing so far (ADR-026) | not needed |
 | Staging bucket | uploads not yet accepted | user uploads again |
@@ -52,8 +54,8 @@ are on private networks.
 | Process | Task |
 |---|---|
 | `api` | login, sessions, authorization, all business rules, file streaming |
-| `worker` | malware scan, storing files, removing leftovers, daily comparison with OpenCloud, timers of workflows, emails |
-| `dms-worker-documents` | planned: text extraction, OCR, indexing |
+| `worker` | malware scan, storing files, removing leftovers, daily comparison with OpenCloud, timers of workflows, emails, text of files, search index |
+| `reader` | Apache Tika with Tesseract: gets one file from the worker and answers with its text |
 | `dms-worker-integrations` | planned: tenant provisioning, connections to other systems |
 | `dms-scheduler` | planned: starts due jobs: retention, timers |
 
@@ -146,6 +148,17 @@ sequenceDiagram
 - `deployments/solr` holds the fields and settings. A change of their meaning needs a new
   `format` in `internal/search/entry.go`; then the worker writes all entries again.
 
+## Text in files
+
+- A trigger adds a row to `file_texts` for each new version (ADR-027). The worker takes the newest file, tenants
+  take turns, and it holds the row for two minutes at a time while it works.
+- `internal/texts` streams the file from OpenCloud to the reader without storing it, checks the SHA-256, and saves
+  the text. If the text of a current version changed, a trigger marks the document for the index.
+- The index entry says from which version its text is. The API shows places in the text only if this is still the current
+  version in PostgreSQL.
+- `deployments/reader/config.json` holds the limits. The languages are listed twice, in `internal/texts/languages.go` and
+  in the image; `TestRealReader` compares them.
+
 ## Failure behaviour
 
 | Failure | Behaviour | Basis |
@@ -160,6 +173,8 @@ sequenceDiagram
 | File missing, unknown or changed | the daily check reports it by file ID and changes nothing | tested, `make smoke` |
 | Keycloak down | no new logins; running sessions continue for one hour (ADR-014) | tested |
 | Solr down | search is unavailable; documents still work; changes are indexed later | tested, `make smoke` |
+| Reader down | documents work; new texts are found later | tested, `make smoke` |
+| A file breaks the reader | only its own process ends; three attempts, then it is listed for operators | tested, `TestReadingDuringFailures` |
 | Index lost or wrong | it never shows more than PostgreSQL allows; the hourly comparison or `tenantctl reindex` repairs it | tested, `make smoke` |
 | Valkey down | slower; rate limits fail closed for login and public links | planned |
 | Restore from backup | reconcile files, then repeat later destructions (ADR-010) | restore proven, `poc/tenant-lifecycle` |

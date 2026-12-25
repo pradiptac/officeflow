@@ -62,8 +62,8 @@ services:
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck: { test: [CMD, /api, healthcheck], interval: 5s, timeout: 3s, retries: 12 }
 
-  # Checks uploads for malware, moves them into storage, keeps the time for workflows,
-  # sends emails and keeps the search index up to date.
+  # Checks uploads for malware, moves them into storage, has their text read, keeps the time
+  # for workflows, sends emails and keeps the search index up to date.
   worker:
     <<: *hardened
     image: dms:dev
@@ -74,9 +74,11 @@ services:
       DMS_BASE_URL: http://localhost:8080
       DMS_REALMS_URL: http://auth.localhost:8080/realms
       DMS_WORKER_DATABASE_URL: postgres://dms_worker:${DMS_WORKER_PASSWORD:?run make dev}@postgres:5432/dms?sslmode=disable
+      DMS_INTERNAL_ADDR: 127.0.0.1:8081 # clamav and the reader have no business there
       DMS_CLAMAV_ADDR: clamav:3310
+      DMS_READER_URL: http://reader:9998
       DMS_SOLR_URL: http://dms_index:${SOLR_INDEX_PASSWORD:?run make dev}@solr:8983/solr
-    networks: [data, files, scan, mail]
+    networks: [data, files, scan, reader, mail]
     stop_grace_period: 25s
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck: { test: [CMD, /worker, healthcheck], interval: 5s, timeout: 3s, retries: 12 }
@@ -90,6 +92,23 @@ services:
     networks: [scan]
     volumes: ["./deployments/clamav/clamd.conf:/etc/clamd.conf:ro", "scan:/tmp"]
     healthcheck: { test: [CMD-SHELL, "printf 'PING\\n' | nc 127.0.0.1 3310 | grep -q PONG"], interval: 5s, timeout: 3s, retries: 24 }
+
+  # Reads the text in files. It gets files from strangers, so it reaches nothing but the
+  # worker, keeps nothing and has limits for everything.
+  reader:
+    <<: *hardened
+    image: dms-reader:dev
+    build: { context: deployments/reader, dockerfile: ../docker/reader.Dockerfile }
+    networks: [reader]
+    tmpfs: ["/tmp:size=1g,mode=1777"]
+    mem_limit: 4g
+    memswap_limit: 4g
+    pids_limit: 300
+    healthcheck:
+      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/9998 && printf 'GET /version HTTP/1.0\\r\\n\\r\\n' >&3 && read -r line <&3 && [[ $$line == *' 200 '* ]]"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
 
   migrate:
     <<: *hardened
@@ -221,6 +240,7 @@ networks:
   mail: { internal: true }
   files: { internal: true }
   scan: { internal: true }
+  reader: { internal: true }
 
 volumes:
   scan: # unpacked files during a scan

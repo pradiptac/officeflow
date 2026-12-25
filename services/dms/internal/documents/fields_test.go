@@ -149,7 +149,7 @@ func TestTemplates(t *testing.T) {
 func TestDocumentsKeepTheirTemplateVersion(t *testing.T) {
 	s := start(t)
 	a := s.tenant("acme")
-	a.admin.want("200", "PUT", "/document-settings", obj{"company_code": "ACME", "number_format": "{template}/{sequence}", "time_zone": "UTC", "financial_year_start": 1})
+	a.admin.want("200", "PUT", "/document-settings", obj{"company_code": "ACME", "number_format": "{template}/{sequence}", "time_zone": "UTC", "financial_year_start": 1, "text_languages": []string{"eng"}})
 	kind := a.admin.template("Invoice", "INV", `{"key": "amount", "label": "Amount", "type": "decimal", "decimals": 2, "required": true}, {"key": "state", "label": "State", "type": "select", "options": ["Open", "Paid"], "default": "Open"}`)
 
 	create := func(p person, state string, body obj) obj {

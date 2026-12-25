@@ -32,6 +32,39 @@ func TestLimits(t *testing.T) {
 	}
 }
 
+func TestReread(t *testing.T) {
+	db, _, s := setup(t)
+	acme, other := db.AddTenant(t, "acme").String(), db.AddTenant(t, "other").String()
+	for _, id := range []string{acme, other} {
+		for _, stmt := range []string{
+			`INSERT INTO users (id, tenant_id, email) VALUES ($1, $1, 'a@example.org')`,
+			`INSERT INTO file_platforms (id, tenant_id, endpoint, space_id) VALUES ($1, $1, 'http://files', $1::uuid::text)`,
+			`WITH d AS (INSERT INTO documents (id, tenant_id, number, title, classification, owner_id, created_by) VALUES ($1, $1, '1', 't', 'internal', $1, $1)),
+				f AS (INSERT INTO files (id, tenant_id, platform_id, external_id, size, sha256, media_type) SELECT gen_random_uuid(), $1, $1, concat($1::uuid, n), 1, sha256('x'), 't' FROM generate_series(1, 3) n RETURNING id, right(external_id, 1)::int AS n)
+				INSERT INTO document_versions (tenant_id, document_id, number, file_id, name, created_by) SELECT $1, $1, n, id, 'n', $1 FROM f`,
+			`UPDATE file_texts x SET state = CASE v.number WHEN 1 THEN 'read' ELSE 'failed' END, problem = 'CANNOT_BE_READ', attempts = 3, finished_at = now(), next_try_at = 'infinity'
+				FROM document_versions v WHERE v.file_id = x.file_id AND x.tenant_id = $1`,
+		} {
+			db.Exec(t, stmt, id)
+		}
+	}
+	if _, err := s.Reread(t.Context(), "nobody"); err == nil {
+		t.Error("there is no such tenant")
+	}
+	if n, err := s.Reread(t.Context(), "acme"); err != nil || n != 2 {
+		t.Error(n, err)
+	}
+	if n := db.Count(t, `SELECT count(*) FROM file_texts WHERE tenant_id = $1 AND state = 'waiting' AND attempts = 0 AND next_try_at <= now()`, acme); n != 2 {
+		t.Errorf("%d files will be read again", n)
+	}
+	if n := db.Count(t, `SELECT count(*) FROM file_texts WHERE state = 'failed' AND tenant_id = $1`, other); n != 2 {
+		t.Error("files of another tenant changed")
+	}
+	if n := db.Count(t, `SELECT count(*) FROM audit_logs WHERE action = 'files.reread_requested' AND actor_kind = 'operator' AND details->>'files' = '2' AND tenant_id = $1`, acme); n != 1 {
+		t.Errorf("%d audit entries", n)
+	}
+}
+
 func TestReindex(t *testing.T) {
 	db, _, s := setup(t)
 	id := db.AddTenant(t, "acme").String()

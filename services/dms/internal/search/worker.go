@@ -17,6 +17,7 @@ import (
 
 const (
 	batch        = 200             // entries at once
+	portion      = 8 << 20         // bytes of text in one request, about
 	lease        = 2 * time.Minute // more than writing them can take
 	longestPause = time.Minute     // while the index is away
 	checkLease   = 10 * time.Minute
@@ -81,7 +82,38 @@ func (w *Worker) Look(ctx context.Context) error {
 	return nil
 }
 
+// write splits the entries, because each can have a long text.
 func (w *Worker) write(ctx context.Context, tenant uuid.UUID, ids []uuid.UUID) error {
+	var sizes []int
+	if err := w.db.InTenant(ctx, tenant, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT d.id, coalesce(octet_length(x.text), 0) FROM documents d
+			JOIN document_versions v ON v.tenant_id = d.tenant_id AND v.document_id = d.id AND v.number = d.current_version
+			LEFT JOIN file_texts x ON x.tenant_id = v.tenant_id AND x.file_id = v.file_id
+			WHERE d.tenant_id = $1 AND d.id = ANY ($2)`, tenant, ids)
+		if err != nil {
+			return err
+		}
+		ids = ids[:0]
+		var id uuid.UUID
+		var size int
+		_, err = pgx.ForEachRow(rows, []any{&id, &size}, func() error { ids, sizes = append(ids, id), append(sizes, size); return nil })
+		return err
+	}); err != nil {
+		return err
+	}
+	for from, to := 0, 0; from < len(ids); from = to {
+		for size := 0; to < len(ids) && (to == from || size+sizes[to] <= portion); to++ {
+			size += sizes[to]
+		}
+		if err := w.writePortion(ctx, tenant, ids[from:to], ids[to:]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (w *Worker) writePortion(ctx context.Context, tenant uuid.UUID, ids, others []uuid.UUID) error {
 	var entries []entry
 	if err := w.db.InTenant(ctx, tenant, func(tx pgx.Tx) (err error) {
 		entries, err = read(ctx, tx, tenant, ids)
@@ -98,7 +130,7 @@ func (w *Worker) write(ctx context.Context, tenant uuid.UUID, ids []uuid.UUID) e
 		end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		return errors.Join(down, w.db.InTenant(end, tenant, func(tx pgx.Tx) error {
-			_, err := tx.Exec(end, `UPDATE search_entries SET attempts = greatest(attempts - 1, 0), next_try_at = now() WHERE tenant_id = $1 AND document_id = ANY ($2) AND indexed < wanted`, tenant, ids)
+			_, err := tx.Exec(end, `UPDATE search_entries SET attempts = greatest(attempts - 1, 0), next_try_at = now() WHERE tenant_id = $1 AND document_id = ANY ($2) AND indexed < wanted`, tenant, slices.Concat(ids, others))
 			return err
 		}))
 	}

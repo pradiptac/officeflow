@@ -7,7 +7,7 @@ Status: early development. See `docs/STATUS.md`.
 
 ## Start
 
-You need Docker with Compose, `make`, and about 6 GB of free memory.
+You need Docker with Compose, `make`, and about 7 GB of free memory.
 
 ```bash
 make dev
@@ -68,8 +68,8 @@ Every tenant has its own OpenCloud. This creates another tenant with its files:
 scripts/files.sh add acme "Acme" admin@acme.example
 ```
 
-`make contract` tests whether OpenCloud, ClamAV and the object storage behave as the DMS
-expects. Run it after changing one of their versions.
+`make contract` tests whether OpenCloud, ClamAV, the object storage and the reader of texts
+behave as the DMS expects. Run it after changing one of their versions.
 
 This shows what needs the attention of the operator:
 
@@ -81,6 +81,12 @@ The search index repairs itself. This writes it again for one tenant at once:
 
 ```bash
 docker compose run --rm tenantctl reindex acme
+```
+
+Files whose text could not be read are listed as problems. This tries them again:
+
+```bash
+docker compose run --rm tenantctl reread acme
 ```
 
 A tenant can store 10 GB at first. This changes it to 50 GB, with files up to 500 MB:

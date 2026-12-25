@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.13.0
+  version: 0.14.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -416,7 +416,7 @@ paths:
       summary: Search documents
       description: |
         Finds documents with all words in their number, title, description, fields, tags, file name,
-        template, department or owner. The beginning of a word is enough. Words in quotes must stand next to
+        template, department, owner or in the file of the current version, including scanned pages. The beginning of a word is enough. Words in quotes must stand next to
         each other; a minus before a word excludes it. Without words the filters alone decide.
         Only documents that the user may see at this moment are returned, and none from the trash.
         A change can be found after a few seconds. There is no total, because it would also
@@ -453,16 +453,21 @@ paths:
                         document: { $ref: "#/components/schemas/Document" }
                         snippets:
                           type: array
-                          maxItems: 2
-                          description: Where the words were found in the description and the fields
+                          maxItems: 4
+                          description: Where the words were found
                           items:
-                            type: array
-                            items:
-                              type: object
-                              required: [text, hit]
-                              properties:
-                                text: { type: string }
-                                hit: { type: boolean, description: This is one of the words }
+                            type: object
+                            required: [in, pieces]
+                            properties:
+                              in: { type: string, enum: [details, content], description: "details: the description and the fields. content: the file of the current version" }
+                              pieces:
+                                type: array
+                                items:
+                                  type: object
+                                  required: [text, hit]
+                                  properties:
+                                    text: { type: string }
+                                    hit: { type: boolean, description: This is one of the words }
                   next_cursor: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/documents/{id}:
@@ -1694,7 +1699,7 @@ components:
         created_at: { type: string, format: date-time }
     DocumentSettings:
       type: object
-      required: [company_code, number_format, time_zone, financial_year_start]
+      required: [company_code, number_format, time_zone, financial_year_start, text_languages]
       properties:
         company_code: { type: string, pattern: "^[A-Z0-9-]{1,20}$" }
         number_format:
@@ -1704,7 +1709,25 @@ components:
           example: "{company}/{department}/{year}/{sequence}"
         time_zone: { type: string, description: Decides when a year begins, example: Europe/Berlin }
         financial_year_start: { type: integer, minimum: 1, maximum: 12, description: Month }
+        text_languages:
+          type: array
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+          description: "Codes of the languages in scanned pages and pictures, the most frequent one first. After a change they are read again"
+          items: { type: string }
+          example: [deu, eng]
         example: { type: string, readOnly: true, description: A number in this format }
+        languages:
+          type: array
+          readOnly: true
+          description: What text_languages can contain
+          items:
+            type: object
+            required: [code, name]
+            properties:
+              code: { type: string, example: deu }
+              name: { type: string, example: German }
     Storage:
       type: object
       description: All sizes are in bytes. Without a file platform connected is false and everything else is empty.

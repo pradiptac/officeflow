@@ -11,8 +11,8 @@ import (
 const (
 	mostWords = 20
 	// Where a word counts more. The beginning of a word also counts, but less.
-	wholeWords = "number^30 title^10 names^5 file^4 details^2"
-	beginnings = "number^6 title^2 names file^0.8 details^0.4"
+	wholeWords = "number^30 title^10 names^5 file^4 details^2 text"
+	beginnings = "number^6 title^2 names file^0.8 details^0.4 text^0.2"
 )
 
 // term is a word or a "phrase in quotes". A minus before it means: without it.
