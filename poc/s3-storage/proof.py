@@ -25,7 +25,7 @@ CTX = ssl._create_unverified_context()  # local proof, self-signed certificate
 AUTH = "Basic " + base64.b64encode(b"admin:poc-admin").decode()
 ENV = dict(os.environ, OC_BASE_DATA_PATH=str(WORK / "data"), OC_CONFIG_DIR=str(WORK / "config"),
            OC_URL=BASE, OC_INSECURE="true", OC_LOG_LEVEL="error", PROXY_ENABLE_BASIC_AUTH="true",
-           IDM_ADMIN_PASSWORD="poc-admin", OC_EXCLUDE_RUN_SERVICES="web",
+           IDM_ADMIN_PASSWORD="poc-admin", OC_EXCLUDE_RUN_SERVICES="web,idp",
            STORAGE_USERS_DRIVER=DRIVER,
            STORAGE_USERS_DECOMPOSEDS3_ENDPOINT="http://127.0.0.1:7070",
            STORAGE_USERS_DECOMPOSEDS3_REGION="us-east-1", STORAGE_USERS_DECOMPOSEDS3_BUCKET=BUCKET,

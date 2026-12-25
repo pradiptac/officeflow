@@ -142,7 +142,7 @@ func healthcheck() int {
 	if err != nil {
 		return 1
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req) //nolint:gosec // always this container
 	if err != nil {
 		return 1
 	}

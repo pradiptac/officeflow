@@ -7,7 +7,7 @@ Status: early development. See `docs/STATUS.md`.
 
 ## Start
 
-You need Docker with Compose, `make`, and about 6 GB of free memory.
+You need Docker with Compose, `make`, and about 4 GB of free memory.
 
 ```bash
 make dev
