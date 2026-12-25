@@ -71,10 +71,7 @@ scripts/files.sh add acme "Acme" admin@acme.example
 `make contract` tests whether OpenCloud, ClamAV and the object storage behave as the DMS
 expects. Run it after changing one of their versions.
 
-There are no pages for documents yet. With the cookie of a logged-in browser, announce a file
-with `POST /api/v1/uploads`, ask for a document with `POST /api/v1/documents`, send the file with
-`PUT .../uploads/{id}/content` and load it with `GET .../documents/{id}/content`; the OpenAPI
-file explains them. This shows files that need the attention of an operator:
+This shows files that need the attention of the operator:
 
 ```bash
 docker compose run --rm tenantctl problems

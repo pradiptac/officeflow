@@ -492,7 +492,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 				if found := p.titles("?q=" + url.QueryEscape(title)); (found == title) != (see == "200") {
 					t.Errorf("list: %q", found)
 				}
-				for _, path := range []string{"", "/content", "/versions", "/versions/1/content"} {
+				for _, path := range []string{"", "/content", "/versions", "/versions/1/content", "/versions/1/preview"} {
 					p.want(see, "GET", "/documents/"+id+path, nil)
 				}
 				if see == "200" {
@@ -713,6 +713,49 @@ func TestVersionsAtTheSameTime(t *testing.T) {
 	if n := s.db.Count(t, `SELECT count(*) FROM documents WHERE current_version = 13`); n != 1 || len(a.admin.want("200", "GET", "/documents/"+id+"/versions", nil)["versions"].([]any)) != 13 {
 		t.Error("versions got lost")
 	}
+}
+
+func TestPreview(t *testing.T) {
+	s := start(t)
+	a := s.tenant("acme")
+	id, _ := a.admin.document("Plan", nil, "internal")
+	path := "/documents/" + id + "/versions/1/preview"
+	for stored, want := range map[string][2]string{ // what the page learns and what the browser is told
+		"application/pdf": {"pdf", "application/pdf"}, "image/png": {"image", "image/png"}, "image/jpeg": {"image", "image/jpeg"},
+		"text/plain; charset=utf-8": {"text", "text/plain; charset=utf-8"}, "text/csv": {"text", "text/plain"}, "text/plain; charset=x\ny": {"text", "text/plain"},
+		"text/html; charset=utf-8": {}, "image/svg+xml": {}, "text/xml": {}, "application/zip": {}, "": {}, "application/pdfx": {}, "text/javascript": {},
+	} {
+		s.db.Exec(t, `UPDATE files SET media_type = $1`, stored)
+		for _, v := range []any{a.admin.want("200", "GET", "/documents/"+id, nil)["version"], a.admin.want("200", "GET", "/documents/"+id+"/versions", nil)["versions"].([]any)[0]} {
+			if got := v.(obj)["preview"]; got != want[0] {
+				t.Errorf("%s: %v", stored, got)
+			}
+		}
+		if want[0] == "" {
+			a.admin.want("415 NO_PREVIEW", "GET", path, nil)
+			continue
+		}
+		r := httptest.NewRequestWithContext(t.Context(), "GET", "https://acme.dms.example/api/v1"+path, nil)
+		r.Header.Set("Cookie", "__Host-dms_session="+a.admin.id.String())
+		r.Header.Set("Range", "bytes=1-2")
+		w := httptest.NewRecorder()
+		s.api.ServeHTTP(w, r)
+		h := w.Header()
+		policy := "default-src 'none'; frame-ancestors 'self'"
+		if want[0] != "pdf" {
+			policy += "; sandbox"
+		}
+		if w.Code != 200 || w.Body.String() != "Plan.pdf" || h.Get("Content-Type") != want[1] || h.Get("Content-Disposition") != "inline; filename=Plan.pdf" ||
+			h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Content-Security-Policy") != policy || h.Get("Accept-Ranges") != "none" {
+			t.Errorf("%s: %d %q %v", stored, w.Code, w.Body, h)
+		}
+	}
+	a.admin.want("404", "GET", "/documents/"+id+"/versions/2/preview", nil)
+	if n := s.db.Count(t, `SELECT count(*) FROM audit_logs WHERE action = 'document.previewed' AND resource_id = $1`, id); n != 6 {
+		t.Errorf("%d audit entries", n)
+	}
+	a.admin.want("204", "DELETE", "/documents/"+id, nil)
+	a.admin.want("409 DOCUMENT_IN_TRASH", "GET", path, nil)
 }
 
 func TestLists(t *testing.T) {

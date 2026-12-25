@@ -295,7 +295,7 @@ infected files keeps one person from filling the shared staging area.
 some files gets older than 30 days; after 45 days `tenantctl problems` says so. Emails about
 findings come with the notifications in a later milestone.
 
-## ADR-019: Documents, their numbers and who sees them — Proposed (2026-12-25)
+## ADR-019: Documents, their numbers and who sees them — Accepted (owner, 2026-12-25)
 **Decision.** Extends ADR-006, 015 and 017.
 - *Document.* It has a number, title, description, classification, owner, versions and at
   most one department. There are no free folders in M4: people browse by department. Folders

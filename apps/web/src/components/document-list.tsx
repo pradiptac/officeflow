@@ -1,0 +1,25 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import type { Document } from "@/lib/types";
+import { LocalDate } from "./local-date";
+import styles from "./ui.module.css";
+
+/** Documents as rows. extra adds something at the end of each row. */
+export function DocumentList({ documents, extra }: { documents: Document[]; extra?: (d: Document) => ReactNode }) {
+  return (
+    <ul className={styles.list}>
+      {documents.map((d) => (
+        <li key={d.id} className={styles.row}>
+          <span className={styles.what}>
+            <Link href={`/documents/${d.id}`}>{d.title}</Link>
+            <small>{d.number}</small>
+          </span>
+          {d.classification === "confidential" && <span className={styles.mark}>Confidential</span>}
+          <span className={styles.aside}>{d.department?.name ?? "No department"}<small>{d.owner.name}</small></span>
+          <span className={styles.when}><LocalDate value={d.deleted_at ?? d.updated_at} /></span>
+          {extra?.(d)}
+        </li>
+      ))}
+    </ul>
+  );
+}

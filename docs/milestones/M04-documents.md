@@ -2,21 +2,32 @@
 
 | Acceptance criterion | State | Evidence |
 |---|---|---|
-| The full journey from upload to registration to retrieval works | API done; pages in part B | `make smoke`, `TestRegister`, `TestTheWorkerFinishesTheRequest` |
+| The full journey from upload to registration to retrieval works | Done | `make e2e` uploads, finds, shows, changes and restores documents in a browser; `make smoke`; `TestRegister`, `TestTheWorkerFinishesTheRequest` |
 | Numbering concurrency tests pass | Done | `TestNumbersWithManyDocumentsAtOnce`: two tenants with the same pattern, no gap, no duplicate |
-| Permission checks cover every operation | Done for the API so far | `TestWhoMayDoWhat`, `TestAccessAgreesWithTheRules`, `TestNobodyReachesDocumentsOfOtherTenants` |
+| Permission checks cover every operation | Done; sharing follows in part C | `TestWhoMayDoWhat`, `TestAccessAgreesWithTheRules`, `TestNobodyReachesDocumentsOfOtherTenants` |
 
 ## Parts
 | Part | Content | State |
 |---|---|---|
 | A | Registry, numbers, versions, access rules, trash; API only | Done, ADR-019 |
-| B | Pages: upload, My documents, departments, one document with versions, preview, trash, number settings | Next |
-| C | Sharing inside the organization, "Shared with me" | Open |
+| B | Pages: upload, My documents, departments, one document with versions, preview, trash, number settings | Done |
+| C | Sharing inside the organization, "Shared with me" | Next |
 
-## Limits of part A
-- There are no pages yet, only the API.
+## Preview
+Only PNG, JPEG, GIF, WebP, PDF and plain text are shown inside a page. Everything that can
+contain a program, such as HTML and SVG, can only be downloaded. The answer names a fixed type,
+allows only pages of the same website around it, and runs nothing; images and text are also in
+a sandbox. A PDF is shown by the viewer of the browser. Every look is in the audit log.
+
+## Limits
+- The PDF preview was checked by hand in Chrome. The automatic browser test has no PDF viewer
+  and checks only that the file arrives. Firefox and Safari were not tested. Phones may only
+  offer to open the file.
+- Office files have no preview.
+- An interrupted transfer starts again from the beginning. After closing the page while a file
+  is being sent, the file has to be chosen again.
+- Who closed the page early finds refused files on the start page for seven days. Emails about
+  it come with notifications.
 - A stored file for which nobody asks for a document stays and counts for the quota. The
   website always asks before it sends the content.
-- To upload a new version one needs `documents.create` or `documents.edit` somewhere; being
-  the owner is not enough.
 - The search in lists looks at title and number only. Content, tags and fields come with M7.

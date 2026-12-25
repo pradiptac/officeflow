@@ -48,6 +48,7 @@ func (s *Service) Routes() []httpapi.Route {
 		{Pattern: "GET /api/v1/documents/{id}/versions", Handler: s.listVersions},
 		{Pattern: "POST /api/v1/documents/{id}/versions", Handler: s.addVersion},
 		{Pattern: "GET /api/v1/documents/{id}/versions/{number}/content", Handler: s.download},
+		{Pattern: "GET /api/v1/documents/{id}/versions/{number}/preview", Handler: s.preview},
 		{Pattern: "GET /api/v1/document-settings", Handler: s.getSettings},
 		{Pattern: "PUT /api/v1/document-settings", Handler: s.setSettings},
 	}
@@ -61,6 +62,7 @@ var (
 	errForbidden   = problem(http.StatusForbidden, "FORBIDDEN", "You do not have permission to do this.")
 	errInTrash     = problem(http.StatusConflict, "DOCUMENT_IN_TRASH", "This document is in the trash. Restore it first.")
 	errChanged     = problem(http.StatusConflict, "CHANGED_MEANWHILE", "Somebody else has changed this document. Load it again.")
+	errNoPreview   = problem(http.StatusUnsupportedMediaType, "NO_PREVIEW", "This type of file can only be downloaded.")
 	errUploadEnded = problem(http.StatusConflict, "UPLOAD_NOT_USABLE", "This upload was refused or not finished. Upload the file again.")
 )
 
@@ -116,6 +118,7 @@ type Version struct {
 	Name      string    `json:"name"`
 	Size      int64     `json:"size"`
 	MediaType string    `json:"media_type"`
+	Preview   string    `json:"preview"` // how a page can show it: image, pdf, text or empty
 	SHA256    string    `json:"sha256"`
 	Comment   string    `json:"comment"`
 	CreatedBy person    `json:"created_by"`
@@ -161,6 +164,7 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 		var name *string
 		err = row.Scan(append([]any{&d.ID, &d.Number, &d.Title, &d.Description, &d.Classification, &dep, &name, &d.Owner.ID, &d.Owner.Name,
 			&d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Revision, &d.CanEdit, &d.CanManage}, d.Version.fields()...)...)
+		d.Version.Preview, _ = preview(d.Version.MediaType)
 		if dep != nil {
 			d.Department = &department{*dep, *name}
 		}
@@ -266,7 +270,11 @@ func (s *Service) listVersions(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		versions, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (v Version, err error) { return v, row.Scan(v.fields()...) })
+		versions, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (v Version, err error) {
+			err = row.Scan(v.fields()...)
+			v.Preview, _ = preview(v.MediaType)
+			return v, err
+		})
 		return err
 	})
 	if err != nil {
@@ -276,8 +284,41 @@ func (s *Service) listVersions(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// preview tells how a page can show a type of file, and the type that the browser is told.
+// Everything that could contain a program, such as HTML and SVG, can only be downloaded.
+func preview(mediaType string) (kind, show string) {
+	name, parameters, _ := strings.Cut(mediaType, ";")
+	switch name {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+		return "image", name
+	case "application/pdf":
+		return "pdf", name
+	case "text/plain", "text/csv":
+		if strings.TrimSpace(parameters) == "charset=utf-8" {
+			return "text", "text/plain; charset=utf-8"
+		}
+		return "text", "text/plain"
+	}
+	return "", ""
+}
+
 // download sends the current version, or the one in the address.
 func (s *Service) download(w http.ResponseWriter, r *http.Request) error {
+	return s.send(w, r, "document.downloaded", func(string) (string, error) { return "", nil })
+}
+
+// preview sends a version so that a page of this website can show it.
+func (s *Service) preview(w http.ResponseWriter, r *http.Request) error {
+	return s.send(w, r, "document.previewed", func(mediaType string) (string, error) {
+		_, show := preview(mediaType)
+		if show == "" {
+			return "", errNoPreview
+		}
+		return show, nil
+	})
+}
+
+func (s *Service) send(w http.ResponseWriter, r *http.Request, action string, as func(mediaType string) (string, error)) error {
 	number := 0
 	if v := r.PathValue("number"); v != "" {
 		var err error
@@ -286,7 +327,7 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	var file uuid.UUID
-	var name string
+	var name, mediaType, show string
 	err := s.in(r, func(c call) error {
 		d, err := c.usable(r)
 		if err != nil {
@@ -295,19 +336,23 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) error {
 		if number == 0 {
 			number = d.Version.Number
 		}
-		err = c.QueryRow(c, `SELECT file_id, name FROM document_versions WHERE tenant_id = $1 AND document_id = $2 AND number = $3`, c.tenant, d.ID, number).Scan(&file, &name)
+		err = c.QueryRow(c, `SELECT v.file_id, v.name, f.media_type FROM document_versions v JOIN files f ON f.tenant_id = v.tenant_id AND f.id = v.file_id
+			WHERE v.tenant_id = $1 AND v.document_id = $2 AND v.number = $3`, c.tenant, d.ID, number).Scan(&file, &name, &mediaType)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpapi.ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		return c.audit("document.downloaded", d.ID, map[string]any{"version": number})
+		if show, err = as(mediaType); err != nil {
+			return err
+		}
+		return c.audit(action, d.ID, map[string]any{"version": number})
 	})
 	if err != nil {
 		return err
 	}
-	return s.files.Send(w, r, file, name)
+	return s.files.Send(w, r, file, name, show)
 }
 
 // optional tells a missing field from null.

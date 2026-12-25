@@ -35,6 +35,10 @@ export default async function Departments() {
               <input name="name" required maxLength={200} autoComplete="off" />
             </label>
             <label className={styles.field}>
+              Code in document numbers (optional)
+              <input name="code" maxLength={10} pattern="[A-Z0-9]+" title="Capital letters and digits" autoComplete="off" />
+            </label>
+            <label className={styles.field}>
               Below
               <select name="parent_id">
                 {everywhere && <option value="">Nothing, it is at the top</option>}

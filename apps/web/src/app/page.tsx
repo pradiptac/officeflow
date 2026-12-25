@@ -1,11 +1,13 @@
 import Link from "next/link";
+import { DocumentList } from "@/components/document-list";
+import { OpenUploads } from "@/components/open-uploads";
 import { Shell } from "@/components/shell";
 import ui from "@/components/ui.module.css";
 import { tryLoad } from "@/lib/api";
 import { currentSession } from "@/lib/session";
 import { notices } from "@/lib/storage";
 import { getSystemStatus, type SystemStatus } from "@/lib/system-status";
-import type { Storage } from "@/lib/types";
+import type { Document, Page, Storage } from "@/lib/types";
 import styles from "./page.module.css";
 
 const messages: Record<SystemStatus, { title: string; detail: string }> = {
@@ -30,6 +32,7 @@ export default async function Home({ searchParams }: Props) {
     const { me } = session;
     const storage = me.permissions.includes("storage.view") ? await tryLoad<Storage>("/storage") : null;
     const news = storage ? notices(storage) : [];
+    const newest = await tryLoad<Page<"documents", Document>>("/documents?limit=5");
     return (
       <Shell me={me}>
         {status !== "ok" && <Status status={status} />}
@@ -41,6 +44,18 @@ export default async function Home({ searchParams }: Props) {
             <Link href="/storage">Open storage</Link>
           </section>
         )}
+        <OpenUploads />
+        <section className={ui.section}>
+          <h2>Newest documents</h2>
+          {newest === null ? (
+            <p className={ui.empty}>They cannot be loaded right now.</p>
+          ) : newest.documents.length === 0 ? (
+            <p className={ui.empty}>There are no documents yet that you can see.</p>
+          ) : (
+            <DocumentList documents={newest.documents} />
+          )}
+          <Link className={ui.next} href="/documents">All documents</Link>
+        </section>
       </Shell>
     );
   }

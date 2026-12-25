@@ -4,6 +4,7 @@ import { ApiButton, ApiForm } from "@/components/api-form";
 import { PersonField } from "@/components/person-field";
 import styles from "@/components/ui.module.css";
 import { load, loadAll } from "@/lib/api";
+import { listPath } from "@/lib/documents";
 import { signedIn } from "@/lib/me";
 import { branch, inTreeOrder } from "@/lib/tree";
 import type { Department, User } from "@/lib/types";
@@ -30,6 +31,7 @@ export default async function DepartmentPage({ params }: { params: Promise<{ id:
       <Link href="/departments" className={styles.back}>All departments</Link>
       <h1>{department.name}</h1>
       {parent && <p className={styles.intro}>Part of <Link href={`/departments/${parent.id}`}>{parent.path}</Link></p>}
+      <p className={styles.after}><Link href={listPath({ place: id })}>Documents of this department</Link></p>
 
       <section className={styles.section}>
         <h2>Members</h2>
@@ -71,11 +73,15 @@ export default async function DepartmentPage({ params }: { params: Promise<{ id:
           </section>
 
           <section className={styles.section}>
-            <h2>Rename</h2>
-            <ApiForm method="PATCH" path={path} submit="Save name" done="Name saved." keep inline>
+            <h2>Name and code</h2>
+            <ApiForm method="PATCH" path={path} submit="Save name" done="Saved. A new code counts for new documents." keep inline>
               <label className={styles.field}>
                 Name
                 <input name="name" defaultValue={department.name} required maxLength={200} autoComplete="off" />
+              </label>
+              <label className={styles.field}>
+                Code in document numbers (optional)
+                <input name="code" data-as="text" defaultValue={department.code ?? ""} maxLength={10} pattern="[A-Z0-9]+" title="Capital letters and digits" autoComplete="off" />
               </label>
             </ApiForm>
           </section>
@@ -97,7 +103,7 @@ export default async function DepartmentPage({ params }: { params: Promise<{ id:
 
           <section className={styles.section}>
             <h2>Delete</h2>
-            <p className={styles.intro}>Only possible when it has no departments, members or roles any more.</p>
+            <p className={styles.intro}>Only possible when it has no documents (also in the trash), departments, members or roles any more.</p>
             <div className={styles.actions}>
               <ApiButton method="DELETE" path={path} label="Delete department" about={department.name} question={`Delete ${department.name}?`} goTo="/departments" />
             </div>

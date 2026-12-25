@@ -1,0 +1,66 @@
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { expect, type Browser, type Locator, type Page } from "@playwright/test";
+
+export const run = Date.now(); // new people and names each time, so the test can be repeated
+const password = `Test-${randomBytes(12).toString("hex")}`; // used only for people of this run
+
+export const address = (tenant: string) => `http://${tenant}.localhost:8080`;
+
+/** Runs a command in the root of the repository. */
+export const command = (program: string, ...args: string[]) => execFileSync(program, args, { cwd: "../..", stdio: "pipe" });
+
+/** Opens the invitation from the mail and signs in for the first time. */
+export async function accept(browser: Browser, tenant: string, email: string, first: string): Promise<Page> {
+  const page = await (await browser.newContext()).newPage();
+  const problems: string[] = [];
+  page.on("pageerror", (e) => problems.push(e.message));
+  page.on("console", (m) => m.type() === "error" && /Content Security|hydrat/i.test(m.text()) && problems.push(m.text()));
+  page.on("close", () => expect(problems).toEqual([]));
+
+  await page.goto("http://mail.localhost:8080");
+  let link = "";
+  await expect(async () => {
+    link = await page.evaluate(async (to) => {
+      const { messages } = await (await fetch(`/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json();
+      const mail = await (await fetch(`/api/v1/message/${messages[0].ID}`)).json();
+      return mail.Text.match(/http:\/\/\S+/)[0];
+    }, email);
+  }).toPass({ timeout: 15_000 });
+  await page.goto(link);
+  await page.getByRole("link", { name: "proceed" }).click();
+  await page.locator("#password-new").fill(password);
+  await page.locator("#password-confirm").fill(password);
+  await page.locator("[type=submit]").first().click();
+
+  await page.goto(address(tenant));
+  await page.getByRole("link", { name: "Sign in" }).click();
+  if (await page.locator("#username").count()) {
+    await page.locator("#username").fill(email);
+    await page.locator("#password").fill(password);
+    await page.locator("[type=submit]").first().click();
+  }
+  await page.locator("#firstName").fill(first);
+  await page.locator("#lastName").fill(`Test${run}`);
+  await page.locator("[type=submit]").first().click();
+  await expect(page.getByRole("heading", { name: `Welcome, ${first} Test${run}` })).toBeVisible();
+  return page;
+}
+
+export async function choose(page: Page, person: string, label = "Person") {
+  const field = page.getByLabel(label, { exact: true });
+  await field.fill(person);
+  await expect(page.locator(`datalist option[value="${person}"]`)).toBeAttached();
+}
+
+export const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name });
+
+/** Follows a link and waits for its page: the previous one may have fields with the same names. */
+export async function open(page: Page, link: Locator, heading: string) {
+  await link.click();
+  await expect(page.getByRole("heading", { name: heading, level: 1, exact: true })).toBeVisible();
+}
+export const openTab = (page: Page, name: string) => open(page, tab(page, name), name);
+export const openItem = (page: Page, name: string) => open(page, page.getByRole("main").getByRole("link", { name, exact: true }), name);
+
+export const row = (page: Page, text: string) => page.getByRole("main").getByRole("listitem").filter({ hasText: text });

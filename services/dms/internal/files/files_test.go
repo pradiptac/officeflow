@@ -146,7 +146,7 @@ func start(t *testing.T) *system {
 			if err != nil {
 				return err
 			}
-			return s.service.Send(w, r, id, "Vertrag „neu“ ä.pdf")
+			return s.service.Send(w, r, id, "Vertrag „neu“ ä.pdf", "")
 		}}))
 	return s
 }
@@ -426,6 +426,54 @@ func TestRefusedUploads(t *testing.T) {
 	empty.want("503 FILES_NOT_READY", empty.announce("k", "a", 1))
 	if n := s.run(s.worker(quick)); n != 0 {
 		t.Errorf("the worker found %d uploads", n)
+	}
+}
+
+// Whoever may edit a document can also upload a new version of it.
+func TestWhoMayUpload(t *testing.T) {
+	s := start(t)
+	p := s.tenant("acme")
+	owner, manager := p.colleague("owner"), p.colleague("manager")
+	department := uuid.NewV7().String()
+	s.db.Exec(t, `INSERT INTO departments (id, tenant_id, name) VALUES ($1, $2, 'Sales')`, department, p.tenant.String())
+	upload := p.want("201", p.announce("k", "a", 1))["id"].(string)
+	p.want("202", p.content(upload, "a"))
+	s.run(s.worker(quick))
+	owner.want("403", owner.announce("k", "a", 1))
+	s.db.Exec(t, `WITH d AS (INSERT INTO documents (id, tenant_id, number, title, classification, owner_id, created_by, department_id) VALUES ($1, $2, '1', 't', 'internal', $3, $3, $4))
+		INSERT INTO document_versions (tenant_id, document_id, number, file_id, name, created_by) SELECT $2, $1, 1, file_id, 'n', $3 FROM uploads WHERE id = $5`,
+		uuid.NewV7().String(), p.tenant.String(), owner.id.String(), department, upload)
+	owner.want("201", owner.announce("k", "a", 1))
+	manager.want("403", manager.announce("k", "a", 1))
+	s.db.Exec(t, `UPDATE documents SET deleted_at = now(), deleted_by = owner_id`)
+	owner.want("403", owner.announce("k2", "a", 1))
+	s.db.Exec(t, `INSERT INTO department_members (tenant_id, department_id, user_id, manager) VALUES ($1, $2, $3, true)`, p.tenant.String(), department, manager.id.String())
+	manager.want("201", manager.announce("k", "a", 1))
+}
+
+func TestOwnUploadsThatAreNoFileYet(t *testing.T) {
+	s := start(t)
+	p, other := s.tenant("acme"), s.tenant("other")
+	for i, content := range []string{"good", "virus", "too deep"} {
+		p.want("202", p.content(p.want("201", p.announce(fmt.Sprint(i), content, len(content)))["id"].(string), content))
+	}
+	s.run(s.worker(quick))
+	p.want("201", p.announce("w", "waiting", 1))
+	names := func(p person) (all string) {
+		for _, u := range p.want("200", p.request("GET", "/uploads", nil))["uploads"].([]any) {
+			all += fmt.Sprintf("%s %s, ", u.(obj)["name"], u.(obj)["state"])
+		}
+		return all
+	}
+	if got := names(p); got != "waiting waiting, too deep failed, virus infected, " {
+		t.Error(got)
+	}
+	if got := names(p.colleague("b")) + names(other); got != "" {
+		t.Errorf("others see %s", got)
+	}
+	s.db.Exec(t, `UPDATE uploads SET created_at = now() - interval '8 days'`)
+	if got := names(p); got != "" {
+		t.Error(got)
 	}
 }
 

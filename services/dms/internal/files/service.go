@@ -45,6 +45,7 @@ func New(db *postgres.DB, staging Staging, platforms *Platforms, maxSize int64, 
 func (s *Service) Routes() []httpapi.Route {
 	return []httpapi.Route{
 		{Pattern: "POST /api/v1/uploads", Handler: s.startUpload},
+		{Pattern: "GET /api/v1/uploads", Handler: s.listUploads},
 		{Pattern: "GET /api/v1/uploads/{id}", Handler: s.getUpload},
 		{Pattern: "PUT /api/v1/uploads/{id}/content", Handler: s.receive},
 		{Pattern: "GET /api/v1/storage", Handler: s.getStorage},
@@ -122,6 +123,21 @@ func (p person) find(ctx context.Context, tx pgx.Tx, column string, value any) (
 	return u, err
 }
 
+// mayUpload tells whether the person can use an uploaded file for anything: a new document,
+// or a new version of one that they may edit.
+func (p person) mayUpload(ctx context.Context, tx pgx.Tx) (ok bool, err error) {
+	if ok, err = access.Somewhere(ctx, tx, p.tenant.ID, p.user, access.CreateDocuments); ok || err != nil {
+		return ok, err
+	}
+	edit, err := access.Documents(ctx, tx, p.tenant.ID, p.user, access.EditDocuments)
+	if err != nil {
+		return false, err
+	}
+	args := []any{p.tenant.ID}
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM documents d WHERE d.tenant_id = $1 AND d.deleted_at IS NULL AND `+edit.Where(&args)+`)`, args...).Scan(&ok)
+	return ok, err
+}
+
 func (s *Service) startUpload(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Name string `json:"name"`
@@ -147,12 +163,8 @@ func (s *Service) startUpload(w http.ResponseWriter, r *http.Request) error {
 	me, ctx, status := sender(r), r.Context(), http.StatusOK
 	var u Upload
 	err = s.db.InTenant(ctx, me.tenant.ID, func(tx pgx.Tx) error {
-		if ok, err := access.Somewhere(ctx, tx, me.tenant.ID, me.user, access.CreateDocuments); err != nil {
-			return err
-		} else if !ok { // new versions need less
-			if ok, err := access.Somewhere(ctx, tx, me.tenant.ID, me.user, access.EditDocuments); err != nil || !ok {
-				return orElse(err, errForbidden)
-			}
+		if ok, err := me.mayUpload(ctx, tx); err != nil || !ok {
+			return orElse(err, errForbidden)
 		}
 		// Uploads of one tenant start one after the other. Otherwise the limits below could be passed.
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('uploads ' || $1::text, 0))`, me.tenant.ID.String()); err != nil {
@@ -199,6 +211,27 @@ func (s *Service) startUpload(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, status, u)
+	return nil
+}
+
+// listUploads returns what became no file, or not yet, in the last days. So people learn
+// about it who closed the browser meanwhile.
+func (s *Service) listUploads(w http.ResponseWriter, r *http.Request) error {
+	me, ctx := sender(r), r.Context()
+	var uploads []Upload
+	err := s.db.InTenant(ctx, me.tenant.ID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT `+uploadColumns+` FROM uploads WHERE tenant_id = $1 AND user_id = $2 AND state <> 'stored' AND created_at > now() - interval '7 days'
+			ORDER BY id DESC LIMIT 100`, me.tenant.ID, me.user)
+		if err != nil {
+			return err
+		}
+		uploads, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Upload])
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"uploads": uploads})
 	return nil
 }
 

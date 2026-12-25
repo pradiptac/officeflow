@@ -22,8 +22,9 @@ import (
 var errUnavailable = problem(http.StatusServiceUnavailable, "FILE_UNAVAILABLE", "The file cannot be loaded at the moment. Try again later.")
 
 // Send answers with the content of a stored file of the tenant. The caller has checked that
-// the person may have it. It always is an attachment.
-func (s *Service) Send(w http.ResponseWriter, r *http.Request, id uuid.UUID, name string) error {
+// the person may have it. It is an attachment, unless the caller names the type under which
+// the browser may show it inside a page. Only types that cannot run anything belong there.
+func (s *Service) Send(w http.ResponseWriter, r *http.Request, id uuid.UUID, name, show string) error {
 	me, ctx := sender(r), r.Context()
 	var endpoint string
 	f := &content{ctx: ctx, limit: http.NewResponseController(w)}
@@ -58,8 +59,29 @@ func (s *Service) Send(w http.ResponseWriter, r *http.Request, id uuid.UUID, nam
 	h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; sandbox")
 	h.Set("Cache-Control", "private, no-cache")
 	h.Set("ETag", `"`+hex.EncodeToString(f.sha256)+`"`)
+	if show != "" {
+		h.Set("Content-Type", show)
+		h.Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": name}))
+		policy := "default-src 'none'; frame-ancestors 'self'"
+		if show != "application/pdf" { // browsers do not show a PDF in a sandbox; their viewer has its own
+			policy += "; sandbox"
+		}
+		h.Set("Content-Security-Policy", policy)
+		// Always the whole file: its checksum is compared, and one look is one audit entry.
+		r = r.Clone(ctx)
+		r.Header.Del("Range")
+		w = whole{w}
+	}
 	http.ServeContent(w, r, "", time.Time{}, f)
 	return nil
+}
+
+// whole tells the browser that it cannot ask for parts.
+type whole struct{ http.ResponseWriter }
+
+func (w whole) WriteHeader(status int) {
+	w.Header().Set("Accept-Ranges", "none")
+	w.ResponseWriter.WriteHeader(status)
 }
 
 var errChanged = errors.New("the content does not have the registered checksum")

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { branch, inTreeOrder } from "./tree";
 
-const d = (id: string, parent_id: string | null) => ({ id, parent_id, name: id.toUpperCase(), managers: [], members: 0, can_manage: false });
+const d = (id: string, parent_id: string | null) => ({ id, parent_id, name: id.toUpperCase(), code: null, managers: [], members: 0, can_manage: false, can_create: false });
 const nodes = inTreeOrder([d("a", null), d("a1", "a"), d("a2", "a"), d("a1x", "a1"), d("b", null)]);
 
 it("puts each department before those below it", () => {

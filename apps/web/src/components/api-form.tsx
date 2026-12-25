@@ -8,7 +8,7 @@ import styles from "./ui.module.css";
 type Props = {
   method: "POST" | "PATCH" | "PUT";
   path: string;
-  fixed?: Record<string, string>; // sent together with the fields
+  fixed?: Record<string, unknown>; // sent together with the fields
   submit: string;
   done: string; // what to say afterwards
   keep?: boolean; // keep the entered values

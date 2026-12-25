@@ -1,73 +1,9 @@
-import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
-
-const run = Date.now(); // new people and names each time, so the test can be repeated
-const password = `Test-${randomBytes(12).toString("hex")}`; // used only for people of this run
-const tenant = "http://smoke-ui.localhost:8080";
-
-function tenantctl(...args: string[]) {
-  execFileSync("docker", ["compose", "run", "--rm", "-T", "tenantctl", ...args], { cwd: "../..", stdio: "pipe" });
-}
-
-/** Opens the invitation from the mail and signs in for the first time. */
-async function accept(browser: Browser, email: string, first: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  const problems: string[] = [];
-  page.on("pageerror", (e) => problems.push(e.message));
-  page.on("console", (m) => m.type() === "error" && /Content Security|hydrat/i.test(m.text()) && problems.push(m.text()));
-  page.on("close", () => expect(problems).toEqual([]));
-
-  await page.goto("http://mail.localhost:8080");
-  let link = "";
-  await expect(async () => {
-    link = await page.evaluate(async (to) => {
-      const { messages } = await (await fetch(`/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json();
-      const mail = await (await fetch(`/api/v1/message/${messages[0].ID}`)).json();
-      return mail.Text.match(/http:\/\/\S+/)[0];
-    }, email);
-  }).toPass({ timeout: 15_000 });
-  await page.goto(link);
-  await page.getByRole("link", { name: "proceed" }).click();
-  await page.locator("#password-new").fill(password);
-  await page.locator("#password-confirm").fill(password);
-  await page.locator("[type=submit]").first().click();
-
-  await page.goto(tenant);
-  await page.getByRole("link", { name: "Sign in" }).click();
-  if (await page.locator("#username").count()) {
-    await page.locator("#username").fill(email);
-    await page.locator("#password").fill(password);
-    await page.locator("[type=submit]").first().click();
-  }
-  await page.locator("#firstName").fill(first);
-  await page.locator("#lastName").fill(`Test${run}`);
-  await page.locator("[type=submit]").first().click();
-  await expect(page.getByRole("heading", { name: `Welcome, ${first} Test${run}` })).toBeVisible();
-  return page;
-}
-
-async function choose(page: Page, person: string) {
-  const field = page.getByLabel("Person", { exact: true });
-  await field.fill(person);
-  await expect(page.locator(`datalist option[value="${person}"]`)).toBeAttached();
-}
-
-const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name });
-
-/** Follows a link and waits for its page: the previous one may have fields with the same names. */
-async function open(page: Page, link: Locator, heading: string) {
-  await link.click();
-  await expect(page.getByRole("heading", { name: heading, level: 1, exact: true })).toBeVisible();
-}
-const openTab = (page: Page, name: string) => open(page, tab(page, name), name);
-const openItem = (page: Page, name: string) => open(page, page.getByRole("main").getByRole("link", { name, exact: true }), name);
-
-const row = (page: Page, text: string) => page.getByRole("main").getByRole("listitem").filter({ hasText: text });
+import { expect, test } from "@playwright/test";
+import { accept, address, choose, command, openItem, openTab, row, run, tab } from "./helpers";
 
 test("an administrator builds an organization and gives limited rights", async ({ browser }) => {
-  tenantctl("create", "smoke-ui", "Smoke UI", `admin-${run}@smoke-ui.example`);
-  const admin = await accept(browser, `admin-${run}@smoke-ui.example`, "Ada");
+  command("docker", "compose", "run", "--rm", "-T", "tenantctl", "create", "smoke-ui", "Smoke UI", `admin-${run}@smoke-ui.example`);
+  const admin = await accept(browser, "smoke-ui", `admin-${run}@smoke-ui.example`, "Ada");
   const bobMail = `bob-${run}@smoke-ui.example`;
   const [company, sales] = [`Company ${run}`, `Sales ${run}`];
 
@@ -80,7 +16,7 @@ test("an administrator builds an organization and gives limited rights", async (
     await admin.getByRole("button", { name: "Search" }).click();
     await expect(row(admin, bobMail)).toContainText("Invited");
   });
-  const bob = await accept(browser, bobMail, "Bob");
+  const bob = await accept(browser, "smoke-ui", bobMail, "Bob");
 
   await test.step("departments with a manager", async () => {
     await openTab(admin, "Departments");
@@ -88,6 +24,13 @@ test("an administrator builds an organization and gives limited rights", async (
     await admin.getByRole("button", { name: "Add department" }).click();
     await expect(admin.getByRole("link", { name: company })).toBeVisible();
     await expect(admin.getByLabel("Name")).toHaveValue("");
+    await openItem(admin, company);
+    await admin.getByLabel("Code in document numbers").fill("CO1");
+    await admin.getByRole("button", { name: "Save name" }).click();
+    await expect(admin.getByText("Saved. A new code")).toBeVisible();
+    await admin.reload();
+    await expect(admin.getByLabel("Code in document numbers")).toHaveValue("CO1");
+    await openTab(admin, "Departments");
     await admin.getByLabel("Name").fill(company);
     await admin.getByRole("button", { name: "Add department" }).click();
     await expect(admin.getByText("There is already a department with this name")).toBeVisible();
@@ -113,7 +56,7 @@ test("an administrator builds an organization and gives limited rights", async (
     await bob.getByLabel("Name", { exact: true }).fill(`${sales} North`);
     await bob.getByRole("button", { name: "Save name" }).click();
     await expect(bob.getByRole("heading", { name: `${sales} North` })).toBeVisible();
-    await bob.goto(`${tenant}/roles`);
+    await bob.goto(`${address("smoke-ui")}/roles`);
     await expect(bob.getByText("You do not have permission to see roles.")).toBeVisible();
   });
 
@@ -146,8 +89,27 @@ test("an administrator builds an organization and gives limited rights", async (
     await openTab(admin, "Storage");
     await expect(admin.getByText("cannot store files yet")).toBeVisible();
     await expect(tab(bob, "Storage")).toHaveCount(0);
-    await bob.goto(`${tenant}/storage`);
+    await bob.goto(`${address("smoke-ui")}/storage`);
     await expect(bob.getByText("You do not have permission to see the storage.")).toBeVisible();
+  });
+
+  await test.step("how documents are numbered", async () => {
+    await expect(tab(bob, "Settings")).toHaveCount(0);
+    await bob.goto(`${address("smoke-ui")}/settings`);
+    await expect(bob.getByText("You do not have permission to change settings.")).toBeVisible();
+    await openTab(admin, "Settings");
+    await admin.getByLabel("Company code").fill(`C${run}`);
+    await admin.getByLabel("Format").fill("{company}-{financial_year}");
+    await admin.getByRole("button", { name: "Save settings" }).click();
+    await expect(admin.getByText("The number format needs {sequence}")).toBeVisible();
+    await admin.getByLabel("Format").fill("{company}-{financial_year}-{sequence}");
+    await admin.getByLabel("Financial year starts in").selectOption("January");
+    await admin.getByLabel("Time zone").selectOption("Asia/Kolkata");
+    await admin.getByRole("button", { name: "Save settings" }).click();
+    await expect(admin.getByText("Settings saved.")).toBeVisible();
+    await expect(admin.getByText(new RegExp(`^C${run}-20\\d\\d-000001$`))).toBeVisible();
+    await admin.reload();
+    await expect(admin.getByLabel("Financial year starts in")).toHaveValue("1");
   });
 
   await test.step("a problem is explained and nothing is lost", async () => {
@@ -167,7 +129,7 @@ test("an administrator builds an organization and gives limited rights", async (
     await expect(admin.getByRole("dialog").getByRole("button", { name: "Cancel" })).toBeFocused();
     await admin.getByRole("dialog").getByRole("button", { name: "Disable" }).click();
     await expect(row(admin, bobMail)).toContainText("Disabled");
-    await bob.goto(`${tenant}/people`);
+    await bob.goto(`${address("smoke-ui")}/people`);
     await expect(bob.getByRole("heading", { name: "Sign in to your documents" })).toBeVisible();
   });
   await admin.close();

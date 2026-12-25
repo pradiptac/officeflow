@@ -44,13 +44,19 @@ M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`)
 - The worker registers the document when the file is stored. Files are loaded as versions of
   documents only.
 
+## Done in M4, part B
+- Pages for documents: upload of several files with progress, lists by place, one document with
+  preview and versions, changes, handing over, trash and restore.
+- Settings for document numbers, codes for departments, newest documents on the start page.
+- Safe preview for images, PDF and text; owners can add versions without another permission.
+
 ## Blockers
-- ADR-019 waits for the approval of the owner.
+None.
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-Part B of M4: pages for uploads, documents, versions, preview, trash and number settings.
+Part C of M4: sharing documents with people and groups, and "Shared with me".
 
 ## Environment notes
 - `README.md` explains setup and daily work.

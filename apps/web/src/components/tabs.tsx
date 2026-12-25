@@ -7,11 +7,13 @@ import styles from "./ui.module.css";
 
 const tabs = [
   { href: "/", label: "Start" },
+  { href: "/documents", label: "Documents" },
   { href: "/people", label: "People" },
   { href: "/departments", label: "Departments" },
   { href: "/groups", label: "Groups" },
   { href: "/roles", label: "Roles", needs: "roles.manage" },
   { href: "/storage", label: "Storage", needs: "storage.view" },
+  { href: "/settings", label: "Settings", needs: "settings.manage" },
 ] as const;
 
 /** The register: the open tab belongs to the sheet below it. */

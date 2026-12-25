@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.5.0
+  version: 0.6.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -298,11 +298,25 @@ paths:
         "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/uploads:
+    get:
+      operationId: listUploads
+      summary: Own uploads of the last seven days that did not become a file, or not yet
+      responses:
+        "200":
+          description: Newest first, up to 100
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [uploads]
+                properties: { uploads: { type: array, items: { $ref: "#/components/schemas/Upload" } } }
+        default: { $ref: "#/components/responses/Error" }
     post:
       operationId: startUpload
       summary: Announce a file
       description: |
-        Needs documents.create, for the whole tenant or any department. Then send the content.
+        Needs documents.create, for the whole tenant or any department, or a document that the
+        user may edit. Then send the content.
         The size counts for the quota at once (409 QUOTA_EXCEEDED). If the answer gets lost, repeat the request with the same Idempotency-Key: it returns
         the same upload. An upload without content ends after 24 hours.
       parameters:
@@ -510,6 +524,22 @@ paths:
         "304": { description: The browser has this file already }
         "416": { description: The file has no such part }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/versions/{number}/preview:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+      - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      operationId: previewVersion
+      summary: Show a version inside a page
+      description: |
+        Only for images, PDF and plain text; everything else is 415 NO_PREVIEW. Always the
+        whole file.
+      responses:
+        "200":
+          description: The content with its own type, only for pages of the same website
+          content: { "*/*": { schema: { type: string, format: binary } } }
+        "304": { description: The browser has this file already }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/document-settings:
     get:
       operationId: getDocumentSettings
@@ -579,7 +609,7 @@ components:
         mail_sent: { type: boolean, description: false if the person already has a password }
     Department:
       type: object
-      required: [id, parent_id, name, code, managers, members, can_manage]
+      required: [id, parent_id, name, code, managers, members, can_manage, can_create]
       properties:
         id: { type: string, format: uuid }
         parent_id: { type: [string, "null"], format: uuid }
@@ -588,6 +618,7 @@ components:
         managers: { type: array, items: { type: string, format: uuid } }
         members: { type: integer, description: Number of direct members }
         can_manage: { type: boolean, description: Whether the logged-in user may change it }
+        can_create: { type: boolean, description: Whether the logged-in user may add documents }
     Group:
       type: object
       required: [id, name, members]
@@ -694,12 +725,13 @@ components:
             version: { type: integer }
     Version:
       type: object
-      required: [number, name, size, media_type, sha256, comment, created_by, created_at]
+      required: [number, name, size, media_type, preview, sha256, comment, created_by, created_at]
       properties:
         number: { type: integer, minimum: 1 }
         name: { type: string, description: Name of the uploaded file }
         size: { type: integer }
         media_type: { type: string, description: Recognized from the content }
+        preview: { enum: [image, pdf, text, ""], description: "How a page can show it. Empty: only as a download" }
         sha256: { type: string }
         comment: { type: string }
         created_by: { $ref: "#/components/schemas/Person" }

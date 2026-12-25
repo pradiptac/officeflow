@@ -23,6 +23,7 @@ type department struct {
 	Members  int         `json:"members"`
 	// For the website, to show only what works. Every request is checked again.
 	CanManage bool `json:"can_manage" db:"-"`
+	CanCreate bool `json:"can_create" db:"-"` // documents
 }
 
 // listDepartments returns all of them, because a tree cannot be shown in parts.
@@ -39,9 +40,13 @@ func (s *Service) listDepartments(w http.ResponseWriter, r *http.Request) error 
 		if departments, err = pgx.CollectRows(rows, pgx.RowToStructByPos[department]); err != nil {
 			return err
 		}
-		allowed, err := access.Departments(c, c.Tx, c.tenant, c.user, access.ManageDepartments)
+		manage, err := access.Departments(c, c.Tx, c.tenant, c.user, access.ManageDepartments)
+		if err != nil {
+			return err
+		}
+		create, err := access.Departments(c, c.Tx, c.tenant, c.user, access.CreateDocuments)
 		for i := range departments {
-			departments[i].CanManage = allowed[departments[i].ID]
+			departments[i].CanManage, departments[i].CanCreate = manage[departments[i].ID], create[departments[i].ID]
 		}
 		return err
 	})
@@ -77,6 +82,9 @@ func (s *Service) createDepartment(w http.ResponseWriter, r *http.Request) error
 			return err
 		}
 		if _, err := c.Exec(c, `INSERT INTO departments (id, tenant_id, parent_id, name, code) VALUES ($1, $2, $3, $4, $5)`, d.ID, c.tenant, in.ParentID, name, code); err != nil {
+			return err
+		}
+		if d.CanCreate, err = access.Can(c, c.Tx, c.tenant, c.user, access.CreateDocuments, &d.ID); err != nil {
 			return err
 		}
 		return c.audit("department.created", "department", d.ID, map[string]any{"name": name, "code": code, "parent_id": in.ParentID})

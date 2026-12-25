@@ -8,7 +8,7 @@ import styles from "./ui.module.css";
  * Chooses a person by name or email address. The hidden field carries the ID, and the
  * visible one refuses to be sent while it matches nobody.
  */
-export function PersonField({ label = "Person", required = true }: { label?: string; required?: boolean }) {
+export function PersonField({ label = "Person", name = "user_id", required = true }: { label?: string; name?: string; required?: boolean }) {
   const list = useId();
   const [text, setText] = useState("");
   const [people, setPeople] = useState<User[]>([]);
@@ -33,9 +33,11 @@ export function PersonField({ label = "Person", required = true }: { label?: str
   }, [text]);
 
   return (
-    <label className={styles.field}>
-      {label}
+    <div className={styles.field}>
+      {/* The suggestions stay outside of the label, or their names would belong to it. */}
+      <label htmlFor={`${list}-text`}>{label}</label>
       <input
+        id={`${list}-text`}
         list={list}
         value={text}
         required={required}
@@ -47,7 +49,7 @@ export function PersonField({ label = "Person", required = true }: { label?: str
       <datalist id={list}>
         {people.map((p) => <option key={p.id} value={p.email}>{p.name}</option>)}
       </datalist>
-      <input type="hidden" name="user_id" value={chosen?.id ?? ""} />
-    </label>
+      <input type="hidden" name={name} value={chosen?.id ?? ""} />
+    </div>
   );
 }

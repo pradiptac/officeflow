@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -359,6 +360,12 @@ func TestManagersStayInTheirDepartment(t *testing.T) {
 	manager.want("204", "PATCH", "/departments/"+north, obj{"parent_id": own}) // both places are theirs
 	manager.want("204", "PATCH", "/departments/"+north, obj{"parent_id": sales})
 	manager.want("403", "POST", "/users/invitations", obj{"email": "x@acme.example"})
+	for _, d := range manager.want("200", "GET", "/departments", nil)["departments"].([]any) {
+		theirs := !slices.Contains([]any{top, legal}, d.(obj)["id"])
+		if d.(obj)["can_create"] != theirs || d.(obj)["can_manage"] != theirs {
+			t.Errorf("the list for the manager: %v", d)
+		}
+	}
 	if me := manager.want("200", "GET", "/me", nil); len(me["permissions"].([]any)) != 0 {
 		t.Errorf("permissions for the whole tenant: %v", me)
 	}

@@ -142,7 +142,8 @@
 }
 
 .field input,
-.field select {
+.field select,
+.field textarea {
   width: 100%;
   min-width: min(16rem, 75vw);
   min-height: 2.75rem;
@@ -394,6 +395,7 @@
 
 .facts dd {
   margin: 0;
+  overflow-wrap: anywhere;
   text-align: right;
 }
 
@@ -406,4 +408,213 @@
   padding: 0.75rem 1rem;
   border: 1px solid var(--error);
   border-radius: 0.25rem;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+}
+
+.head h1 {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+/* The places stand beside the documents, like the index of a drawer. */
+.split,
+.sheets {
+  display: grid;
+  gap: 1.5rem 2.5rem;
+  margin-top: 2rem;
+}
+
+.split > *,
+.sheets > * {
+  min-width: 0;
+}
+
+.place {
+  margin-bottom: 0.75rem;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.places ul {
+  list-style: none;
+  padding: 0;
+}
+
+.places h2 {
+  margin: 1.25rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+.places a {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid transparent;
+  color: var(--text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.places a:hover {
+  text-decoration: underline;
+}
+
+.places a[aria-current] {
+  border-left-color: var(--action);
+  background: var(--desk);
+  font-weight: 650;
+}
+
+.places li[data-depth="1"] { padding-left: 1rem; }
+.places li[data-depth="2"] { padding-left: 2rem; }
+.places li[data-depth="3"] { padding-left: 3rem; }
+.places li[data-depth="4"] { padding-left: 4rem; }
+.places li[data-depth="5"] { padding-left: 5rem; }
+
+@media (width < 52rem) {
+  .places > div {
+    margin-top: 0.75rem;
+  }
+
+  .places > div:not([data-open]) {
+    display: none;
+  }
+}
+
+@media (width >= 52rem) {
+  .split {
+    grid-template-columns: 14rem 1fr;
+  }
+
+  .sheets {
+    grid-template-columns: 1fr 20rem;
+  }
+
+  .places > button {
+    display: none;
+  }
+}
+
+.aside {
+  flex: 0 1 11rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.aside small {
+  display: block;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+.what small.problem {
+  color: var(--error);
+}
+
+.when {
+  flex: none;
+  min-width: 7rem;
+  color: var(--muted);
+}
+
+.first {
+  margin-top: 0;
+}
+
+.text {
+  display: block;
+  margin-top: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.frame,
+.picture {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.5rem;
+  border: 1px solid var(--line);
+  background: #ffffff;
+  color-scheme: light;
+}
+
+.frame {
+  height: min(44rem, 80vh);
+}
+
+.picture {
+  max-height: 44rem;
+  object-fit: contain;
+}
+
+.blank {
+  padding: 2rem 1.5rem;
+  border: 1px dashed var(--field);
+  color: var(--muted);
+}
+
+.blank button {
+  margin-top: 0.75rem;
+}
+
+.drop {
+  width: 100%;
+  padding: 1rem;
+  border: 1px dashed var(--field);
+  border-radius: 0.25rem;
+}
+
+.drop p {
+  margin-top: 0.5rem;
+  color: var(--muted);
+}
+
+.drop[data-over] {
+  border-style: solid;
+  border-color: var(--action);
+  background: var(--desk);
+}
+
+.fold {
+  border-top: 1px solid var(--line);
+}
+
+.fold:last-of-type {
+  border-bottom: 1px solid var(--line);
+}
+
+.fold > summary {
+  padding: 0.75rem 0;
+  font-weight: 600;
+  color: var(--action);
+  cursor: pointer;
+}
+
+.fold > div {
+  padding: 0.5rem 0 1.5rem;
+}
+
+.parts {
+  color: var(--muted);
+}
+
+.parts div {
+  display: grid;
+  grid-template-columns: 9rem 1fr;
+  gap: 0 0.75rem;
+}
+
+.parts dt {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.parts dd {
+  margin: 0;
 }
