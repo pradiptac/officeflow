@@ -16,13 +16,14 @@
 - Login through Keycloak, sessions, audit log, tenant from host name (ADR-014).
 - `tenantctl` creates, suspends and activates tenants; invitations by email.
 - Sign-in page, Content Security Policy, refusal of requests from other websites.
+- API for users, departments, groups, roles and permissions (ADR-015).
 
 ## Blockers
-- None. ADR-014 needs approval. The backup lifetime (ADR-010) must be chosen before
-  production use.
+- None. ADR-014 and ADR-015 need approval. The backup lifetime (ADR-010) must be chosen
+  before production use.
 
 ## Next smallest task
-M2 step 2: users, departments, groups, roles and permissions.
+M2 step 3: administration pages for users, departments, groups and roles. Then M2 is done.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

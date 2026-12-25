@@ -88,7 +88,214 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/users:
+    get:
+      operationId: listUsers
+      summary: People of the tenant, sorted by email address
+      parameters:
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+        - { name: q, in: query, description: Part of the name or email address, schema: { type: string } }
+        - { name: department, in: query, description: Only direct members, schema: { type: string, format: uuid } }
+        - { name: group, in: query, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/UserPage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/users/invitations:
+    post:
+      operationId: inviteUser
+      summary: Add a person and send the link to set a password
+      description: Needs users.manage. Can be repeated after a minute until the person has signed in. Errors include USER_EXISTS, TOO_MANY_INVITATIONS and INVITATION_NOT_SENT.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email], properties: { email: { type: string, format: email } } } } } }
+      responses:
+        "201": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Invitation" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/users/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    patch:
+      operationId: changeUser
+      summary: Disable or enable a person
+      description: Needs users.manage, and roles.manage too if the person has a role. Disabling ends all sessions at once.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [status], properties: { status: { enum: [active, disabled] } } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/departments:
+    get:
+      operationId: listDepartments
+      summary: All departments
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [departments], properties: { departments: { type: array, items: { $ref: "#/components/schemas/Department" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createDepartment
+      summary: Add a department
+      description: Needs departments.manage for the parent department, or for the whole tenant at the top level.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name], properties: { name: { $ref: "#/components/schemas/Name" }, parent_id: { type: [string, "null"], format: uuid } } } } } }
+      responses:
+        "201": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Department" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/departments/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    patch:
+      operationId: changeDepartment
+      summary: Rename or move a department
+      description: Moving needs departments.manage at the old and the new place. Errors include NAME_TAKEN and DEPARTMENT_CIRCLE.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { $ref: "#/components/schemas/Name" }, parent_id: { type: [string, "null"], format: uuid, description: "null: to the top level" } } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteDepartment
+      summary: Delete an empty department
+      description: DEPARTMENT_IN_USE if it still has departments, members or roles.
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/departments/{id}/members:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: setDepartmentMember
+      summary: Add a member or change whether the member is a manager
+      description: Managers have departments.manage here and in all departments below.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [user_id], properties: { user_id: { type: string, format: uuid }, manager: { type: boolean, default: false } } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/departments/{id}/members/{user}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+      - { $ref: "#/components/parameters/user" }
+    delete:
+      operationId: removeDepartmentMember
+      summary: Remove a member
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/groups:
+    get:
+      operationId: listGroups
+      summary: Groups, sorted by name
+      parameters:
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/GroupPage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createGroup
+      summary: Add a group
+      description: Needs groups.manage.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Named" } } } }
+      responses:
+        "201": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Group" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/groups/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    patch:
+      operationId: renameGroup
+      summary: Rename a group
+      description: Needs groups.manage, and roles.manage too if the group has a role. The same holds for all changes below.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Named" } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteGroup
+      summary: Delete a group
+      description: GROUP_IN_USE if it still has a role.
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/groups/{id}/members:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: addGroupMember
+      summary: Add a member
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [user_id], properties: { user_id: { type: string, format: uuid } } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/groups/{id}/members/{user}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+      - { $ref: "#/components/parameters/user" }
+    delete:
+      operationId: removeGroupMember
+      summary: Remove a member
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/roles:
+    get:
+      operationId: listRoles
+      summary: All roles and the permissions they can contain
+      description: Needs roles.manage, like everything about roles.
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [roles, available_permissions], properties: { roles: { type: array, items: { $ref: "#/components/schemas/Role" } }, available_permissions: { type: array, items: { type: string } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createRole
+      summary: Add a role
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RoleInput" } } } }
+      responses:
+        "201": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Role" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/roles/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    put:
+      operationId: changeRole
+      summary: Change name and permissions
+      description: BUILT_IN_ROLE for the administrator role.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RoleInput" } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteRole
+      summary: Delete a role that nobody has
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/role-grants:
+    get:
+      operationId: listRoleGrants
+      summary: Who has which role
+      parameters:
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/GrantPage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createRoleGrant
+      summary: Give a role to a user or a group, or deny it
+      description: A deny overrides every allow. LAST_ADMINISTRATOR if nobody could manage roles any more.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Grant" } } } }
+      responses:
+        "201": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Grant" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/role-grants/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    delete:
+      operationId: deleteRoleGrant
+      summary: Take a role back
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
 components:
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    user: { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+    limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+    cursor: { name: cursor, in: query, description: next_cursor of the previous page, schema: { type: string } }
   securitySchemes:
     session:
       type: apiKey
@@ -106,10 +313,91 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    Name: { type: string, minLength: 1, maxLength: 200 }
+    Named:
+      type: object
+      required: [name]
+      properties: { name: { $ref: "#/components/schemas/Name" } }
+    User:
+      type: object
+      required: [id, email, name, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        name: { type: string, description: Empty until the first login }
+        status: { enum: [invited, active, disabled] }
+        created_at: { type: string, format: date-time }
+    Invitation:
+      type: object
+      required: [user, mail_sent]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        mail_sent: { type: boolean, description: false if the person already has a password }
+    Department:
+      type: object
+      required: [id, parent_id, name, managers, members]
+      properties:
+        id: { type: string, format: uuid }
+        parent_id: { type: [string, "null"], format: uuid }
+        name: { $ref: "#/components/schemas/Name" }
+        managers: { type: array, items: { type: string, format: uuid } }
+        members: { type: integer, description: Number of direct members }
+    Group:
+      type: object
+      required: [id, name, members]
+      properties:
+        id: { type: string, format: uuid }
+        name: { $ref: "#/components/schemas/Name" }
+        members: { type: integer }
+    RoleInput:
+      type: object
+      required: [name, permissions]
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+        permissions: { type: array, minItems: 1, items: { type: string } }
+    Role:
+      type: object
+      required: [id, name, administrator, permissions]
+      properties:
+        id: { type: string, format: uuid }
+        name: { $ref: "#/components/schemas/Name" }
+        administrator: { type: boolean, description: Built in; has every permission and cannot be changed }
+        permissions: { type: array, items: { type: string } }
+    Grant:
+      type: object
+      description: Exactly one of user_id and group_id is set.
+      required: [role_id]
+      properties:
+        id: { type: string, format: uuid, readOnly: true }
+        role_id: { type: string, format: uuid }
+        user_id: { type: [string, "null"], format: uuid }
+        group_id: { type: [string, "null"], format: uuid }
+        department_id: { type: [string, "null"], format: uuid, description: "For this department and those below it. null: whole tenant" }
+        effect: { enum: [allow, deny], default: allow }
+        expires_at: { type: [string, "null"], format: date-time }
+    UserPage:
+      type: object
+      required: [users, next_cursor]
+      properties:
+        users: { type: array, items: { $ref: "#/components/schemas/User" } }
+        next_cursor: { type: [string, "null"], description: "null: this was the last page" }
+    GroupPage:
+      type: object
+      required: [groups, next_cursor]
+      properties:
+        groups: { type: array, items: { $ref: "#/components/schemas/Group" } }
+        next_cursor: { type: [string, "null"], description: "null: this was the last page" }
+    GrantPage:
+      type: object
+      required: [grants, next_cursor]
+      properties:
+        grants: { type: array, items: { $ref: "#/components/schemas/Grant" } }
+        next_cursor: { type: [string, "null"], description: "null: this was the last page" }
     Me:
       type: object
-      required: [user, tenant]
+      required: [user, tenant, permissions]
       properties:
+        permissions: { type: array, items: { type: string }, description: Those that hold for the whole tenant }
         user:
           type: object
           required: [id, email, name]

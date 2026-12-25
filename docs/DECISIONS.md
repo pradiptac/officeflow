@@ -188,3 +188,29 @@ needs no extra public endpoint, and no lost message can keep a session alive. Wi
 stored passwords per tenant there is nothing to rotate for each of them.
 **Consequence.** After a change of `DMS_SECRET` everybody logs in again and
 `tenantctl sync` must run. The web interface for operators comes in M10.
+
+## ADR-015: Roles and permissions — Proposed
+**Decision.** Without a grant the answer is no. A grant gives a role
+- to a user or a group,
+- for the whole tenant or for one department and everything below it,
+- forever or until a time,
+- as "allow" or as "deny". A deny overrides every allow.
+
+Tenants define their own roles from a fixed list of permissions in the code. One role is
+built in: the administrator has every permission, also future ones. The manager of a
+department manages it and the departments below it, without a role.
+
+Three rules protect the system itself:
+- Groups that have a role, and users who have one, can be changed only by somebody who may
+  also give roles. Otherwise people could give themselves more rights.
+- A change is refused if no active user could manage roles afterwards.
+- Changes to the organization of one tenant run one after the other.
+
+Everybody in a tenant can see its users, departments and groups, including email
+addresses. Roles and grants are visible only to those who manage them.
+**Why.** One rule set in one place (`internal/access`) can be tested completely and will
+also decide about documents. Department trees are read directly, without a second table
+that could disagree with the first.
+**Consequence.** To invite people, the DMS has a service account in each tenant's realm
+that may manage users there and nothing else. If a tenant has no usable administrator,
+an operator repeats `tenantctl create` with the address of the new one.

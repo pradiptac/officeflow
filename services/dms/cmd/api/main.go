@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
+	"github.com/pradiptac/officeflow/services/dms/internal/organization"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
@@ -74,7 +76,7 @@ func run() error {
 	defer func() { stop(); <-checksDone }() // before the connections above are closed
 
 	users := identity.New(db, tenancy.NewDirectory(db, cfg.BaseURL), cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
-	public := newServer(cfg.ListenAddr, httpapi.NewHandler(log, users.Guard, routes(monitor, users)))
+	public := newServer(cfg.ListenAddr, httpapi.NewHandler(log, users.Guard, routes(monitor, users, organization.New(db, cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log))))
 	internal := newServer(cfg.InternalAddr, internalHandler(monitor))
 	failed := make(chan error, 2)
 	for _, s := range []*http.Server{public, internal} {
@@ -110,8 +112,8 @@ func newServer(addr string, h http.Handler) *http.Server {
 }
 
 // routes must match api/openapi/openapi.yaml; a test compares them.
-func routes(m *health.Monitor, users *identity.Service) []httpapi.Route {
-	return append(users.Routes(), httpapi.Route{
+func routes(m *health.Monitor, users *identity.Service, org *organization.Service) []httpapi.Route {
+	return append(slices.Concat(users.Routes(), org.Routes()), httpapi.Route{
 		Pattern: "GET /api/v1/system/status", Access: httpapi.Public,
 		Handler: func(w http.ResponseWriter, _ *http.Request) error {
 			// Only the overall state: which services run behind it is nobody's business.

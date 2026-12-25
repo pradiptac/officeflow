@@ -1,113 +1,26 @@
 package provisioning_test
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
+	"github.com/pradiptac/officeflow/services/dms/internal/keycloak/keycloaktest"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/testdb"
 	"github.com/pradiptac/officeflow/services/dms/internal/provisioning"
 )
 
-type object = map[string]any
-
-// fakeKeycloak keeps just enough state to notice missing and repeated steps. The real
-// one is used by scripts/smoke.py.
-type fakeKeycloak struct {
-	mu       sync.Mutex
-	realms   map[string]object
-	clients  map[string]object
-	accounts map[string][]object
-	mails    int
-	profile  object
-	fail     string // path that answers with an error
-}
-
-func (k *fakeKeycloak) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	reply := func(status int, body any) {
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(body)
-	}
-	if strings.HasSuffix(r.URL.Path, "/token") {
-		reply(200, object{"access_token": "t", "expires_in": 60})
-		return
-	}
-	if r.Header.Get("Authorization") != "Bearer t" || (k.fail != "" && strings.Contains(r.URL.Path, k.fail)) {
-		reply(500, object{})
-		return
-	}
-	var in object
-	if r.Method == "POST" {
-		_ = json.NewDecoder(r.Body).Decode(&in)
-	}
-	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/admin/realms"), "/") // "", realm, kind, id
-	switch {
-	case len(parts) == 1:
-		name := in["realm"].(string)
-		if k.realms[name] != nil {
-			reply(409, object{})
-			return
-		}
-		k.realms[name] = in
-		reply(201, object{})
-	case len(parts) == 2:
-		_ = json.NewDecoder(r.Body).Decode(&in)
-		k.realms[parts[1]] = in
-		reply(204, nil)
-	case strings.HasSuffix(r.URL.Path, "/users/profile"):
-		if r.Method == "PUT" {
-			_ = json.NewDecoder(r.Body).Decode(&k.profile)
-		}
-		reply(200, object{"attributes": []object{{"name": "username"}, {"name": "email", "permissions": object{"edit": []string{"admin", "user"}}}}})
-	case parts[2] == "clients" && r.Method == "GET":
-		found := []object{}
-		if k.clients[parts[1]] != nil {
-			found = append(found, object{"id": "c"})
-		}
-		reply(200, found)
-	case parts[2] == "clients" && r.Method == "POST":
-		k.clients[parts[1]] = in
-		reply(201, object{})
-	case parts[2] == "clients":
-		_ = json.NewDecoder(r.Body).Decode(&in)
-		k.clients[parts[1]] = in
-		reply(204, nil)
-	case strings.HasSuffix(r.URL.Path, "/execute-actions-email"):
-		k.mails++
-		reply(204, nil)
-	case r.Method == "POST":
-		in["id"] = rand.Text()
-		k.accounts[parts[1]] = append(k.accounts[parts[1]], in)
-		reply(201, object{})
-	default:
-		found := []object{}
-		for _, a := range k.accounts[parts[1]] {
-			if a["email"] == r.URL.Query().Get("email") {
-				found = append(found, a)
-			}
-		}
-		reply(200, found)
-	}
-}
-
-func setup(t *testing.T) (testdb.DB, *fakeKeycloak, *provisioning.Service) {
+func setup(t *testing.T) (testdb.DB, *keycloaktest.Server, *provisioning.Service) {
 	d := testdb.Migrated(t)
-	k := &fakeKeycloak{realms: map[string]object{}, clients: map[string]object{}, accounts: map[string][]object{}}
-	server := httptest.NewServer(k)
-	t.Cleanup(server.Close)
+	k := keycloaktest.New(t)
 	db, err := pgx.Connect(t.Context(), d.URL("dms_owner"))
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +31,7 @@ func setup(t *testing.T) (testdb.DB, *fakeKeycloak, *provisioning.Service) {
 		t.Fatal(err)
 	}
 	base, _ := url.Parse("https://dms.example")
-	realms := server.URL + "/realms"
+	realms := k.RealmsURL()
 	return d, k, &provisioning.Service{DB: db, Keycloak: keycloak.NewAdmin(realms, "tenantctl", "x"), Base: base, RealmsURL: realms, Keys: keys}
 }
 
@@ -126,8 +39,8 @@ func TestCreateContinuesAfterAFailure(t *testing.T) {
 	d, k, s := setup(t)
 	app := d.App(t, 1)
 	create := func() error { return s.Create(t.Context(), "acme", "Acme", "admin@acme.example") }
-	for _, step := range []string{"/clients", "/users", "execute-actions-email"} {
-		k.fail = step
+	for _, step := range []string{"/scope-mappings", "/clients", "/users", "execute-actions-email"} {
+		k.Fail = step
 		if create() == nil {
 			t.Fatalf("a failure in %s was not reported", step)
 		}
@@ -135,37 +48,42 @@ func TestCreateContinuesAfterAFailure(t *testing.T) {
 			t.Errorf("after a failure in %s: %v", step, err)
 		}
 	}
-	k.fail = ""
+	k.Fail = ""
 	for range 2 {
 		if err := create(); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for query, want := range map[string]int{
-		`SELECT count(*) FROM tenants WHERE status = 'active'`:              1,
-		`SELECT count(*) FROM users WHERE status = 'invited'`:               1,
-		`SELECT count(*) FROM identity_links`:                               1,
-		`SELECT count(*) FROM audit_logs WHERE action = 'tenant.created'`:   1,
-		`SELECT count(*) FROM audit_logs WHERE action = 'tenant.activated'`: 1,
-		`SELECT count(*) FROM audit_logs WHERE action = 'user.invited'`:     1,
-		`SELECT count(*) FROM audit_logs WHERE actor_kind <> 'operator'`:    0,
+		`SELECT count(*) FROM tenants WHERE status = 'active'`:                                                                                       1,
+		`SELECT count(*) FROM users WHERE status = 'invited'`:                                                                                        1,
+		`SELECT count(*) FROM identity_links`:                                                                                                        1,
+		`SELECT count(*) FROM audit_logs WHERE action = 'tenant.created'`:                                                                            1,
+		`SELECT count(*) FROM audit_logs WHERE action = 'tenant.activated'`:                                                                          1,
+		`SELECT count(*) FROM audit_logs WHERE action = 'user.invited'`:                                                                              1,
+		`SELECT count(*) FROM audit_logs WHERE actor_kind <> 'operator'`:                                                                             0,
+		`SELECT count(*) FROM audit_logs WHERE action = 'role.granted'`:                                                                              1,
+		`SELECT count(*) FROM role_grants g JOIN roles r ON r.id = g.role_id WHERE r.administrator AND department_id IS NULL AND expires_at IS NULL`: 1,
 	} {
 		if n := d.Count(t, query); n != want {
 			t.Errorf("%s: %d, want %d", query, n, want)
 		}
 	}
-	if len(k.accounts["acme"]) != 1 || k.mails != 2 {
-		t.Errorf("%d accounts, %d mails", len(k.accounts["acme"]), k.mails)
+	if len(k.Accounts["acme"]) != 1 || len(k.Mails) != 2 {
+		t.Errorf("%d accounts, %d mails", len(k.Accounts["acme"]), len(k.Mails))
 	}
-	client := k.clients["acme"]
+	if !slices.Contains(k.Rights, "users/service-dms-accounts/role-mappings") || !slices.Contains(k.Rights, "clients/dms-accounts/scope-mappings") || !slices.Contains(k.Rights, "scope s2") {
+		t.Errorf("the DMS cannot manage accounts: %v", k.Rights)
+	}
+	client := k.Clients["acme/dms-web"]
 	if client["publicClient"] != false || client["directAccessGrantsEnabled"] != false || client["clientAuthenticatorType"] != "client-jwt" {
 		t.Errorf("weak client: %v", client)
 	}
-	if b, _ := json.Marshal(k.profile); !strings.Contains(string(b), `{"name":"email","permissions":{"edit":["admin"],`) {
+	if b, _ := json.Marshal(k.Profile); !strings.Contains(string(b), `{"name":"email","permissions":{"edit":["admin"],`) {
 		t.Errorf("users can change their email address: %s", b)
 	}
-	if k.realms["acme"]["bruteForceProtected"] != true || k.realms["acme"]["registrationAllowed"] != false {
-		t.Errorf("weak realm: %v", k.realms["acme"])
+	if k.Realms["acme"]["bruteForceProtected"] != true || k.Realms["acme"]["registrationAllowed"] != false {
+		t.Errorf("weak realm: %v", k.Realms["acme"])
 	}
 }
 
@@ -180,8 +98,8 @@ func TestCreateRefusesMistakes(t *testing.T) {
 			t.Errorf("%v was accepted", tc)
 		}
 	}
-	if len(k.realms) != 0 {
-		t.Errorf("realms were touched: %v", k.realms)
+	if len(k.Realms) != 0 {
+		t.Errorf("realms were touched: %v", k.Realms)
 	}
 }
 

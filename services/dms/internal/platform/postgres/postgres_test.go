@@ -285,6 +285,18 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 	d.Exec(t, `INSERT INTO audit_logs (id, tenant_id, actor_kind, action, resource_type, resource_id, outcome, request_id)
 		VALUES ($2, $1, 'system', 'a', 'r', '1', 'success', '')`, b.String(), user.String())
 
+	for _, insert := range []string{
+		`INSERT INTO departments (id, tenant_id, name) VALUES ($2, $1, 'd')`,
+		`INSERT INTO department_members (tenant_id, department_id, user_id) VALUES ($1, $2, $2)`,
+		`INSERT INTO groups (id, tenant_id, name) VALUES ($2, $1, 'g')`,
+		`INSERT INTO group_members (tenant_id, group_id, user_id) VALUES ($1, $2, $2)`,
+		`INSERT INTO roles (id, tenant_id, name) VALUES ($2, $1, 'r')`,
+		`INSERT INTO role_permissions (tenant_id, role_id, permission) VALUES ($1, $2, 'p')`,
+		`INSERT INTO role_grants (id, tenant_id, role_id, user_id) VALUES ($2, $1, $2, $2)`,
+	} {
+		d.Exec(t, insert, b.String(), user.String())
+	}
+
 	rows, err := d.Owner.Query(`SELECT table_name FROM information_schema.columns
 		WHERE table_schema = 'public' AND column_name = 'tenant_id'`)
 	if err != nil {
@@ -318,7 +330,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 			}
 		}
 	}
-	if err := rows.Err(); err != nil || tables < 4 {
+	if err := rows.Err(); err != nil || tables < 11 {
 		t.Fatalf("%d tables, %v", tables, err)
 	}
 	err = db.InTenant(t.Context(), a, func(tx pgx.Tx) error {

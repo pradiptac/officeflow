@@ -8,6 +8,7 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -67,6 +68,18 @@ func (db *DB) FindActiveTenant(ctx context.Context, slug string) (id uuid.UUID, 
 		return uuid.UUID{}, "", fmt.Errorf("find tenant: %w", err)
 	}
 	return id, name, nil
+}
+
+// Violates tells whether a statement failed because of the named constraint or index.
+func Violates(err error, constraint string) bool {
+	var e *pgconn.PgError
+	return errors.As(err, &e) && e.ConstraintName == constraint
+}
+
+// StillReferenced tells whether a row could not be deleted because others need it.
+func StillReferenced(err error) bool {
+	var e *pgconn.PgError
+	return errors.As(err, &e) && e.Code == "23503" // foreign_key_violation
 }
 
 func refusePrivilegedRole(ctx context.Context, conn *pgx.Conn) error {

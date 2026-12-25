@@ -1,6 +1,6 @@
 # Security and threat model
 
-State: M1. **Proven** means tested in `poc/`, **built** means part of the product and tested in CI. **Planned** means designed, not
+State: M2. **Proven** means tested in `poc/`, **built** means part of the product and tested in CI. **Planned** means designed, not
 built; the milestone that must deliver and test it is given. A planned control
 protects nothing yet.
 
@@ -28,9 +28,9 @@ production.
 
 | # | Threat | Controls | State |
 |---|---|---|---|
-| 1 | **Tenant reads another tenant's data** in shared systems | tenant from host name and membership; tenant filter in every query; Row Level Security; tenant in cache keys, jobs, events and search filters; negative tests per resource | Row Level Security built (ADR-013); the rest planned, M2 and every later milestone |
+| 1 | **Tenant reads another tenant's data** in shared systems | tenant from host name and membership; tenant filter in every query; Row Level Security; tenant in cache keys, jobs, events and search filters; negative tests per resource | host name, session, query filter and Row Level Security built; negative tests for every table and every endpoint so far; cache, jobs and search follow with their milestones |
 | 2 | Tenant reads another tenant's **files** | own OpenCloud, bucket, S3 key and realm per tenant | proven: keys and tokens of tenant A are refused by B |
-| 3 | **Changing an ID in a URL** (IDOR) | permission check on the loaded object, not on the ID; same answer for "forbidden" and "not found" | planned, M2 to M4 |
+| 3 | **Changing an ID in a URL** (IDOR) | permission check on the loaded object, not on the ID; an unknown ID and one of another tenant get the same answer | built for the organization, M2; documents M3 and M4 |
 | 4 | User goes **around the DMS to OpenCloud** | private network; users have no OpenCloud role; login client has no OpenCloud audience | proven: 401, 403 and 404; private network built in the development stack |
 | 5 | Token **stolen or forged** | tokens stay in the backend; signature, issuer, audience, nonce and expiry checked; refresh tokens encrypted | built, M2 (ADR-014) |
 | 6 | **Disabled user** keeps access | DMS checks user status on each request and asks Keycloak every 5 minutes | built, M2 (ADR-014) |

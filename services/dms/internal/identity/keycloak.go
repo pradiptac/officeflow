@@ -11,27 +11,15 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"uuid"
 
 	"github.com/coreos/go-oidc/v3/oidc"
-	"github.com/go-jose/go-jose/v4"
-	"github.com/go-jose/go-jose/v4/jwt"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 )
 
 // ClientID is the DMS login client in every realm.
 const ClientID = "dms-web"
-
-// keyID names the key; Keycloak looks it up by this name.
-const keyID = "dms-1"
-
-// PublicJWKS describes the key of the DMS for Keycloak.
-func PublicJWKS(keys *secret.Keys) (string, error) {
-	set := jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: keys.Client().Public(), KeyID: keyID, Algorithm: string(jose.EdDSA), Use: "sig"}}}
-	b, err := json.Marshal(set)
-	return string(b), err
-}
 
 const requestTimeout = 5 * time.Second
 
@@ -148,13 +136,9 @@ func (r *realm) token(ctx context.Context, form url.Values) (t tokens, err error
 // post sends a form. The DMS identifies itself with a signed statement, so no
 // password per tenant has to be stored.
 func (r *realm) post(ctx context.Context, address string, form url.Values) ([]byte, error) {
-	assertion, err := r.assertion()
-	if err != nil {
+	if err := keycloak.SignRequest(form, r.keys, ClientID, r.issuer); err != nil {
 		return nil, err
 	}
-	form.Set("client_id", ClientID)
-	form.Set("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer")
-	form.Set("client_assertion", assertion)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, address, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
@@ -181,16 +165,4 @@ func (r *realm) post(ctx context.Context, address string, form url.Values) ([]by
 	}
 	// For example a wrong client key: our fault, so users must not lose their session.
 	return nil, fmt.Errorf("%w: status %d, error %q", errUnreachable, resp.StatusCode, problem.Error)
-}
-
-func (r *realm) assertion() (string, error) {
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: jose.JSONWebKey{Key: r.keys.Client(), KeyID: keyID}}, (&jose.SignerOptions{}).WithType("JWT"))
-	if err != nil {
-		return "", err
-	}
-	now := time.Now()
-	return jwt.Signed(signer).Claims(jwt.Claims{
-		Issuer: ClientID, Subject: ClientID, Audience: jwt.Audience{r.issuer}, ID: uuid.NewV4().String(),
-		IssuedAt: jwt.NewNumericDate(now), Expiry: jwt.NewNumericDate(now.Add(time.Minute)),
-	}).Serialize()
 }

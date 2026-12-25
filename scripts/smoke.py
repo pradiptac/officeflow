@@ -79,13 +79,13 @@ class Browser:
     def __init__(self):
         self.cookies, self.url, self.body, self.code, self.headers = {}, "", "", 0, {}
 
-    def open(self, url, data=None, headers=()):
+    def open(self, url, data=None, headers={}, method=None):
         for _ in range(12):
             url = urllib.parse.urljoin(self.url, url)
             u = urllib.parse.urlsplit(url)
             jar = self.cookies.setdefault(u.netloc, {})
             req = urllib.request.Request(BASE + (u.path or "/") + ("?" + u.query if u.query else ""),
-                                         data=None if data is None else urllib.parse.urlencode(data).encode(),
+                                         data=None if data is None else (data if isinstance(data, str) else urllib.parse.urlencode(data)).encode(), method=method,
                                          headers={"Host": u.netloc, "Cookie": "; ".join(f"{k}={v}" for k, v in jar.items()), **dict(headers)})
             try:
                 answer = self.opener.open(req, timeout=20)
@@ -101,7 +101,7 @@ class Browser:
                     jar[name] = value
             if self.code not in (301, 302, 303, 307):
                 return self
-            url, data = self.headers["Location"], None
+            url, data, method = self.headers["Location"], None, None
         raise RuntimeError("too many redirects")
 
     def submit(self, **fields):
@@ -112,9 +112,12 @@ class Browser:
         self.open(f"http://{tenant}.{HOST}/api/v1/auth/login")
         return self.submit(username=email, password=password)
 
+    def api(self, tenant, method, path, data=None):
+        self.open(f"http://{tenant}.{HOST}/api/v1{path}", None if data is None else json.dumps(data), {"Content-Type": "application/json"}, method)
+        return self.code, json.loads(self.body or "{}")
+
     def me(self, tenant):
-        self.open(f"http://{tenant}.{HOST}/api/v1/me")
-        return self.code, json.loads(self.body)
+        return self.api(tenant, "GET", "/me")
 
 
 def tenantctl(*args, ok=True):
@@ -179,14 +182,13 @@ for host, port in (("postgres", 5432), ("opencloud", 9200), ("s3", 7070), ("solr
 
 print("\n## Sign-in and tenants")
 PASSWORD = "Smoke-" + hashlib.sha256(env["DMS_SECRET"].encode()).hexdigest()[:20]
-people = {}
-for tenant in ("smoke-a", "smoke-b"):
-    email = f"admin@{tenant}.example"
-    tenantctl("activate", tenant, ok=False)  # suspended by an earlier run
-    tenantctl("create", tenant, f"Company {tenant}", email)
-    people[tenant] = b = Browser()
+
+
+def enter(tenant, email):
+    """Signs in; the first time through the invitation in the mail."""
+    b = Browser()
     b.login(tenant, email, PASSWORD)
-    if 'name="password"' in b.body:  # first run: accept the invitation
+    if 'name="password"' in b.body:
         link = invitation(email)
         invited = Browser().open(link)
         proceed = re.search(r'<a[^>]*href="([^"]+)"', invited.body[invited.body.find("kc-info-message"):])
@@ -198,19 +200,39 @@ for tenant in ("smoke-a", "smoke-b"):
         check(b.url.startswith(f"http://{AUTH}/"), "nobody can take another email address", b.url)
         b.submit(firstName="Ada", lastName="Smoke", email=email)
     code, me = b.me(tenant)
-    check(code == 200 and me["user"]["email"] == email and me["user"]["name"] == "Ada Smoke" and me["tenant"]["slug"] == tenant, f"the invited administrator of {tenant} signs in", (code, me))
+    check(code == 200 and me["user"]["email"] == email and me["user"]["name"] == "Ada Smoke" and me["tenant"]["slug"] == tenant,
+          f"{email} signs in", (code, me))
+    return b
+
+
+people = {}
+for tenant in ("smoke-a", "smoke-b"):
+    email = f"admin@{tenant}.example"
+    tenantctl("activate", tenant, ok=False)  # suspended by an earlier run
+    tenantctl("create", tenant, f"Company {tenant}", email)
+    people[tenant] = enter(tenant, email)
 a, b = people["smoke-a"], people["smoke-b"]
 a.open(f"http://smoke-a.{HOST}/")
 check("You are signed in as" in a.body and "admin@smoke-a.example" in a.body, "the website knows the user")
 policy, nonces = a.headers.get("Content-Security-Policy", ""), set(re.findall(r'nonce="([^"]+)"', a.body))
 check(len(nonces) == 1 and f"'nonce-{[*nonces][0]}'" in policy and "'unsafe" not in policy, "the website allows only its own scripts", policy)
+code, out = a.api("smoke-a", "POST", "/users/invitations", {"email": "user@smoke-a.example"})
+check(code == 201 or out["error"]["code"] in ("USER_EXISTS", "TOO_MANY_INVITATIONS"), "the administrator invites a person", (code, out))
+people["user"] = user = enter("smoke-a", "user@smoke-a.example")
+check(user.api("smoke-a", "POST", "/groups", {"name": "Mine"})[0] == 403, "the new person has no rights to change anything")
+name = f"Department {time.time_ns()}"
+code, department = a.api("smoke-a", "POST", "/departments", {"name": name})
+check(code == 201 and name in str(user.api("smoke-a", "GET", "/departments")[1]), "a new department is visible to colleagues", code)
+check(name not in str(b.api("smoke-b", "GET", "/departments")[1]) and b.api("smoke-b", "DELETE", f"/departments/{department.get('id')}")[0] == 404,
+      "but not to another tenant")
+check(a.api("smoke-a", "DELETE", f"/departments/{department.get('id')}")[0] == 204, "the department is deleted")
 check("Sign in to your documents" in http("/", f"smoke-a.{HOST}")[1], "others see the sign-in page")
 check(http("/api/v1/auth/login", f"nobody.{HOST}")[0] == 404, "an unknown tenant has no login")
 thief = Browser()
 thief.cookies[f"smoke-b.{HOST}"] = dict(a.cookies[f"smoke-a.{HOST}"])
 check(thief.me("smoke-b")[0] == 401, "a session of one tenant is worthless at another")
 check(Browser().login("smoke-b", "admin@smoke-a.example", PASSWORD).url.startswith(f"http://{AUTH}/realms/smoke-b/"), "an account of one tenant cannot log in to another")
-a.open(f"http://smoke-a.{HOST}/api/v1/auth/logout", {}, {"Sec-Fetch-Site": "same-site"}.items())
+a.open(f"http://smoke-a.{HOST}/api/v1/auth/logout", {}, {"Sec-Fetch-Site": "same-site"})
 check(a.code == 403 and a.me("smoke-a")[0] == 200, "another website cannot log the user out", a.code)
 old = dict(a.cookies[f"smoke-a.{HOST}"])
 a.open(f"http://smoke-a.{HOST}/api/v1/auth/logout", {})
@@ -258,7 +280,7 @@ logs = compose("logs", "--no-log-prefix", "api")
 check('"msg":"stopping"' in logs and '"msg":"stopped"' not in logs, "the API stops cleanly")
 compose("start", "api")
 check(wait("ok") == "ok", "it recovers when the API is back")
-for tenant in people:
+for tenant in ("smoke-a", "smoke-b"):
     tenantctl("suspend", tenant)
 
 print("\n## Logs")

@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/mail"
+	"maps"
 	"net/url"
 	"strings"
 	"time"
@@ -17,6 +17,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
 	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
+	"github.com/pradiptac/officeflow/services/dms/internal/organization"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
@@ -36,8 +37,8 @@ type Service struct {
 // Create sets up a tenant with its realm and first administrator. After an
 // interruption it can be repeated and continues where it stopped.
 func (s *Service) Create(ctx context.Context, slug, name, email string) error {
-	address, err := mail.ParseAddress(email)
-	if err != nil || address.Address != email {
+	email, err := organization.CleanEmail(email)
+	if err != nil {
 		return errors.New("the email address is not valid")
 	}
 	tenant, status, err := s.ensureTenant(ctx, slug, name)
@@ -55,7 +56,7 @@ func (s *Service) Create(ctx context.Context, slug, name, email string) error {
 		return err
 	}
 	err = pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
-		if err := s.ensureUser(ctx, tx, tenant, slug, email, account.ID); err != nil {
+		if err := s.ensureAdministrator(ctx, tx, tenant, slug, email, account.ID); err != nil {
 			return err
 		}
 		return setStatus(ctx, tx, tenant, "active", "provisioning")
@@ -90,31 +91,39 @@ func (s *Service) ensureTenant(ctx context.Context, slug, name string) (id uuid.
 	return id, status, err
 }
 
-func (s *Service) ensureUser(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, slug, email, subject string) error {
-	issuer := s.RealmsURL + "/" + slug
-	tag, err := tx.Exec(ctx, `INSERT INTO users (id, tenant_id, email) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, uuid.NewV7(), tenant, email)
+// ensureAdministrator makes sure the person exists and has the administrator role. For an
+// existing tenant this also helps when nobody can manage it any more.
+func (s *Service) ensureAdministrator(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, slug, email, subject string) error {
+	user, status, created, err := organization.AddUser(ctx, tx, tenant, email)
 	if err != nil {
 		return err
 	}
-	var user uuid.UUID
-	if err := tx.QueryRow(ctx, `SELECT id FROM users WHERE tenant_id = $1 AND lower(email) = lower($2)`, tenant, email).Scan(&user); err != nil {
+	if status == "disabled" {
+		return errors.New("this user is disabled")
+	}
+	if err := organization.Link(ctx, tx, tenant, s.RealmsURL+"/"+slug, subject, user); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO identity_links (tenant_id, issuer, subject, user_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-		tenant, issuer, subject, user); err != nil {
+	event := audit.Event{Tenant: tenant, Actor: audit.Operator, Action: "user.invited", ResourceType: "user", ResourceID: user.String()}
+	if created {
+		if err := audit.Write(ctx, tx, event); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO roles (id, tenant_id, name, administrator) VALUES ($1, $2, 'Administrator', true) ON CONFLICT DO NOTHING`, uuid.NewV7(), tenant); err != nil {
 		return err
 	}
-	var linked uuid.UUID
-	if err := tx.QueryRow(ctx, `SELECT user_id FROM identity_links WHERE tenant_id = $1 AND issuer = $2 AND subject = $3`, tenant, issuer, subject).Scan(&linked); err != nil {
+	var role uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM roles WHERE tenant_id = $1 AND administrator`, tenant).Scan(&role); err != nil {
 		return err
 	}
-	if linked != user {
-		return errors.New("this login already belongs to another user")
+	tag, err := tx.Exec(ctx, `INSERT INTO role_grants (id, tenant_id, role_id, user_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, uuid.NewV7(), tenant, role, user)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return nil
-	}
-	return audit.Write(ctx, tx, audit.Event{Tenant: tenant, Actor: audit.Operator, Action: "user.invited", ResourceType: "user", ResourceID: user.String()})
+	event.Action, event.ResourceType, event.ResourceID = "role.granted", "role", role.String()
+	event.Details = map[string]any{"user_id": user, "effect": "allow"}
+	return audit.Write(ctx, tx, event)
 }
 
 // setStatus changes the status if the tenant has one of the given ones.
@@ -203,20 +212,30 @@ func (s *Service) syncRealm(ctx context.Context, slug, name string) error {
 	if err := s.Keycloak.LockEmail(ctx, slug); err != nil {
 		return err
 	}
-	jwks, err := identity.PublicJWKS(s.Keys)
+	jwks, err := keycloak.PublicJWKS(s.Keys)
 	if err != nil {
 		return err
 	}
-	return s.Keycloak.EnsureClient(ctx, slug, identity.ClientID, map[string]any{
+	signed := map[string]string{"use.jwks.string": "true", "jwks.string": strings.TrimSpace(jwks), "use.jwks.url": "false", "token.endpoint.auth.signing.alg": "EdDSA"}
+	accounts, err := s.Keycloak.EnsureClient(ctx, slug, keycloak.AccountsClient, map[string]any{
+		"name": "DMS account management", "enabled": true, "protocol": "openid-connect", "publicClient": false,
+		"standardFlowEnabled": false, "implicitFlowEnabled": false, "directAccessGrantsEnabled": false, "serviceAccountsEnabled": true,
+		"fullScopeAllowed": false, "clientAuthenticatorType": "client-jwt", "attributes": signed,
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.Keycloak.AllowAccounts(ctx, slug, accounts); err != nil {
+		return err
+	}
+	login := maps.Clone(signed)
+	login["pkce.code.challenge.method"] = "S256"
+	_, err = s.Keycloak.EnsureClient(ctx, slug, identity.ClientID, map[string]any{
 		"name": "DMS", "enabled": true, "protocol": "openid-connect", "publicClient": false,
 		"standardFlowEnabled": true, "implicitFlowEnabled": false, "directAccessGrantsEnabled": false, "serviceAccountsEnabled": false,
-		"fullScopeAllowed":        false,
-		"clientAuthenticatorType": "client-jwt",
-		"redirectUris":            []string{tenancy.URL(s.Base, slug, identity.CallbackPath), tenancy.URL(s.Base, slug, "/")},
-		"webOrigins":              []string{},
-		"attributes": map[string]string{
-			"use.jwks.string": "true", "jwks.string": strings.TrimSpace(jwks), "use.jwks.url": "false",
-			"token.endpoint.auth.signing.alg": "EdDSA", "pkce.code.challenge.method": "S256",
-		},
+		"fullScopeAllowed": false, "clientAuthenticatorType": "client-jwt", "attributes": login,
+		"redirectUris": []string{tenancy.URL(s.Base, slug, identity.CallbackPath), tenancy.URL(s.Base, slug, "/")},
+		"webOrigins":   []string{},
 	})
+	return err
 }

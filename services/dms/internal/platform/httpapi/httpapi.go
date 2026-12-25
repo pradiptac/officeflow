@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"mime"
 	"net/http"
 	"runtime/debug"
 	"time"
@@ -171,3 +172,40 @@ type probe struct {
 func (p *probe) Header() http.Header         { return p.header }
 func (p *probe) Write(b []byte) (int, error) { return len(b), nil }
 func (p *probe) WriteHeader(status int)      { p.status = status }
+
+const maxBody = 1 << 20
+
+// ReadJSON reads a request body. Unknown fields are refused, so that a typing mistake
+// cannot silently change the meaning of a request.
+func ReadJSON(w http.ResponseWriter, r *http.Request, into any) error {
+	if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != "application/json" {
+		return &Problem{http.StatusUnsupportedMediaType, "JSON_REQUIRED", "Send the request as application/json."}
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	d.DisallowUnknownFields()
+	err := d.Decode(into)
+	if err == nil && d.More() {
+		err = errors.New("more than one value")
+	}
+	if err != nil {
+		return Invalid("The request body is not valid.")
+	}
+	return nil
+}
+
+// Invalid is the answer to a request that cannot work as it is.
+func Invalid(message string) error {
+	return &Problem{http.StatusBadRequest, "INVALID_REQUEST", message}
+}
+
+// PathID reads an ID from the path. A malformed one is as unknown as any other.
+func PathID(r *http.Request, name string) (uuid.UUID, error) {
+	id, err := uuid.Parse(r.PathValue(name))
+	if err != nil {
+		return id, ErrNotFound
+	}
+	return id, nil
+}
+
+// ErrNotFound hides whether something does not exist or belongs to another tenant.
+var ErrNotFound = &Problem{http.StatusNotFound, "NOT_FOUND", "This does not exist."}

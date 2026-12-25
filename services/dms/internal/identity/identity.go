@@ -22,6 +22,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/access"
 	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
@@ -361,10 +362,29 @@ func (s *Service) endAtKeycloak(ctx context.Context, tenant tenancy.Tenant, p Pr
 }
 
 func (s *Service) me(w http.ResponseWriter, r *http.Request) error {
-	p, t := From(r.Context()), tenancy.From(r.Context())
+	ctx := r.Context()
+	p, t := From(ctx), tenancy.From(ctx)
+	permissions := []string{}
+	err := s.db.InTenant(ctx, t.ID, func(tx pgx.Tx) error {
+		for _, permission := range access.Permissions {
+			ok, err := access.Can(ctx, tx, t.ID, p.UserID, permission, nil)
+			if err != nil {
+				return err
+			}
+			if ok {
+				permissions = append(permissions, permission)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"user":   map[string]string{"id": p.UserID.String(), "email": p.Email, "name": p.Name},
 		"tenant": map[string]string{"slug": t.Slug, "name": t.Name},
+		// For the website, to show only what works. Every request is checked again.
+		"permissions": permissions,
 	})
 	return nil
 }

@@ -1,7 +1,7 @@
 # Architecture
 
-State: M1. Built so far: the API and website skeletons, tenant separation in the
-database, and the development stack. Workers follow when they have work to do.
+State: M2. Built so far: login, tenants, users, departments, groups and permissions in
+the API, a sign-in page, tenant separation in the database, and the development stack. Workers follow when they have work to do.
 Reasons for each choice are in `docs/DECISIONS.md`; threats are in `docs/SECURITY.md`.
 
 ## Overview
@@ -73,8 +73,8 @@ decisions.
 4. Each database transaction sets the tenant. Queries filter by tenant, and Row Level
    Security refuses rows of other tenants if a query forgets to. The application's
    database role cannot bypass it.
-5. The policy check runs in the backend. Without a permission the answer is no, and an
-   explicit deny wins over any allow.
+5. The policy check runs in the backend, in one package (ADR-015). Without a permission
+   the answer is no, and an explicit deny wins over any allow.
 
 ## Storing a document version
 

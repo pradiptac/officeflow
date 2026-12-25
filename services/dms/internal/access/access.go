@@ -1,0 +1,88 @@
+// Package access decides what a user may do. All rules are here:
+//
+//   - Without a grant the answer is no.
+//   - A role is granted to a user or a group, for the whole tenant or for a department
+//     and everything below it, forever or until a time.
+//   - A deny grant takes the permissions of its role away and overrides every allow.
+//   - The manager of a department may manage it and the departments below it.
+//   - The built-in administrator role has every permission.
+package access
+
+import (
+	"context"
+	"fmt"
+	"uuid"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Permissions that a role can contain.
+const (
+	ManageUsers       = "users.manage"
+	ManageDepartments = "departments.manage" // the only one so far that makes sense for a single department
+	ManageGroups      = "groups.manage"
+	ManageRoles       = "roles.manage" // includes giving roles, so its owner can get every permission
+)
+
+// Permissions lists all of them.
+var Permissions = []string{ManageUsers, ManageDepartments, ManageGroups, ManageRoles}
+
+// Can answers for one action. department is the one the action is about, or nil if it
+// concerns the whole tenant; then grants for single departments do not count.
+func Can(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permission string, department *uuid.UUID) (allowed bool, err error) {
+	err = tx.QueryRow(ctx, `
+		WITH RECURSIVE place AS (
+			SELECT id, parent_id FROM departments WHERE tenant_id = $1 AND id = $4
+			UNION
+			SELECT d.id, d.parent_id FROM departments d JOIN place p ON d.id = p.parent_id WHERE d.tenant_id = $1
+		), effects AS (
+			SELECT g.effect FROM role_grants g JOIN roles r ON r.tenant_id = g.tenant_id AND r.id = g.role_id
+			WHERE g.tenant_id = $1
+				AND (g.expires_at IS NULL OR g.expires_at > now())
+				AND (g.user_id = $2 OR g.group_id IN (SELECT group_id FROM group_members WHERE tenant_id = $1 AND user_id = $2))
+				AND (g.department_id IS NULL OR g.department_id IN (SELECT id FROM place))
+				AND (r.administrator OR EXISTS (SELECT FROM role_permissions p WHERE p.tenant_id = $1 AND p.role_id = r.id AND p.permission = $3))
+			UNION ALL
+			SELECT 'allow' FROM department_members
+			WHERE $3 = 'departments.manage' AND tenant_id = $1 AND user_id = $2 AND manager AND department_id IN (SELECT id FROM place)
+		)
+		SELECT coalesce(bool_or(effect = 'allow') AND NOT bool_or(effect = 'deny'), false) FROM effects`,
+		tenant, user, permission, department).Scan(&allowed)
+	if err != nil {
+		return false, fmt.Errorf("check permission: %w", err)
+	}
+	return allowed, nil
+}
+
+// HoldsRole tells whether a user has any role, directly or through a group.
+func HoldsRole(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID) (holds bool, err error) {
+	err = tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT FROM role_grants WHERE tenant_id = $1
+			AND (user_id = $2 OR group_id IN (SELECT group_id FROM group_members WHERE tenant_id = $1 AND user_id = $2)))`,
+		tenant, user).Scan(&holds)
+	return holds, err
+}
+
+// GroupHoldsRole tells whether joining the group gives a role.
+func GroupHoldsRole(ctx context.Context, tx pgx.Tx, tenant, group uuid.UUID) (holds bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM role_grants WHERE tenant_id = $1 AND group_id = $2)`, tenant, group).Scan(&holds)
+	return holds, err
+}
+
+// HasAdministrator tells whether an active user can manage roles without a time limit.
+// Without one nobody in the tenant could repair the permissions.
+func HasAdministrator(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) (has bool, err error) {
+	err = tx.QueryRow(ctx, `
+		WITH grants AS (
+			SELECT coalesce(g.user_id, m.user_id) AS user_id, g.effect, g.expires_at
+			FROM role_grants g JOIN roles r ON r.tenant_id = g.tenant_id AND r.id = g.role_id
+			LEFT JOIN group_members m ON m.tenant_id = g.tenant_id AND m.group_id = g.group_id
+			WHERE g.tenant_id = $1 AND g.department_id IS NULL
+				AND (r.administrator OR EXISTS (SELECT FROM role_permissions p WHERE p.tenant_id = $1 AND p.role_id = r.id AND p.permission = $2))
+		)
+		SELECT EXISTS (SELECT FROM users u WHERE u.tenant_id = $1 AND u.status = 'active'
+			AND EXISTS (SELECT FROM grants g WHERE g.user_id = u.id AND g.effect = 'allow' AND g.expires_at IS NULL)
+			AND NOT EXISTS (SELECT FROM grants g WHERE g.user_id = u.id AND g.effect = 'deny' AND (g.expires_at IS NULL OR g.expires_at > now())))`,
+		tenant, ManageRoles).Scan(&has)
+	return has, err
+}
