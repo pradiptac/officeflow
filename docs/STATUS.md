@@ -1,7 +1,7 @@
 # Status
 
-**Current milestone:** M1, developer environment (`docs/milestones/M01-developer-environment.md`)
-**Completed:** M0, technical proof
+**Current milestone:** M2, login, tenants and organization, waiting for go-ahead
+**Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`)
 **Last updated:** 2026-12-25
 
 ## Done in M1
@@ -10,7 +10,7 @@
 - Website skeleton that shows the state of the system.
 - Development stack with one command: `make dev`, tested by `make smoke`.
 - OpenCloud image from the pinned source without web UI and login page.
-- CI with tests, linters and scans for vulnerabilities, secrets and licences.
+- CI, all jobs green, with tests, linters and scans for vulnerabilities, secrets and licences.
 
 ## Blockers
 - None. ADR-013 needs approval before M2. The backup
