@@ -50,7 +50,7 @@ func (k *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(body)
 	}
-	if strings.HasSuffix(r.URL.Path, "/token") {
+	if strings.HasSuffix(r.URL.Path, "/token") && k.Fail != "/token" {
 		token := "t"
 		if name, ok := strings.CutPrefix(r.PostFormValue("client_secret"), "secret of "); ok {
 			token = name

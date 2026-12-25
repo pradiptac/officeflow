@@ -30,7 +30,7 @@ func TestOnlyNotFoundMeansThatAFileIsGone(t *testing.T) {
 	c := opencloud.New(s.URL, token("daily"))
 	for _, status := range []int{302, 401, 403, 404, 409, 425, 429, 500, 503} {
 		s.Fail = answer(status)
-		_, open := c.Open(t.Context(), "s$a!b")
+		_, open := c.Open(t.Context(), "s$a!b", 0)
 		_, put := c.Put(t.Context(), "s$a", "folder", "name", strings.NewReader("x"), 1)
 		for step, err := range map[string]error{"open": open, "put": put, "trash": c.Trash(t.Context(), "s$a!b"), "purge": c.Purge(t.Context(), "s$a!b")} {
 			if err == nil {
@@ -44,10 +44,10 @@ func TestOnlyNotFoundMeansThatAFileIsGone(t *testing.T) {
 			}
 		}
 	}
-	if _, err := opencloud.New(s.URL, token("")).Open(t.Context(), "s$a!b"); err == nil || errors.Is(err, opencloud.ErrNotFound) {
+	if _, err := opencloud.New(s.URL, token("")).Open(t.Context(), "s$a!b", 0); err == nil || errors.Is(err, opencloud.ErrNotFound) {
 		t.Errorf("without a login: %v", err)
 	}
-	if _, err := opencloud.New("http://127.0.0.1:1", token("daily")).Open(t.Context(), "s$a!b"); err == nil || errors.Is(err, opencloud.ErrNotFound) {
+	if _, err := opencloud.New("http://127.0.0.1:1", token("daily")).Open(t.Context(), "s$a!b", 0); err == nil || errors.Is(err, opencloud.ErrNotFound) {
 		t.Errorf("without a connection: %v", err)
 	}
 	if c.Purge(t.Context(), "no-file-id") == nil {
@@ -83,7 +83,7 @@ func TestTokenStaysAtTheInstance(t *testing.T) {
 	defer elsewhere.Close()
 	s := httptest.NewServer(http.RedirectHandler(elsewhere.URL, http.StatusTemporaryRedirect))
 	defer s.Close()
-	if _, err := opencloud.New(s.URL, token("daily")).Open(t.Context(), "s$a!b"); !opencloud.HasStatus(err, http.StatusTemporaryRedirect) {
+	if _, err := opencloud.New(s.URL, token("daily")).Open(t.Context(), "s$a!b", 0); !opencloud.HasStatus(err, http.StatusTemporaryRedirect) {
 		t.Errorf("redirect: %v", err)
 	}
 }
@@ -99,7 +99,7 @@ func TestTransferStopsWithTheContext(t *testing.T) {
 	defer close(stop)
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	content, err := opencloud.New(s.URL, token("daily")).Open(ctx, "s$a!b")
+	content, err := opencloud.New(s.URL, token("daily")).Open(ctx, "s$a!b", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

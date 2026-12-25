@@ -1,0 +1,35 @@
+package provisioning
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Problem is something with files that an operator should look at.
+type Problem struct{ Tenant, Text string }
+
+// Problems lists what the worker could not solve on its own.
+func (s *Service) Problems(ctx context.Context) ([]Problem, error) {
+	rows, err := s.DB.Query(ctx, `
+		SELECT t.slug, p.text
+		FROM tenants t JOIN (
+			SELECT tenant_id, received_at AS since,
+				format('upload %s is waiting to be stored since %s, %s tries', id, date_trunc('minute', received_at), attempts) AS text
+			FROM uploads WHERE state = 'checking' AND received_at < now() - interval '1 hour'
+		UNION ALL
+			SELECT tenant_id, updated_at, format('upload %s could not be stored: %s', id, reason)
+			FROM uploads WHERE state = 'failed' AND reason = 'STORAGE_UNAVAILABLE' AND updated_at > now() - interval '30 days'
+		UNION ALL
+			SELECT tenant_id, updated_at, format('upload %s of user %s is infected: %s', id, user_id, reason)
+			FROM uploads WHERE state = 'infected' AND staging_key IS NOT NULL
+		UNION ALL
+			SELECT tenant_id, created_at, format('OpenCloud does not let go of the unused file %s/%s, %s tries', folder, id, tries)
+			FROM storage_attempts WHERE outcome = 'removing' AND tries >= 3
+		) p ON p.tenant_id = t.id
+		ORDER BY t.slug, p.since`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Problem])
+}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -68,6 +69,22 @@ func (db *DB) FindActiveTenant(ctx context.Context, slug string) (id uuid.UUID, 
 		return uuid.UUID{}, "", fmt.Errorf("find tenant: %w", err)
 	}
 	return id, name, nil
+}
+
+// TenantsWithFiles returns the IDs of all tenants that can store files. Only the worker may ask.
+func (db *DB) TenantsWithFiles(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := db.pool.Query(ctx, `SELECT tenants_with_files()`)
+	if err != nil {
+		return nil, fmt.Errorf("list tenants: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
+// ClaimUpload reserves the next upload that needs work, of any tenant. Only the worker may
+// ask. It returns pgx.ErrNoRows if there is nothing to do.
+func (db *DB) ClaimUpload(ctx context.Context, lease uuid.UUID, duration time.Duration, perTenant int) (tenant, upload uuid.UUID, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT tenant, upload FROM claim_upload($1, $2, $3)`, lease, duration, perTenant).Scan(&tenant, &upload)
+	return tenant, upload, err
 }
 
 // Violates tells whether a statement failed because of the named constraint or index.

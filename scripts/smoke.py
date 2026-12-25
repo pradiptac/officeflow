@@ -4,14 +4,14 @@
 Usage: make smoke      (needs a running stack: make dev)
 Exit code is the number of failed checks. Stopped services are started again.
 """
-import hashlib, html, json, re, subprocess, sys, time
+import hashlib, html, json, os, re, socket, subprocess, sys, time, uuid
 import urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE, HOST, AUTH = "http://127.0.0.1:8080", "localhost:8080", "auth.localhost:8080"
 MAIL = "mail.localhost:8080"
-SERVICES = {"api", "web", "proxy", "postgres", "valkey", "nats", "solr", "keycloak", "s3", "mail"}
+SERVICES = {"api", "web", "proxy", "postgres", "valkey", "nats", "solr", "keycloak", "s3", "mail", "worker", "clamav"}
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 failed = 0
 
@@ -74,14 +74,15 @@ class Browser:
             u = urllib.parse.urlsplit(url)
             jar = self.cookies.setdefault(u.netloc, {})
             req = urllib.request.Request(BASE + (u.path or "/") + ("?" + u.query if u.query else ""),
-                                         data=None if data is None else (data if isinstance(data, str) else urllib.parse.urlencode(data)).encode(), method=method,
+                                         data=None if data is None else data if isinstance(data, bytes) else (data if isinstance(data, str) else urllib.parse.urlencode(data)).encode(), method=method,
                                          headers={"Host": u.netloc, "Cookie": "; ".join(f"{k}={v}" for k, v in jar.items()), **dict(headers)})
             try:
                 answer = self.opener.open(req, timeout=20)
             except urllib.error.HTTPError as e:
                 answer = e
             with answer:
-                self.url, self.code, self.headers, self.body = url, answer.status, answer.headers, answer.read().decode()
+                self.url, self.code, self.headers, self.raw = url, answer.status, answer.headers, answer.read()
+                self.body = self.raw.decode(errors="replace")
             for line in self.headers.get_all("Set-Cookie") or []:
                 name, _, value = line.split(";")[0].partition("=")
                 if "max-age=0" in line.lower() or not value:
@@ -99,10 +100,13 @@ class Browser:
 
     def login(self, tenant, email, password):
         self.open(f"http://{tenant}.{HOST}/api/v1/auth/login")
-        return self.submit(username=email, password=password)
+        if self.url.startswith(f"http://{AUTH}/"):  # otherwise Keycloak still knows this browser
+            self.submit(username=email, password=password)
+        return self
 
-    def api(self, tenant, method, path, data=None):
-        self.open(f"http://{tenant}.{HOST}/api/v1{path}", None if data is None else json.dumps(data), {"Content-Type": "application/json"}, method)
+    def api(self, tenant, method, path, data=None, headers={}):
+        self.open(f"http://{tenant}.{HOST}/api/v1{path}", data if data is None or isinstance(data, bytes) else json.dumps(data),
+                  {"Content-Type": "application/json", **headers}, method)
         return self.code, json.loads(self.body or "{}")
 
     def me(self, tenant):
@@ -168,7 +172,7 @@ probe = "const net=require('net');const s=net.connect({0},{1!r});s.setTimeout(20
         "for(const e of ['error','timeout'])s.on(e,()=>{{console.log('closed');process.exit()}})"
 reach = lambda host, port: compose("exec", "-T", "web", "node", "-e", probe.format(port, host)).strip()
 check(reach("api", 8080) == "open", "the website reaches the API")
-for host, port in (("postgres", 5432), ("opencloud-dev", 9200), ("s3", 7070), ("solr", 8983)):
+for host, port in (("postgres", 5432), ("opencloud-dev", 9200), ("s3", 7070), ("solr", 8983), ("clamav", 3310)):
     check(reach(host, port) == "closed", f"the website does not reach {host}")
 
 print("\n## Sign-in and tenants")
@@ -231,6 +235,7 @@ thief.cookies[f"smoke-a.{HOST}"] = old
 check(a.code == 200 and thief.me("smoke-a")[0] == 401, "after logout the old session is dead", a.code)
 a.open(f"http://smoke-a.{HOST}/api/v1/auth/login")
 check(a.url.startswith(f"http://{AUTH}/"), "after logout Keycloak asks for the password again", a.url)
+a.login("smoke-a", "admin@smoke-a.example", PASSWORD)
 tenantctl("suspend", "smoke-b")
 check(b.me("smoke-b")[0] == 404, "a suspended tenant is locked at once")
 tenantctl("activate", "smoke-b")
@@ -242,6 +247,104 @@ r = subprocess.run(["docker", "run", "--rm", "-i", "--network", "dms_files", "dm
                    input=json.dumps({"keys": keys}), capture_output=True, text=True, timeout=60)
 got = json.loads(r.stdout or "{}")
 check(got == {"own": 200, "other": 403, "write": 403}, "the S3 key of a tenant opens only its own bucket", got or r.stderr[-400:])
+
+subprocess.run(["scripts/files.sh", "add", "smoke-a", "Company smoke-a", "admin@smoke-a.example"], cwd=ROOT, check=True, capture_output=True)
+docker = lambda *args: subprocess.run(["docker", *args], check=True, capture_output=True)
+FILES = "dms-files-smoke-a-opencloud-1"
+MARK = f"smoke-{uuid.uuid4()}"  # part of every file name
+sent = {}  # content by upload ID
+
+
+def announce(content, name="file.bin"):
+    code, upload = a.api("smoke-a", "POST", "/uploads", {"name": f"{MARK} {name}", "size": len(content)}, {"Idempotency-Key": str(uuid.uuid4())})
+    if code != 201:
+        raise RuntimeError((code, upload))
+    sent[upload["id"]] = content
+    return upload["id"]
+
+
+def put(upload):
+    return a.api("smoke-a", "PUT", f"/uploads/{upload}/content", sent[upload])[0]
+
+
+def upload(content, name="file.bin"):
+    new = announce(content, name)
+    code = put(new)
+    check(code == 202, "a file is accepted", code)
+    return new
+
+
+def settle(upload, seconds=30):
+    """Waits until the worker is done with it."""
+    end = time.time() + seconds
+    while (u := a.api("smoke-a", "GET", f"/uploads/{upload}")[1])["state"] == "checking" and time.time() < end:
+        time.sleep(0.3)
+    return u
+
+
+def load(u, who=a, tenant="smoke-a"):
+    who.open(f"http://{tenant}.{HOST}/api/v1/files/{u['file_id']}/content")
+    return who.code, who.raw
+
+
+def same(u):
+    return u["state"] == "stored" and load(u) == (200, sent[u["id"]])
+
+
+first = settle(upload(os.urandom(8 << 20), "Bericht „ä“.pdf"))
+check(same(first), "it is checked, stored and comes back unchanged", first)
+check(a.headers["Content-Disposition"].startswith("attachment") and "sandbox" in a.headers["Content-Security-Policy"], "the browser saves it and never shows it as a page", dict(a.headers))
+check(user.api("smoke-a", "POST", "/uploads", {"name": "x", "size": 1}, {"Idempotency-Key": "x"})[0] == 403, "without the permission nobody uploads")
+b.login("smoke-b", "admin@smoke-b.example", PASSWORD)
+check(load(first, user)[0] == 404 and user.api("smoke-a", "GET", f"/uploads/{first['id']}")[0] == 404, "a colleague cannot load the file")
+check(b.me("smoke-b")[0] == 200 and load(first, b, "smoke-b")[0] == 404 and b.api("smoke-b", "GET", f"/uploads/{first['id']}")[0] == 404, "another tenant cannot load it")
+bad = settle(upload(b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*", "virus.txt"))
+check(bad["state"] == "infected" and bad["reason"] and bad["file_id"] is None, "a file with the test virus is refused", bad)
+
+half = announce(os.urandom(1 << 20))
+with socket.create_connection(("127.0.0.1", 8080)) as s:  # a browser that is closed in the middle
+    cookie = "; ".join(f"{k}={v}" for k, v in a.cookies[f"smoke-a.{HOST}"].items())
+    s.sendall(f"PUT /api/v1/uploads/{half}/content HTTP/1.1\r\nHost: smoke-a.{HOST}\r\nCookie: {cookie}\r\nContent-Length: {1 << 20}\r\n\r\n".encode() + sent[half][:1 << 19])
+time.sleep(1)
+check(a.api("smoke-a", "GET", f"/uploads/{half}")[1]["state"] == "waiting" and put(half) == 202 and same(settle(half)), "an interrupted upload can be repeated")
+
+print("\n## Files during failures")
+big = upload(os.urandom(48 << 20), "big.bin")
+time.sleep(1.5)
+compose("kill", "worker")  # like a power cut, in the middle of the scan
+check(a.api("smoke-a", "GET", f"/uploads/{big}")[1]["state"] == "checking", "the worker dies while it checks a file")
+compose("start", "worker")  # it continues when the claim of the dead one has run out; see below
+compose("stop", "-t", "2", "clamav")
+try:
+    unchecked = upload(b"while the scanner is away")
+    check(settle(unchecked, 6)["state"] == "checking", "without the scanner a file waits and is not let through")
+finally:
+    compose("start", "clamav")
+docker("stop", FILES)
+try:
+    early = upload(b"while OpenCloud is away")
+    check(load(first)[0] == 503, "without OpenCloud a download says so", a.code)
+finally:
+    docker("start", FILES)
+late = announce(b"while the object storage is away")
+compose("stop", "-t", "2", "s3")
+try:
+    check(put(late) == 503, "without the object storage an upload is refused", a.code)
+    check(load(first)[0] == 503, "and so is a download", a.code)
+    check(wait("degraded") == "degraded", "the API reports degraded")
+finally:
+    compose("start", "s3")
+check(wait("ok") == "ok" and put(late) == 202, "afterwards the same upload continues", a.code)
+for name, u in (("scanner", unchecked), ("OpenCloud", early), ("object storage", late), ("killed worker", big)):
+    u = settle(u, 150)
+    check(same(u), f"no file is lost: {name}", u)
+check(same(first), "the first file is still unchanged")
+sql = lambda q: compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "dms", "-Atc", q).strip()
+got = sql(f"SELECT count(*), count(DISTINCT file_id) FROM uploads WHERE name LIKE '{MARK}%' AND state = 'stored'")
+check(got == "6|6", "every file is registered exactly once", got)
+got = sql("SELECT count(*) FROM files f LEFT JOIN uploads u ON u.file_id = f.id WHERE u.id IS NULL")
+check(got == "0", "no file is registered without its upload", got)
+docker("stop", FILES)
 
 print("\n## Failures")
 for service, want, text in (("valkey", "degraded", "Running with limits"), ("nats", "degraded", "Running with limits"),
@@ -265,9 +368,10 @@ for tenant in ("smoke-a", "smoke-b"):
     tenantctl("suspend", tenant)
 
 print("\n## Logs")
-logs = compose("logs", "--no-log-prefix", "api", "web", "migrate")
+logs = compose("logs", "--no-log-prefix", "api", "worker", "web", "migrate")
 secrets = [*env.values(), *keys.values(), PASSWORD, *(v for p in (*people.values(), thief) for jar in p.cookies.values() for v in jar.values())]
 check(not [s for s in secrets if s in logs], "no password or session appears in the logs of our services")
+check(MARK not in logs, "no file name does either")
 
 print(f"\n{failed} failed")
 sys.exit(min(failed, 100))

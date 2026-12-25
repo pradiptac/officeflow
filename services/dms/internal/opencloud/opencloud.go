@@ -146,11 +146,19 @@ func (c *Client) Put(ctx context.Context, space, folder, name string, content io
 	return id, nil
 }
 
-// Open returns the content of a file. The caller closes it.
-func (c *Client) Open(ctx context.Context, id string) (io.ReadCloser, error) {
-	resp, err := c.request(ctx, http.MethodGet, dav(id), nil, nil, 0, http.StatusOK)
+// Open returns the content of a file from a position to the end. The caller closes it.
+func (c *Client) Open(ctx context.Context, id string, from int64) (io.ReadCloser, error) {
+	header, status := map[string]string(nil), http.StatusOK
+	if from > 0 {
+		header, status = map[string]string{"Range": fmt.Sprintf("bytes=%d-", from)}, http.StatusPartialContent
+	}
+	resp, err := c.request(ctx, http.MethodGet, dav(id), header, nil, 0, status)
 	if err != nil {
 		return nil, err
+	}
+	if got := resp.Header.Get("Content-Range"); from > 0 && !strings.HasPrefix(got, fmt.Sprintf("bytes %d-", from)) {
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("opencloud sent another part of the file: %q", got)
 	}
 	return resp.Body, nil
 }
@@ -158,6 +166,12 @@ func (c *Client) Open(ctx context.Context, id string) (io.ReadCloser, error) {
 // Trash moves a file to the trash of the space.
 func (c *Client) Trash(ctx context.Context, id string) error {
 	_, err := c.do(ctx, http.MethodDelete, dav(id), nil, 0, http.StatusNoContent)
+	return err
+}
+
+// TrashByName does the same for a file whose ID is not known.
+func (c *Client) TrashByName(ctx context.Context, space, folder, name string) error {
+	_, err := c.do(ctx, http.MethodDelete, dav(space, folder, name), nil, 0, http.StatusNoContent)
 	return err
 }
 

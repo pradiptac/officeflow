@@ -73,7 +73,7 @@ func (p platform) put(t *testing.T, content []byte) string {
 func (p platform) read(t *testing.T, id string) []byte {
 	t.Helper()
 	for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		content, err := p.daily.Open(t.Context(), id)
+		content, err := p.daily.Open(t.Context(), id, 0)
 		if errors.Is(err, opencloud.ErrNotReady) && time.Now().Before(end) {
 			continue
 		}
@@ -147,7 +147,7 @@ func TestContractTrashAndPurge(t *testing.T) {
 	if err := p.daily.Trash(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.daily.Open(t.Context(), id); !errors.Is(err, opencloud.ErrNotFound) {
+	if _, err := p.daily.Open(t.Context(), id, 0); !errors.Is(err, opencloud.ErrNotFound) {
 		t.Errorf("a file in the trash can be opened: %v", err)
 	}
 	if err := p.daily.Trash(t.Context(), id); !errors.Is(err, opencloud.ErrNotFound) {
@@ -183,7 +183,7 @@ func TestContractTenantsAreSeparate(t *testing.T) {
 	file := a.put(t, []byte("only for dev"))
 	a.read(t, file)
 	// With its own login, demo asks its own instance for the file of dev.
-	if _, err := b.daily.Open(t.Context(), file); !errors.Is(err, opencloud.ErrNotFound) {
+	if _, err := b.daily.Open(t.Context(), file, 0); !errors.Is(err, opencloud.ErrNotFound) {
 		t.Errorf("the file exists for demo: %v", err)
 	}
 	if _, err := b.daily.Put(t.Context(), a.space, "x", "y", strings.NewReader("z"), 1); err == nil {
@@ -191,14 +191,14 @@ func TestContractTenantsAreSeparate(t *testing.T) {
 	}
 	// The login of demo is worthless at the instance of dev, even for its operator.
 	stranger := opencloud.New(a.endpoint, b.tokens)
-	if _, err := stranger.Open(t.Context(), file); !opencloud.HasStatus(err, http.StatusUnauthorized) {
+	if _, err := stranger.Open(t.Context(), file, 0); !opencloud.HasStatus(err, http.StatusUnauthorized) {
 		t.Errorf("demo opened a file of dev: %v", err)
 	}
 	if _, err := stranger.Me(t.Context()); !opencloud.HasStatus(err, http.StatusUnauthorized) {
 		t.Errorf("demo logged in at the instance of dev: %v", err)
 	}
 	for name, tokens := range map[string]opencloud.TokenSource{"invalid": token("x.y.z"), "empty": token(" ")} {
-		if _, err := opencloud.New(a.endpoint, tokens).Open(t.Context(), file); !opencloud.HasStatus(err, http.StatusUnauthorized) {
+		if _, err := opencloud.New(a.endpoint, tokens).Open(t.Context(), file, 0); !opencloud.HasStatus(err, http.StatusUnauthorized) {
 			t.Errorf("%s token: %v", name, err)
 		}
 	}

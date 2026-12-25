@@ -1,6 +1,6 @@
 # Security and threat model
 
-State: M2. **Proven** means tested in `poc/`, **built** means part of the product and tested in CI. **Planned** means designed, not
+State: M3, part B. **Proven** means tested in `poc/`, **built** means part of the product and tested in CI. **Planned** means designed, not
 built; the milestone that must deliver and test it is given. A planned control
 protects nothing yet.
 
@@ -30,25 +30,25 @@ production.
 |---|---|---|---|
 | 1 | **Tenant reads another tenant's data** in shared systems | tenant from host name and membership; tenant filter in every query; Row Level Security; tenant in cache keys, jobs, events and search filters; negative tests per resource | host name, session, query filter and Row Level Security built; negative tests for every table and every endpoint so far; cache, jobs and search follow with their milestones |
 | 2 | Tenant reads another tenant's **files** | own OpenCloud, bucket, S3 key and realm per tenant | built in M3; every CI run checks that logins, file IDs and S3 keys of one tenant are refused at another |
-| 3 | **Changing an ID in a URL** (IDOR) | permission check on the loaded object, not on the ID; an unknown ID and one of another tenant get the same answer | built for the organization, M2; documents M3 and M4 |
+| 3 | **Changing an ID in a URL** (IDOR) | permission check on the loaded object, not on the ID; an unknown ID and one of another tenant get the same answer | built for the organization, M2, and for uploads and files, M3; documents M4 |
 | 4 | User goes **around the DMS to OpenCloud** | private network; users have no OpenCloud role; login client has no OpenCloud audience | proven: 401, 403 and 404; private network built in the development stack |
 | 5 | Token **stolen or forged** | tokens stay in the backend; signature, issuer, audience, nonce and expiry checked; refresh tokens encrypted | built, M2 (ADR-014) |
 | 6 | **Disabled user** keeps access | DMS checks user status on each request and asks Keycloak every 5 minutes | built, M2 (ADR-014) |
 | 7 | **Session theft, CSRF, XSS** | HttpOnly SameSite cookie, only its hash stored; changes from other websites refused by `Sec-Fetch-Site` and `Origin`; Content Security Policy with nonce; no CORS | built, M2 |
-| 8 | **Malicious upload** | staging and scan before OpenCloud; type detection by content; size limits; processing in a container without network and with limits; files served from a separate origin as download | planned, M3 and M7 |
+| 8 | **Malicious upload** | staging and scan before OpenCloud, nothing passes unchecked; type detection by content; size limits; scanner in a container that reaches no other service; files only as download, with a policy that allows no scripts; later: processing in a container without network, separate origin for previews | built in M3; processing and previews planned, M7. Archives with a password are not opened |
 | 9 | **Search shows** titles or snippets without permission | permission filter in the query, checked again against PostgreSQL before results are returned | planned, M7 |
 | 10 | **External link** leaks or is guessed | 256-bit random token stored only as a hash; expiry, password, OTP, revocation and access log; rate limit | planned, M8 |
 | 11 | **Retention or legal hold bypassed** | destruction only through one DMS service that checks holds in the same transaction; separate approval; OpenCloud's trash is not a safeguard | planned, M9 |
 | 12 | Destruction is **incomplete** | one file per version; certificate states when the last backup expires | file removal proven; certificate planned, M9 |
 | 13 | **Two approvals at once**, or a repeated click | row lock and expected version; unique constraint per decision; idempotency key | planned, M6 |
-| 14 | **File changed in storage** | SHA-256 in PostgreSQL, checked at registration and by a regular job | need proven: OpenCloud does not notice a same-size change; job planned, M3 |
-| 15 | **Worker taken over** | separate database role and credentials per worker; the processing worker gets one file, not storage access | planned, M3 and M7 |
+| 14 | **File changed in storage** | SHA-256 in PostgreSQL, checked at registration and by a regular job | built in M3: checked at registration and at every complete download; OpenCloud itself does not notice a same-size change; regular job planned, M3 part C |
+| 15 | **Worker taken over** | separate database role and credentials per worker; the processing worker gets one file, not storage access | database role built in M3: it reads no users, sessions, roles or audit log. The worker does hold the key to the files of every tenant; processing worker planned, M7 |
 | 16 | **Service credentials stolen** | secret manager; rotation; daily account without rights to create spaces | rights proven; settings can come from secret files; secret manager and rotation planned, M11 |
 | 17 | **Audit log changed** or incomplete | written in the same transaction as the action; application role can only insert; hash chain later | built, M2; hash chain M9 or later |
 | 18 | **Operator misuse** | named accounts with MFA; support access to a tenant is time-limited, approved and visible to it | planned, M10 |
 | 19 | **Backup stolen or unusable** | encryption with separate keys; isolated copy; regular restore tests | restore proven; the rest planned, M11 |
 | 20 | **Vulnerable or hostile dependency** | pinned versions and image digests; vulnerability and licence scan in CI; SBOM per release | pins and scans built; SBOM per release planned, M11 |
-| 21 | **Overload** by one tenant | rate limits and quotas per tenant; bounded workers; file platform separate per tenant | planned, M3 and M11 |
+| 21 | **Overload** by one tenant | rate limits and quotas per tenant; bounded workers; file platform separate per tenant | workers shared fairly, built in M3; quotas planned, M3 part C; rate limits M11 |
 | 22 | Server fetches an **internal address** (SSRF) through import or connectors | allowlist, no private addresses, no redirects to them | planned, with the first connector |
 
 ## Largest remaining risks

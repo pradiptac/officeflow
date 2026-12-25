@@ -2,12 +2,10 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,12 +16,14 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
 	"github.com/pradiptac/officeflow/services/dms/internal/organization"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
+	"github.com/pradiptac/officeflow/services/dms/internal/staging"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
 
@@ -35,7 +35,7 @@ const (
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
-		os.Exit(healthcheck())
+		os.Exit(health.Probe())
 	}
 	if err := run(); err != nil {
 		slog.New(slog.NewJSONHandler(os.Stdout, nil)).Error("stopped", "error", err)
@@ -62,6 +62,10 @@ func run() error {
 		return errors.New("NATS settings are not valid") // the original error can contain the token
 	}
 	defer nc.Close()
+	area, err := staging.New(cfg.Staging)
+	if err != nil {
+		return err
+	}
 	vk := &valkeyCheck{url: cfg.ValkeyURL}
 	defer vk.close()
 
@@ -69,15 +73,18 @@ func run() error {
 		health.Check{Name: "postgres", Required: true, Run: db.Ping},
 		health.Check{Name: "valkey", Run: vk.run},
 		health.Check{Name: "nats", Run: nc.FlushWithContext},
+		health.Check{Name: "staging", Run: area.Check},
 		health.Check{Name: "solr", Run: solrCheck(cfg.SolrURL)},
 	)
 	checksDone := make(chan struct{})
 	go func() { monitor.Run(ctx, checkInterval); close(checksDone) }()
 	defer func() { stop(); <-checksDone }() // before the connections above are closed
 
+	org := organization.New(db, cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
+	uploads := files.New(db, area, files.NewPlatforms(cfg.RealmsURL, cfg.FileKeys), cfg.MaxUpload, log)
 	users := identity.New(db, tenancy.NewDirectory(db, cfg.BaseURL), cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
-	public := newServer(cfg.ListenAddr, httpapi.NewHandler(log, users.Guard, routes(monitor, users, organization.New(db, cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log))))
-	internal := newServer(cfg.InternalAddr, internalHandler(monitor))
+	public := newServer(cfg.ListenAddr, httpapi.NewHandler(log, users.Guard, routes(monitor, users, org, uploads)))
+	internal := newServer(cfg.InternalAddr, health.Handler(monitor))
 	failed := make(chan error, 2)
 	for _, s := range []*http.Server{public, internal} {
 		go func() {
@@ -112,8 +119,8 @@ func newServer(addr string, h http.Handler) *http.Server {
 }
 
 // routes must match api/openapi/openapi.yaml; a test compares them.
-func routes(m *health.Monitor, users *identity.Service, org *organization.Service) []httpapi.Route {
-	return append(slices.Concat(users.Routes(), org.Routes()), httpapi.Route{
+func routes(m *health.Monitor, users *identity.Service, org *organization.Service, uploads *files.Service) []httpapi.Route {
+	return append(slices.Concat(users.Routes(), org.Routes(), uploads.Routes()), httpapi.Route{
 		Pattern: "GET /api/v1/system/status", Access: httpapi.Public,
 		Handler: func(w http.ResponseWriter, _ *http.Request) error {
 			// Only the overall state: which services run behind it is nobody's business.
@@ -121,43 +128,6 @@ func routes(m *health.Monitor, users *identity.Service, org *organization.Servic
 			return nil
 		},
 	})
-}
-
-func internalHandler(m *health.Monitor) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
-		report, status := m.Report(), http.StatusOK
-		if report.Status == health.Unavailable {
-			status = http.StatusServiceUnavailable
-		}
-		httpapi.WriteJSON(w, status, report)
-	})
-	return mux
-}
-
-// healthcheck is used by the container, whose image has no shell or curl.
-func healthcheck() int {
-	addr := cmp.Or(os.Getenv("DMS_INTERNAL_ADDR"), ":8081")
-	_, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return 1
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort("127.0.0.1", port)+"/readyz", nil) //nolint:gosec // always this container
-	if err != nil {
-		return 1
-	}
-	resp, err := http.DefaultClient.Do(req) //nolint:gosec // always this container
-	if err != nil {
-		return 1
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return 1
-	}
-	return 0
 }
 
 // valkeyCheck connects on first use, because the client refuses to start while the server is down.

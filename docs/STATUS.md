@@ -25,13 +25,19 @@ M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organiza
 - `tenantctl connect` prepares an instance and proves with a test file that it works.
 - Adapter `internal/opencloud`, with contract tests against the real one: `make contract`.
 
+## Done in M3, part B
+- Upload, malware scan, storing with checksum, download and recovery (ADR-017).
+- New program `worker` with its own database role; ClamAV in a network of its own.
+- Permission `documents.create`. `tenantctl problems` shows what the worker cannot solve.
+- `make smoke` stops scanner, OpenCloud, object storage and worker during uploads.
+
 ## Blockers
-- Part B needs a decision by the owner on ADR-016 and ADR-017 (proposed).
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-After approval: part B of M3, starting with the staging bucket and the upload endpoints.
+Part C of M3: daily reconciliation, quota and size limit per tenant, page for storage, and
+infected files shown to administrators (so far only in the audit log).
 
 ## Environment notes
 - `README.md` explains setup and daily work.

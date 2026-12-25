@@ -111,7 +111,7 @@ func prove(ctx context.Context, operator, daily *opencloud.Client, space string)
 		return err
 	}
 	err = patiently(ctx, func() error {
-		content, err := daily.Open(ctx, id)
+		content, err := daily.Open(ctx, id, 0)
 		if err != nil {
 			return err
 		}

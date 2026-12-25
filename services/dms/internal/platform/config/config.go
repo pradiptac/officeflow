@@ -7,9 +7,11 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
+	"github.com/pradiptac/officeflow/services/dms/internal/staging"
 )
 
 // API holds the settings of the API process.
@@ -21,7 +23,15 @@ type API struct {
 	ValkeyURL    string
 	NATSURL      string
 	SolrURL      string
+	Files
+	MaxUpload int64 // bytes
 	Login
+}
+
+// Files holds what programs need that handle files.
+type Files struct {
+	FileKeys *secret.Keys
+	Staging  staging.Settings
 }
 
 // Login holds what the API and tenantctl need to know about addresses and keys.
@@ -41,11 +51,39 @@ func LoadAPI() (API, error) {
 		ValkeyURL:    r.url("DMS_VALKEY_URL", "redis", "rediss"),
 		NATSURL:      r.url("DMS_NATS_URL", "nats", "tls"),
 		SolrURL:      strings.TrimRight(r.url("DMS_SOLR_URL", "http", "https"), "/"),
+		Files:        r.files(),
+		MaxUpload:    int64(r.number("DMS_MAX_UPLOAD_MB", 1024, 1, 1024)) << 20,
 		Login:        r.login(),
+		LogLevel:     r.logLevel(),
 	}
-	if err := c.LogLevel.UnmarshalText([]byte(r.optional("DMS_LOG_LEVEL", "info"))); err != nil {
-		r.fail("DMS_LOG_LEVEL: use debug, info, warn or error")
+	r.encryptedStaging(c.RealmsURL, c.Staging)
+	return c, errors.Join(r.errs...)
+}
+
+// Worker holds the settings of the worker process. It does not know DMS_SECRET.
+type Worker struct {
+	InternalAddr string // health endpoints, never published
+	LogLevel     slog.Level
+	DatabaseURL  string // must use the role dms_worker
+	RealmsURL    string
+	Scanner      string // host and port of ClamAV
+	Parallel     int    // uploads at the same time
+	Files
+}
+
+// LoadWorker reads the settings of the worker.
+func LoadWorker() (Worker, error) {
+	var r reader
+	c := Worker{
+		InternalAddr: r.optional("DMS_INTERNAL_ADDR", ":8081"),
+		LogLevel:     r.logLevel(),
+		DatabaseURL:  r.url("DMS_WORKER_DATABASE_URL", "postgres", "postgresql"),
+		RealmsURL:    strings.TrimRight(r.url("DMS_REALMS_URL", "http", "https"), "/"),
+		Scanner:      r.required("DMS_CLAMAV_ADDR"),
+		Parallel:     r.number("DMS_WORKER_PARALLEL", 4, 1, 64),
+		Files:        r.files(),
 	}
+	r.encryptedStaging(c.RealmsURL, c.Staging)
 	return c, errors.Join(r.errs...)
 }
 
@@ -72,7 +110,7 @@ func LoadTenantctl() (Tenantctl, error) {
 	c := Tenantctl{
 		Login:          r.login(),
 		DatabaseURL:    r.url("DMS_MIGRATION_DATABASE_URL", "postgres", "postgresql"),
-		FileKeys:       r.keys("DMS_FILES_SECRET"),
+		FileKeys:       r.fileKeys(),
 		KeycloakClient: r.required("DMS_KEYCLOAK_CLIENT"),
 		KeycloakSecret: r.required("DMS_KEYCLOAK_SECRET"),
 		SMTP: map[string]string{
@@ -82,10 +120,6 @@ func LoadTenantctl() (Tenantctl, error) {
 	}
 	if user := r.value("DMS_SMTP_USER"); user != "" {
 		c.SMTP["auth"], c.SMTP["user"], c.SMTP["password"] = "true", user, r.required("DMS_SMTP_PASSWORD")
-	}
-	// A stolen copy of the one must not be enough for the other.
-	if r.value("DMS_FILES_SECRET") == r.value("DMS_SECRET") {
-		r.fail("DMS_FILES_SECRET and DMS_SECRET must be different")
 	}
 	return c, errors.Join(r.errs...)
 }
@@ -122,6 +156,42 @@ func (r *reader) keys(name string) *secret.Keys {
 		r.fail("%s: %w", name, err)
 	}
 	return keys
+}
+
+// fileKeys refuses the main secret: a stolen copy of the one must not be enough for the other.
+func (r *reader) fileKeys() *secret.Keys {
+	if v := r.value("DMS_FILES_SECRET"); v != "" && v == r.value("DMS_SECRET") {
+		r.fail("DMS_FILES_SECRET and DMS_SECRET must be different")
+	}
+	return r.keys("DMS_FILES_SECRET")
+}
+
+func (r *reader) files() Files {
+	return Files{r.fileKeys(), staging.Settings{
+		URL: r.url("DMS_STAGING_URL", "http", "https"), AccessKey: r.required("DMS_STAGING_ACCESS_KEY"), SecretKey: r.required("DMS_STAGING_SECRET_KEY"),
+	}}
+}
+
+// encryptedStaging allows http only where the login has no encryption either: in development.
+func (r *reader) encryptedStaging(realmsURL string, s staging.Settings) {
+	if strings.HasPrefix(realmsURL, "https:") && strings.HasPrefix(s.URL, "http:") {
+		r.fail("DMS_STAGING_URL must use https")
+	}
+}
+
+func (r *reader) logLevel() (level slog.Level) {
+	if err := level.UnmarshalText([]byte(r.optional("DMS_LOG_LEVEL", "info"))); err != nil {
+		r.fail("DMS_LOG_LEVEL: use debug, info, warn or error")
+	}
+	return level
+}
+
+func (r *reader) number(name string, fallback, least, most int) int {
+	n, err := strconv.Atoi(r.optional(name, strconv.Itoa(fallback)))
+	if err != nil || n < least || n > most {
+		r.fail("%s must be a number from %d to %d", name, least, most)
+	}
+	return n
 }
 
 func (r *reader) fail(format string, args ...any) {

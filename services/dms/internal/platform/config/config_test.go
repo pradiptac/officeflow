@@ -16,6 +16,15 @@ func valid(t *testing.T) {
 	t.Setenv("DMS_BASE_URL", "https://dms.example")
 	t.Setenv("DMS_REALMS_URL", "https://auth.dms.example/realms/")
 	t.Setenv("DMS_SECRET", strings.Repeat("k", 32))
+	files(t)
+}
+
+func files(t *testing.T) {
+	t.Helper()
+	t.Setenv("DMS_FILES_SECRET", strings.Repeat("f", 32))
+	t.Setenv("DMS_STAGING_URL", "https://s3.example/staging")
+	t.Setenv("DMS_STAGING_ACCESS_KEY", "staging")
+	t.Setenv("DMS_STAGING_SECRET_KEY", "pw")
 }
 
 func TestLoadAPI(t *testing.T) {
@@ -24,7 +33,7 @@ func TestLoadAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.ListenAddr != ":8080" || c.SolrURL != "http://solr:8983/solr" {
+	if c.ListenAddr != ":8080" || c.SolrURL != "http://solr:8983/solr" || c.MaxUpload != 1<<30 {
 		t.Fatalf("unexpected settings: %q %q", c.ListenAddr, c.SolrURL)
 	}
 }
@@ -72,6 +81,7 @@ func TestToolNeedsItsOwnFileSecret(t *testing.T) {
 	t.Setenv("DMS_KEYCLOAK_SECRET", "pw")
 	t.Setenv("DMS_SMTP_HOST", "mail")
 	t.Setenv("DMS_SMTP_FROM", "dms@dms.example")
+	t.Setenv("DMS_FILES_SECRET", "")
 	if _, err := LoadTenantctl(); err == nil || !strings.Contains(err.Error(), "DMS_FILES_SECRET") {
 		t.Errorf("without a secret for files: %v", err)
 	}
@@ -79,9 +89,32 @@ func TestToolNeedsItsOwnFileSecret(t *testing.T) {
 	if _, err := LoadTenantctl(); err == nil {
 		t.Error("the same secret was accepted for both purposes")
 	}
+	if _, err := LoadAPI(); err == nil {
+		t.Error("the API accepts the same secret for both purposes")
+	}
 	t.Setenv("DMS_FILES_SECRET", strings.Repeat("f", 32))
 	if _, err := LoadTenantctl(); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestLoadWorker(t *testing.T) {
+	files(t)
+	t.Setenv("DMS_WORKER_DATABASE_URL", "postgres://dms_worker:pw@db/dms")
+	t.Setenv("DMS_REALMS_URL", "https://auth.dms.example/realms/")
+	t.Setenv("DMS_CLAMAV_ADDR", "clamav:3310")
+	if c, err := LoadWorker(); err != nil || c.Parallel != 4 || c.RealmsURL != "https://auth.dms.example/realms" {
+		t.Errorf("%d %q %v", c.Parallel, c.RealmsURL, err)
+	}
+	for name, value := range map[string]string{
+		"DMS_WORKER_PARALLEL": "0", "DMS_CLAMAV_ADDR": "", "DMS_STAGING_SECRET_KEY": "", "DMS_STAGING_URL": "http://s3.example/staging", "DMS_LOG_LEVEL": "loud",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, value)
+			if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%q: %v", value, err)
+			}
+		})
 	}
 }
 
@@ -95,6 +128,11 @@ func TestInsecureAddressOnlyOnLocalhost(t *testing.T) {
 		if _, err := LoadAPI(); (err == nil) != ok {
 			t.Errorf("%s: %v", address, err)
 		}
+	}
+	valid(t)
+	t.Setenv("DMS_STAGING_URL", "http://s3.example/staging")
+	if _, err := LoadAPI(); err == nil {
+		t.Error("staging without encryption was accepted")
 	}
 	valid(t)
 	t.Setenv("DMS_SECRET", "short")

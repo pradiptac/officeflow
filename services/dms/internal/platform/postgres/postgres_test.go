@@ -294,6 +294,9 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`INSERT INTO role_permissions (tenant_id, role_id, permission) VALUES ($1, $2, 'p')`,
 		`INSERT INTO role_grants (id, tenant_id, role_id, user_id) VALUES ($2, $1, $2, $2)`,
 		`INSERT INTO file_platforms (id, tenant_id, endpoint, space_id) VALUES ($2, $1, 'http://files', 's')`,
+		`INSERT INTO files (id, tenant_id, platform_id, external_id, size, sha256, media_type) VALUES ($2, $1, $2, 'f', 1, sha256('x'), 't')`,
+		`INSERT INTO uploads (id, tenant_id, user_id, idempotency_key, name, size) VALUES ($2, $1, $2, 'k', 'n', 1)`,
+		`INSERT INTO storage_attempts (id, tenant_id, upload_id, folder) VALUES ($2, $1, $2, 'f')`,
 	} {
 		d.Exec(t, insert, b.String(), user.String())
 	}
@@ -304,7 +307,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = rows.Close() }()
-	db, tables := d.App(t, 2), 0
+	roles, tables := []*postgres.DB{d.App(t, 2), d.As(t, "dms_worker", 2)}, 0
 	for rows.Next() {
 		var table string
 		if err := rows.Scan(&table); err != nil {
@@ -314,32 +317,76 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		if d.Count(t, `SELECT count(*) FROM `+table) == 0 {
 			t.Errorf("%s: this test has no row for it, add one", table)
 		}
-		for _, stmt := range []string{
-			`SELECT 1 FROM ` + table,
-			`UPDATE ` + table + ` SET tenant_id = current_tenant_id()`,
-			`DELETE FROM ` + table,
-		} {
-			err := db.InTenant(t.Context(), a, func(tx pgx.Tx) error {
-				tag, err := tx.Exec(t.Context(), stmt)
-				if err == nil && tag.RowsAffected() != 0 {
-					t.Errorf("tenant A reached %d rows of tenant B: %s", tag.RowsAffected(), stmt)
+		for _, db := range roles {
+			for _, stmt := range []string{
+				`SELECT 1 FROM ` + table,
+				`UPDATE ` + table + ` SET tenant_id = current_tenant_id()`,
+				`DELETE FROM ` + table,
+			} {
+				err := db.InTenant(t.Context(), a, func(tx pgx.Tx) error {
+					tag, err := tx.Exec(t.Context(), stmt)
+					if err == nil && tag.RowsAffected() != 0 {
+						t.Errorf("tenant A reached %d rows of tenant B: %s", tag.RowsAffected(), stmt)
+					}
+					return nil // a refused statement is fine too
+				})
+				if err != nil && !errors.Is(err, pgx.ErrTxCommitRollback) {
+					t.Fatal(err)
 				}
-				return nil // a refused statement is fine too
-			})
-			if err != nil && !errors.Is(err, pgx.ErrTxCommitRollback) {
-				t.Fatal(err)
 			}
 		}
 	}
 	if err := rows.Err(); err != nil || tables < 11 {
 		t.Fatalf("%d tables, %v", tables, err)
 	}
-	err = db.InTenant(t.Context(), a, func(tx pgx.Tx) error {
+	err = roles[0].InTenant(t.Context(), a, func(tx pgx.Tx) error {
 		_, err := tx.Exec(t.Context(), `INSERT INTO users (id, tenant_id, email) VALUES ($1, $2, 'x@example.org')`, uuid.NewV7().String(), b.String())
 		return err
 	})
 	if err == nil {
 		t.Error("tenant A added a user to tenant B")
+	}
+}
+
+// Each program can do only what its work needs.
+func TestRolesOfAPIAndWorker(t *testing.T) {
+	d := testdb.Migrated(t)
+	a := d.AddTenant(t, "tenant-a")
+	id := a.String()
+	d.Exec(t, `INSERT INTO users (id, tenant_id, email) VALUES ($1, $1, 'a@example.org')`, id)
+	d.Exec(t, `INSERT INTO file_platforms (id, tenant_id, endpoint, space_id) VALUES ($1, $1, 'http://files', 's')`, id)
+	d.Exec(t, `INSERT INTO files (id, tenant_id, platform_id, external_id, size, sha256, media_type) VALUES ($1, $1, $1, 'f', 1, sha256('x'), 't')`, id)
+	d.Exec(t, `INSERT INTO uploads (id, tenant_id, user_id, idempotency_key, name, size) VALUES ($1, $1, $1, 'k', 'n', 1)`, id)
+	for role, statements := range map[string][]string{
+		"dms_app": {
+			`UPDATE uploads SET state = 'stored'`,
+			`UPDATE uploads SET state = 'stored', file_id = id`,
+			`INSERT INTO files SELECT gen_random_uuid(), tenant_id, platform_id, 'g', size, sha256, media_type FROM files`,
+			`UPDATE files SET sha256 = sha256('y')`,
+			`DELETE FROM uploads`,
+			`SELECT * FROM storage_attempts`,
+			`UPDATE file_platforms SET endpoint = 'http://evil'`,
+			`SELECT * FROM claim_upload(gen_random_uuid(), interval '1 hour', 1)`,
+			`SELECT tenants_with_files()`,
+		},
+		"dms_worker": {
+			`SELECT * FROM users`, `SELECT * FROM sessions`, `SELECT * FROM audit_logs`, `SELECT * FROM role_grants`,
+			`UPDATE files SET sha256 = sha256('y')`,
+			`DELETE FROM files`,
+			`UPDATE file_platforms SET endpoint = 'http://evil'`,
+			`SELECT * FROM find_active_tenant('tenant-a')`,
+		},
+	} {
+		db := d.As(t, role, 1)
+		for _, stmt := range statements {
+			err := db.InTenant(t.Context(), a, func(tx pgx.Tx) error {
+				_, err := tx.Exec(t.Context(), stmt)
+				return err
+			})
+			if err == nil {
+				t.Errorf("%s may: %s", role, stmt)
+			}
+		}
 	}
 }
 

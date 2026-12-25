@@ -19,7 +19,10 @@ help: ## Show this list
 dev: ## Build and start everything with the tenants dev and demo
 	@scripts/dev-env.sh
 	docker compose --profile images build
+	docker compose up --wait postgres
+	docker compose exec -T postgres sh /docker-entrypoint-initdb.d/10-dms.sh
 	docker compose up --remove-orphans --wait --wait-timeout 300
+	scripts/files.sh staging
 	scripts/files.sh start
 	scripts/files.sh add dev "Development" admin@dev.example
 	scripts/files.sh add demo "Demo Company" admin@demo.example
@@ -37,9 +40,12 @@ reset: ## Stop everything and delete all development data, after a question
 	scripts/files.sh delete
 	docker compose down --volumes
 
-contract: ## Test the running OpenCloud of the tenants dev and demo against what the DMS expects
-	cd services/dms && CGO_ENABLED=0 go test -c -tags contract -o ../../$(OUT)/contract ./internal/opencloud
-	docker compose run --rm -T -v "$(CURDIR)/$(OUT)/contract:/contract:ro" --entrypoint /contract tenantctl -test.v -test.timeout 5m
+contract: ## Test the running OpenCloud (tenants dev and demo), ClamAV and S3 against what the DMS expects
+	@mkdir -p $(OUT)/contract-tests
+	cd services/dms && CGO_ENABLED=0 go test -c -tags contract -o ../../$(OUT)/contract-tests/ ./internal/opencloud ./internal/clamav ./internal/staging
+	docker compose run --rm -T -v "$(CURDIR)/$(OUT)/contract-tests:/contract:ro" --entrypoint /contract/opencloud.test tenantctl -test.v -test.timeout 5m
+	docker compose run --rm -T -v "$(CURDIR)/$(OUT)/contract-tests:/contract:ro" --entrypoint /contract/clamav.test worker -test.v -test.run Real -test.timeout 5m
+	docker compose run --rm -T -v "$(CURDIR)/$(OUT)/contract-tests:/contract:ro" --entrypoint /contract/staging.test worker -test.v -test.timeout 1m
 
 smoke: ## Test the running stack, including failures
 	scripts/smoke.py

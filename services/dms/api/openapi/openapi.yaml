@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -297,6 +297,77 @@ paths:
       responses:
         "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/uploads:
+    post:
+      operationId: startUpload
+      summary: Announce a file
+      description: |
+        Needs documents.create, for the whole tenant or any department. Then send the content.
+        If the answer gets lost, repeat the request with the same Idempotency-Key: it returns
+        the same upload. An upload without content ends after 24 hours.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: A new random value for every file
+          schema: { type: string, minLength: 1, maxLength: 100, pattern: "^[!-~]+$" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, size]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 255, description: "Without / and \\" }
+                size: { type: integer, minimum: 0, description: Bytes }
+      responses:
+        "201": { description: A new upload, content: { application/json: { schema: { $ref: "#/components/schemas/Upload" } } } }
+        "200": { description: The upload that this key started before, content: { application/json: { schema: { $ref: "#/components/schemas/Upload" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/uploads/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: getUpload
+      summary: How far one's own upload is
+      responses:
+        "200": { description: The upload, content: { application/json: { schema: { $ref: "#/components/schemas/Upload" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/uploads/{id}/content:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    put:
+      operationId: sendUpload
+      summary: Send the content of one's own upload
+      description: |
+        Content-Length must be the announced size. After an interruption send everything
+        again. The first complete content counts, later ones are ignored. A worker then
+        checks and stores the file; ask for the upload to see the result.
+      requestBody: { required: true, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+      responses:
+        "202": { description: The content has arrived and will be checked, content: { application/json: { schema: { $ref: "#/components/schemas/Upload" } } } }
+        "200": { description: It had arrived before, content: { application/json: { schema: { $ref: "#/components/schemas/Upload" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/files/{id}/content:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: downloadFile
+      summary: Load a file one has uploaded
+      description: |
+        Always an attachment. Supports Range and If-None-Match. If the stored content does
+        not have the registered checksum, the transfer breaks off before the end.
+      responses:
+        "200":
+          description: The content
+          headers:
+            ETag: { description: The SHA-256 checksum, schema: { type: string } }
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        "206": { description: The part that was asked for }
+        "304": { description: The browser has this file already }
+        "416": { description: The file has no such part }
+        default: { $ref: "#/components/responses/Error" }
 components:
   parameters:
     id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -436,6 +507,19 @@ components:
           type: string
           enum: [ok, degraded, unavailable]
           description: "degraded: an optional service is down. unavailable: the DMS cannot work."
+    Upload:
+      type: object
+      required: [id, name, size, state, reason, file_id, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        size: { type: integer }
+        state:
+          enum: [waiting, checking, stored, infected, failed, expired]
+          description: "waiting: for the content. checking: for malware, then storing. All others are final."
+        reason: { type: string, description: "infected: name of the malware. failed: CANNOT_BE_CHECKED or STORAGE_UNAVAILABLE. Otherwise empty" }
+        file_id: { type: [string, "null"], format: uuid, description: Set when it is stored }
+        created_at: { type: string, format: date-time }
     Error:
       type: object
       required: [error]

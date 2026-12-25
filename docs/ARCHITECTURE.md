@@ -1,7 +1,8 @@
 # Architecture
 
-State: M2. Built so far: login, tenants, users, departments, groups and permissions in
-the API, the website with sign-in and administration pages, tenant separation in the database, and the development stack. Workers follow when they have work to do.
+State: M3, part B. Built so far: login, tenants, users, departments, groups and permissions in
+the API, the website with sign-in and administration pages, tenant separation in the database,
+upload, malware scan and download of files with the first worker, and the development stack.
 Reasons for each choice are in `docs/DECISIONS.md`; threats are in `docs/SECURITY.md`.
 
 ## Overview
@@ -21,6 +22,7 @@ flowchart TB
     workers[Workers and scheduler] --> pg
     workers --> solr
     workers --> staging
+    workers --> clamav[ClamAV]
     pg -. outbox relay .-> nats[NATS for DMS events]
     nats --> workers
   end
@@ -52,11 +54,12 @@ are on private networks.
 
 | Process | Task |
 |---|---|
-| `dms-api` | login, sessions, authorization, all business rules, file streaming |
-| `dms-worker-documents` | malware scan, text extraction, OCR, indexing |
-| `dms-worker-workflows` | workflow steps, timers, escalation |
-| `dms-worker-integrations` | notifications, reconciliation, tenant provisioning |
-| `dms-scheduler` | starts due jobs: retention, timers, reconciliation |
+| `api` | login, sessions, authorization, all business rules, file streaming |
+| `worker` | malware scan, storing files, removing leftovers |
+| `dms-worker-documents` | planned: text extraction, OCR, indexing |
+| `dms-worker-workflows` | planned: workflow steps, timers, escalation |
+| `dms-worker-integrations` | planned: notifications, reconciliation, tenant provisioning |
+| `dms-scheduler` | planned: starts due jobs: retention, timers, reconciliation |
 
 One Go module with one package per domain. Packages use each other through services,
 not through each other's tables. The frontend holds no secrets and makes no security
@@ -101,7 +104,13 @@ sequenceDiagram
   A-->>U: document is registered
 ```
 
-- Every step is recorded in the upload session, so a restarted worker continues there.
+- The table `uploads` holds the state. A worker claims an upload for one minute at a time;
+  if it dies, another one starts again from the copy in staging. One tenant gets at most
+  half of the places in a worker.
+- Every try gets a new file name, noted before the file is sent. So nothing is left behind
+  unnoticed, and a file is either registered or removed, never both.
+- Until documents exist (M4), registering means a row in `files`. Outbox events start with
+  their first consumer (M7), the quota with part C of M3.
 - "Stored" from OpenCloud is not trusted; only the matching checksum is (ADR-007).
 - Each version is its own file and is never overwritten (ADR-006).
 - An infected file stays in staging, blocked, and never reaches OpenCloud or search.
@@ -110,8 +119,10 @@ sequenceDiagram
 
 | Failure | Behaviour | Basis |
 |---|---|---|
-| S3 down | reads fail; uploads stay pending and are finished later | proven, `poc/s3-storage` |
-| OpenCloud crashes | that tenant has no file access; accepted uploads survive | proven, `poc/s3-storage` |
+| S3 down | downloads and new uploads get a clear error; accepted uploads are finished later | tested, `make smoke` |
+| OpenCloud crashes | that tenant cannot load files; uploads are accepted and stored later | tested, `make smoke` |
+| ClamAV down | uploads are accepted and wait; nothing passes unchecked | tested, `make smoke` |
+| Worker crashes | another one continues after at most one minute | tested, `make smoke` |
 | OpenCloud answers with an error | retry, including 401; never treated as "file is gone" | proven, `poc/events` |
 | File missing, unknown or changed | reconciliation reports it by file ID | proven, `poc/events` |
 | Keycloak down | no new logins; running sessions continue for one hour (ADR-014) | tested |

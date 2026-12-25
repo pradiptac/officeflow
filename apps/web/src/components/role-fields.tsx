@@ -6,6 +6,7 @@ const names: Record<string, string> = {
   "departments.manage": "Change departments and their members",
   "groups.manage": "Change groups and their members",
   "roles.manage": "Change roles and give them to people, including every other permission",
+  "documents.create": "Upload documents",
 };
 
 export const permissionName = (permission: string) => names[permission] ?? permission;

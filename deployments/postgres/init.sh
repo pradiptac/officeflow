@@ -1,16 +1,21 @@
 #!/bin/sh
-# Runs once, when the database server is created. Roles belong to the server, so
-# they cannot be part of a migration.
-#   dms_owner  owns the schema, used only by migrations
-#   dms_app    used by the DMS; owns nothing and is subject to Row Level Security
+# Creates the database roles and sets their passwords. Runs when the database server is
+# created, and again with every "make dev", so that new roles reach existing servers.
+# Roles belong to the server, so they cannot be part of a migration.
+#   dms_owner   owns the schema, used only by migrations and tenantctl
+#   dms_app     used by the API; owns nothing and is subject to Row Level Security
+#   dms_worker  used by the worker; the same, with rights on fewer tables
 set -eu
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
-  -v owner="$DMS_OWNER_PASSWORD" -v app="$DMS_APP_PASSWORD" -v keycloak="$KEYCLOAK_DB_PASSWORD" <<'SQL'
-CREATE ROLE dms_owner LOGIN PASSWORD :'owner' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
-CREATE ROLE dms_app LOGIN PASSWORD :'app' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
-CREATE ROLE keycloak LOGIN PASSWORD :'keycloak' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
-CREATE DATABASE dms OWNER dms_owner;
-CREATE DATABASE keycloak OWNER keycloak;
+psql -v ON_ERROR_STOP=1 --quiet --username postgres --dbname postgres \
+  -v owner="$DMS_OWNER_PASSWORD" -v app="$DMS_APP_PASSWORD" -v worker="$DMS_WORKER_PASSWORD" -v keycloak="$KEYCLOAK_DB_PASSWORD" <<'SQL'
+SELECT format('CREATE ROLE %I', r) FROM unnest(ARRAY['dms_owner', 'dms_app', 'dms_worker', 'keycloak']) r
+  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = r) \gexec
+ALTER ROLE dms_owner LOGIN PASSWORD :'owner' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+ALTER ROLE dms_app LOGIN PASSWORD :'app' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+ALTER ROLE dms_worker LOGIN PASSWORD :'worker' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+ALTER ROLE keycloak LOGIN PASSWORD :'keycloak' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+SELECT format('CREATE DATABASE %I OWNER %I', d, o) FROM (VALUES ('dms', 'dms_owner'), ('keycloak', 'keycloak')) v (d, o)
+  WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = d) \gexec
 REVOKE CONNECT, TEMPORARY ON DATABASE dms, keycloak, postgres FROM PUBLIC;
-GRANT CONNECT ON DATABASE dms TO dms_app;
+GRANT CONNECT ON DATABASE dms TO dms_app, dms_worker;
 SQL

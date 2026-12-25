@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"uuid"
 )
 
@@ -26,13 +27,15 @@ type Server struct {
 	Spaces  []Object
 	Editors []string          // spaces that were shared
 	Files   map[string]string // content by ID
+	Names   map[string]string // ID by path
 	Trash   map[string]string
 	Fail    func(r *http.Request) int // answers with this status unless it is 0
+	Lose    func(r *http.Request) int // the same, but after doing what was asked
 }
 
 // New starts a server for the time of the test.
 func New(t *testing.T, operator string) *Server {
-	s := &Server{Operator: operator, Files: map[string]string{}, Trash: map[string]string{}}
+	s := &Server{Operator: operator, Files: map[string]string{}, Names: map[string]string{}, Trash: map[string]string{}}
 	server := httptest.NewServer(s)
 	t.Cleanup(server.Close)
 	s.URL = server.URL
@@ -43,6 +46,13 @@ func New(t *testing.T, operator string) *Server {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.Lose != nil {
+		if status := s.Lose(r); status != 0 {
+			client := w
+			w = httptest.NewRecorder()
+			defer client.WriteHeader(status)
+		}
+	}
 	reply := func(status int, body any) {
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(body)
@@ -104,9 +114,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPut:
 		file := path[2] + "!" + uuid.NewV4().String()
 		s.Files[file] = string(raw)
+		s.Names[r.URL.Path] = file
 		w.Header().Set("OC-FileId", file)
 		w.WriteHeader(201)
 	default:
+		if name, ok := s.Names[r.URL.Path]; ok {
+			id = name
+		}
 		content, ok := s.Files[id]
 		if !ok {
 			reply(404, Object{})
@@ -118,6 +132,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(204)
 			return
 		}
-		_, _ = io.WriteString(w, content)
+		http.ServeContent(w, r, "", time.Time{}, strings.NewReader(content))
 	}
 }

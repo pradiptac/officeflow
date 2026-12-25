@@ -78,10 +78,13 @@ func Connect(t *testing.T, u string) *sql.DB {
 	return db
 }
 
-// App opens the database the way the DMS does.
-func (d DB) App(t *testing.T, maxConns int) *postgres.DB {
+// App opens the database the way the API does.
+func (d DB) App(t *testing.T, maxConns int) *postgres.DB { return d.As(t, "dms_app", maxConns) }
+
+// As opens the database with a role that is subject to Row Level Security.
+func (d DB) As(t *testing.T, role string, maxConns int) *postgres.DB {
 	t.Helper()
-	u, err := url.Parse(d.URL("dms_app"))
+	u, err := url.Parse(d.URL(role))
 	if err != nil {
 		t.Fatal(err)
 	}

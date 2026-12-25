@@ -1,0 +1,88 @@
+// Command worker checks uploads for malware and moves them into storage.
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/clamav"
+	"github.com/pradiptac/officeflow/services/dms/internal/files"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
+	"github.com/pradiptac/officeflow/services/dms/internal/staging"
+)
+
+func main() {
+	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+		os.Exit(health.Probe())
+	}
+	if err := run(); err != nil {
+		slog.New(slog.NewJSONHandler(os.Stdout, nil)).Error("stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.LoadWorker()
+	if err != nil {
+		return err
+	}
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	db, err := postgres.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	area, err := staging.New(cfg.Staging)
+	if err != nil {
+		return err
+	}
+	scanner := clamav.Scanner{Address: cfg.Scanner}
+	monitor := health.NewMonitor(log, 2*time.Second,
+		health.Check{Name: "postgres", Required: true, Run: db.Ping},
+		health.Check{Name: "staging", Run: area.Check},
+		health.Check{Name: "clamav", Run: scanner.Check},
+	)
+	server := &http.Server{Addr: cfg.InternalAddr, Handler: health.Handler(monitor), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second}
+	failed := make(chan error, 1)
+	go func() {
+		if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			failed <- err
+			stop()
+		}
+	}()
+	checked := make(chan struct{})
+	go func() { monitor.Run(ctx, 3*time.Second); close(checked) }()
+
+	log.Info("started", "parallel", cfg.Parallel)
+	go func() { // shows how old the signatures are
+		for ctx.Err() == nil {
+			if version, err := scanner.Version(ctx); err == nil {
+				log.Info("scanner found", "version", version)
+				return
+			}
+			time.Sleep(time.Second)
+		}
+	}()
+	files.NewWorker(db, area, scanner, files.NewPlatforms(cfg.RealmsURL, cfg.FileKeys), files.DefaultTimes, log).Run(ctx, cfg.Parallel)
+	log.Info("stopping")
+	<-checked
+	end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	err = server.Shutdown(end)
+	select {
+	case failure := <-failed:
+		err = errors.Join(failure, err)
+	default:
+	}
+	return err
+}

@@ -23,7 +23,8 @@ const usage = `usage:
   tenantctl list
   tenantctl suspend SLUG                   lock everybody out, keep all data
   tenantctl activate SLUG                  end a suspension
-  tenantctl sync                           bring all realms up to date, for example after a secret changed`
+  tenantctl sync                           bring all realms up to date, for example after a secret changed
+  tenantctl problems                       files that need the attention of an operator`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -33,7 +34,7 @@ func main() {
 }
 
 func run(args []string) error {
-	want := map[string]int{"create": 3, "connect": 2, "list": 0, "suspend": 1, "activate": 1, "sync": 0}
+	want := map[string]int{"create": 3, "connect": 2, "list": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0}
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -79,6 +80,17 @@ func run(args []string) error {
 		return s.Activate(ctx, args[1])
 	case "sync":
 		return s.Sync(ctx)
+	case "problems":
+		problems, err := s.Problems(ctx)
+		if err != nil {
+			return err
+		}
+		for _, p := range problems {
+			fmt.Printf("%-20s %s\n", p.Tenant, p.Text)
+		}
+		if len(problems) == 0 {
+			fmt.Println("No problems.")
+		}
 	}
 	return nil
 }

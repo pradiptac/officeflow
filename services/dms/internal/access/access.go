@@ -19,13 +19,14 @@ import (
 // Permissions that a role can contain.
 const (
 	ManageUsers       = "users.manage"
-	ManageDepartments = "departments.manage" // the only one so far that makes sense for a single department
+	ManageDepartments = "departments.manage"
 	ManageGroups      = "groups.manage"
 	ManageRoles       = "roles.manage" // includes giving roles, so its owner can get every permission
+	CreateDocuments   = "documents.create"
 )
 
 // Permissions lists all of them.
-var Permissions = []string{ManageUsers, ManageDepartments, ManageGroups, ManageRoles}
+var Permissions = []string{ManageUsers, ManageDepartments, ManageGroups, ManageRoles, CreateDocuments}
 
 // Can answers for one action. department is the one the action is about, or nil if it
 // concerns the whole tenant; then grants for single departments do not count.
@@ -90,6 +91,15 @@ func Departments(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permiss
 		allowed[id] = true
 	}
 	return allowed, nil
+}
+
+// Somewhere tells whether the user has the permission for the whole tenant or for any department.
+func Somewhere(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permission string) (bool, error) {
+	if ok, err := Can(ctx, tx, tenant, user, permission, nil); ok || err != nil {
+		return ok, err
+	}
+	departments, err := Departments(ctx, tx, tenant, user, permission)
+	return len(departments) > 0, err
 }
 
 // HoldsRole tells whether a user has any role, directly or through a group.

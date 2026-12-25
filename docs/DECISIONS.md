@@ -215,7 +215,7 @@ that could disagree with the first.
 that may manage users there and nothing else. If a tenant has no usable administrator,
 an operator repeats `tenantctl create` with the address of the new one.
 
-## ADR-016: File platforms and their credentials — Proposed
+## ADR-016: File platforms and their credentials — Accepted (owner, 2026-12-25)
 **Decision.** Extends ADR-002 and ADR-008.
 - *Starting.* The deployment starts the OpenCloud of a tenant, with its own bucket and S3
   key. An operator then runs `tenantctl connect SLUG ADDRESS`. The DMS itself never
@@ -241,8 +241,8 @@ tenant has one file platform for now. Several, chosen by department or document 
 documents and policies first (M4, M5); then every file keeps the place where it was stored.
 Only S3 storage is supported. The `posix` driver of OpenCloud is not in our image.
 
-## ADR-017: Uploads and downloads — Proposed
-**Decision.** Refines the flow in `docs/ARCHITECTURE.md`. Not built yet.
+## ADR-017: Uploads and downloads — Accepted (owner, 2026-12-25)
+**Decision.** Refines the flow in `docs/ARCHITECTURE.md`.
 1. *Start.* The browser asks for an upload with name, size and its own unique key. The DMS
    checks permission and size and reserves the space in the quota. The same key again
    returns the same upload, never a second one.

@@ -1,6 +1,7 @@
 #!/bin/sh
 # The file platforms of the tenants in the development stack: one OpenCloud, one bucket
 # and one S3 key for each. In production the deployment tool does this work.
+#   files.sh staging                     create the bucket where uploads wait; can be repeated
 #   files.sh add SLUG NAME ADMIN_EMAIL   create the tenant with its files; can be repeated
 #   files.sh start | stop | delete       all of them
 set -eu
@@ -20,17 +21,22 @@ all() {
   done
 }
 
+bucket() { # name, key: a bucket with a user of its own, who can use no other bucket
+  # The key goes in through the environment, so that it is in no process list here.
+  BUCKET=$1 S3_SECRET_KEY=$2 docker compose exec -T -e S3_SECRET_KEY -e BUCKET s3 sh -euc '
+    export ADMIN_ACCESS_KEY="$ROOT_ACCESS_KEY" ADMIN_SECRET_KEY="$ROOT_SECRET_KEY" ADMIN_ENDPOINT_URL=http://127.0.0.1:7070
+    versitygw admin list-users | grep -q "^$BUCKET " || versitygw admin create-user -a "$BUCKET" -s "$S3_SECRET_KEY" -r user
+    versitygw admin list-buckets | grep -q "^$BUCKET " || versitygw admin create-bucket --bucket "$BUCKET" --owner "$BUCKET"' > /dev/null
+}
+
 case "${1:-}" in
+staging) bucket staging "$(sed -n 's/^STAGING_SECRET_KEY=//p' .env)" ;;
 add)
   tenant=$2
   docker compose run --rm -T tenantctl create "$tenant" "$3" "$4"
   mkdir -p -m 700 "$keys"
   [ -e "$keys/$tenant.env" ] || (umask 077; echo "S3_SECRET_KEY=k$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')" > "$keys/$tenant.env")
-  # The key goes in through the environment, so that it is in no process list here.
-  S3_SECRET_KEY=$(sed -n 's/^S3_SECRET_KEY=//p' "$keys/$tenant.env") docker compose exec -T -e S3_SECRET_KEY -e BUCKET="tenant-$tenant" s3 sh -euc '
-    export ADMIN_ACCESS_KEY="$ROOT_ACCESS_KEY" ADMIN_SECRET_KEY="$ROOT_SECRET_KEY" ADMIN_ENDPOINT_URL=http://127.0.0.1:7070
-    versitygw admin list-users | grep -q "^$BUCKET " || versitygw admin create-user -a "$BUCKET" -s "$S3_SECRET_KEY" -r user
-    versitygw admin list-buckets | grep -q "^$BUCKET " || versitygw admin create-bucket --bucket "$BUCKET" --owner "$BUCKET"' > /dev/null
+  bucket "tenant-$tenant" "$(sed -n 's/^S3_SECRET_KEY=//p' "$keys/$tenant.env")"
   platform "$tenant" up --detach --wait --wait-timeout 120 --quiet-pull
   docker compose run --rm -T tenantctl connect "$tenant" "http://opencloud-$tenant:9200"
   ;;
@@ -40,5 +46,5 @@ delete)
   all down --volumes
   rm -rf "$keys"
   ;;
-*) sed -n '2,5p' "$0"; exit 1 ;;
+*) sed -n '2,6p' "$0"; exit 1 ;;
 esac

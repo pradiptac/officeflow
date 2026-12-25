@@ -7,7 +7,7 @@ Status: early development. See `docs/STATUS.md`.
 
 ## Start
 
-You need Docker with Compose, `make`, and about 4 GB of free memory.
+You need Docker with Compose, `make`, and about 6 GB of free memory.
 
 ```bash
 make dev
@@ -68,8 +68,16 @@ Every tenant has its own OpenCloud. This creates another tenant with its files:
 scripts/files.sh add acme "Acme" admin@acme.example
 ```
 
-`make contract` tests whether OpenCloud behaves as the DMS expects. Run it after changing
-its version.
+`make contract` tests whether OpenCloud, ClamAV and the object storage behave as the DMS
+expects. Run it after changing one of their versions.
+
+There is no page for uploads yet. With the cookie of a logged-in browser, `POST
+/api/v1/uploads`, `PUT .../content` and `GET .../files/{id}/content` work; the OpenAPI file
+explains them. This shows files that need the attention of an operator:
+
+```bash
+docker compose run --rm tenantctl problems
+```
 
 Tenants are managed with a tool; run it without arguments to see what it can do:
 
@@ -84,7 +92,7 @@ docker compose run --rm tenantctl
 
 | Path | Content |
 |---|---|
-| `services/dms` | Go API, migrations, `api/openapi/openapi.yaml` |
+| `services/dms` | Go API, worker, migrations, `api/openapi/openapi.yaml` |
 | `apps/web` | Next.js website |
 | `compose.yaml`, `deployments` | development stack and images |
 | `docs` | status, decisions, architecture, security, milestones |
