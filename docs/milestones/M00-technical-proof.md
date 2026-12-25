@@ -4,20 +4,18 @@
 |---|---|---|
 | Upstream builds from a clean checkout | Done | `docs/UPSTREAM_OPENCLOUD.md`, build section |
 | Baseline test results recorded | Done | same section |
-| Storage POC works | Partial | upload, checksum, versions, trash and restore pass on `posix` and `decomposed`; **S3 not tested** |
+| Storage POC works | Done | file semantics on `posix` and `decomposed`; S3 including outage and crash in `poc/s3-storage` |
 | Identity integration POC works | Not started | tests so far used basic auth against LDAP |
 | Tenant isolation analysis completed | Done | ADR-002; two-tenant live test on both drivers |
-| ADRs approved | Waiting for owner | `docs/DECISIONS.md` |
+| ADRs approved | ADR-001 to 005 accepted; 006 and 007 waiting | `docs/DECISIONS.md` |
 
 ## Remaining work, in order
-1. Owner decisions on ADR-001 to ADR-005.
-2. S3 proof: `decomposeds3` against an S3-compatible server, including a storage
-   outage during upload.
-3. Identity proof: external OIDC provider, login, and a DMS service acting for a
+1. Owner decisions on ADR-006 and ADR-007.
+2. Identity proof: external OIDC provider, login, and a DMS service acting for a
    user without holding their password.
-4. Per-tenant provisioning proof: create, back up, restore and delete one
+3. Per-tenant provisioning proof: create, back up, restore and delete one
    instance by script; measure memory with real data.
-5. Event proof: consume file events from NATS outside OpenCloud and reconcile
+4. Event proof: consume file events from NATS outside OpenCloud and reconcile
    after missed events.
-6. SBOM and dependency licence report, including npm packages.
-7. Architecture and threat-model documents, then M1.
+5. SBOM and dependency licence report, including npm packages.
+6. Architecture and threat-model documents, then M1.

@@ -3,7 +3,7 @@
 Status values: Proposed (needs owner approval), Accepted, Superseded.
 Baseline decisions come from the product blueprint, section 2.
 
-## ADR-001: Pin OpenCloud v9.1.2 — Proposed
+## ADR-001: Pin OpenCloud v9.1.2 — Accepted (owner, 2026-12-25)
 **Decision.** Develop against `v9.1.2` unmodified, consumed as a separate clone
 or image, not as a submodule or a fork with patches.
 **Why.** Newest tag on the current stable branch, with the December 2026
@@ -13,7 +13,7 @@ a new storage-engine major version.
 planned M11 release. By then choose one: buy a subscription, follow the rolling
 channel, or maintain a fork. Keep the adapter thin so that any of them works.
 
-## ADR-002: One OpenCloud instance per tenant — Proposed
+## ADR-002: One OpenCloud instance per tenant — Accepted (owner, 2026-12-25)
 **Decision.** Give each tenant its own OpenCloud instance behind the shared DMS
 control plane. The adapter resolves tenant to instance endpoint, so a shared
 instance for small tenants can be added later.
@@ -29,13 +29,13 @@ separation of administration, groups, quota and recovery:
 monitoring and backup for each one.
 **Benefit.** Per-tenant backup, restore, deletion, storage bucket and region.
 
-## ADR-003: External OIDC provider (Keycloak) — Proposed
+## ADR-003: External OIDC provider (Keycloak) — Accepted (owner, 2026-12-25)
 **Decision.** One external OIDC provider for DMS and OpenCloud. Do not use the
 OpenCloud built-in IDP. DMS maps `issuer` + `subject`, never email.
 **Why.** MFA, federation with customer directories and tenant claims are needed
 in both systems. **Open.** Realm per tenant or shared realm; proof not done.
 
-## ADR-004: Users never call OpenCloud directly — Proposed
+## ADR-004: Users never call OpenCloud directly — Accepted (owner, 2026-12-25)
 **Decision.** OpenCloud is on a private network. Browsers talk to the DMS API,
 which authorizes each request and calls OpenCloud. Tenant users, including
 tenant administrators, get no OpenCloud administrative role.
@@ -44,8 +44,32 @@ OpenCloud, so any direct path would bypass it.
 **Consequence.** Desktop and mobile sync clients are out of scope for the MVP,
 and file bytes pass through the DMS.
 
-## ADR-005: Do not ship the OpenCloud web UI — Proposed
+## ADR-005: Do not ship the OpenCloud web UI — Accepted (owner, 2026-12-25)
 **Decision.** Disable the `web` service in deployments; use the DMS frontend.
 **Why.** The UI is AGPL-3.0 and would bypass DMS policy.
 **Open.** The assets are embedded in the stock binary. Legal review decides
 whether distributed images must be built without them.
+
+## ADR-006: One OpenCloud file per document version — Proposed
+**Decision.** Store every DMS document version as its own OpenCloud file and
+never overwrite it. PostgreSQL holds the version chain, each version's file ID
+and its SHA-256. OpenCloud's own versioning is not used for documents.
+**Why.** On the `decomposed` and `decomposeds3` drivers, purging a file from
+trash destroys the current content but leaves older versions in storage
+(tested, `poc/s3-storage`). A destruction certificate would then be false. Files
+with a single version are destroyed completely on all three drivers. It also gives
+each version the immutable object reference that the blueprint asks for, and
+OpenCloud has no HTTP call to delete one version.
+**Consequence.** Office editing must save to a new file through a DMS commit step.
+OpenCloud's version list is empty by design.
+
+## ADR-007: Register a version only after reading it back — Proposed
+**Decision.** An upload response from OpenCloud means "received", not "stored".
+The DMS keeps the upload in a pending state until OpenCloud serves the file and
+its SHA-256 matches; only then does it commit the version.
+**Why.** With S3 down, OpenCloud answers 201 and shows the file in listings while
+its content is unavailable (425). It also serves an object whose bytes were
+changed in the bucket without an error if the size is the same.
+**Consequence.** The reconciliation job handles stuck uploads: run
+`opencloud storage-users uploads sessions --restart`, or upload again. Periodic
+checksum verification belongs in the DMS.

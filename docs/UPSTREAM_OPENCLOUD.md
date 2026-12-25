@@ -6,7 +6,7 @@ unless marked otherwise.
 | Item | Value |
 |---|---|
 | Repository | https://github.com/opencloud-eu/opencloud |
-| Proposed pin | `v9.1.2`, commit `0cb3d0a98f89af18cb05af1938a1f1ee31333873` (branch `stable-9.1`) |
+| Pin (ADR-001) | `v9.1.2`, commit `0cb3d0a98f89af18cb05af1938a1f1ee31333873` (branch `stable-9.1`) |
 | Go | `go 1.26.0` in `go.mod`; CI image `golang-ci:1.26` |
 | Node | CI image `nodejs-ci:24`; pnpm 11.1.3 for the IDP UI |
 | Storage engine | `github.com/opencloud-eu/reva/v2 v2.52.5`, vendored |
@@ -102,6 +102,31 @@ given to customers. The DMS uses its own frontend.
 9. **Office.** The `collaboration` service supports Collabora, ONLYOFFICE and
    Microsoft over WOPI, off by default. Not tested.
 10. **Google Drive / MEGA.** Not investigated. Separate feasibility task.
+
+## S3 storage (`decomposeds3`)
+
+Tested 2026-12-25 with `poc/s3-storage/proof.py` against versitygw 1.12.0. Other
+S3 products are not tested.
+
+- Small and 40 MB multipart files round-trip. Objects are stored as plain content
+  under `{space id}/{blob id}`; file names stay in the metadata on local disk. The
+  bucket alone is therefore **not** a backup: metadata and bucket must be backed up
+  together.
+- During an S3 outage reads fail with 500. Uploads still return 201 and appear in
+  listings, but the content returns 425 until it is stored.
+- After S3 returns, such an upload did not complete by itself within 10 s, nor with
+  `uploads sessions --resume`; `--restart` completed it. A client retry also works.
+- An upload accepted during the outage survived a hard kill of OpenCloud and
+  completed after restart.
+- Same-size tampering in the bucket is not detected (ADR-007).
+
+**Upstream defect: purge keeps old versions.** On `decomposed` and
+`decomposeds3`, purging from trash leaves the content of older versions in
+storage. `posix` removes it. Cause: `tree.removeNode` looks for revisions with a
+path whose directory prefix has been stripped, so nothing matches; `main` has the
+same lines. `opencloud revisions purge --dry-run=false` removes the leftovers, but
+without `--resource-id` it removes all old versions in the instance. The DMS avoids
+the problem with ADR-006. Not yet reported upstream.
 
 ## Other observations for the adapter
 
