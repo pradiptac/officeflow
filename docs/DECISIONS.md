@@ -25,7 +25,8 @@ separation of administration, groups, quota and recovery:
 - Upstream scopes the feature to small tenants and says storage isolation
   between tenants is not a goal (upstream ADR 0001).
 - Upstream's multi-tenancy acceptance suite is two user-search scenarios.
-**Cost.** About 160 MB RAM per idle instance, plus provisioning, upgrades,
+**Cost.** 70 to 250 MiB process memory per lightly used instance (measured in
+`poc/tenant-lifecycle`), plus provisioning, upgrades,
 monitoring and backup for each one.
 **Benefit.** Per-tenant backup, restore, deletion, storage bucket and region.
 
@@ -75,7 +76,7 @@ changed in the bucket without an error if the size is the same.
 `opencloud storage-users uploads sessions --restart`, or upload again. Periodic
 checksum verification belongs in the DMS.
 
-## ADR-008: The DMS uses its own service accounts in OpenCloud — Proposed
+## ADR-008: The DMS uses its own service accounts in OpenCloud — Accepted (owner, 2026-12-25)
 **Decision.** Users have no OpenCloud account and their tokens are never forwarded.
 The DMS authorizes the user, then calls the tenant's OpenCloud instance with a
 Keycloak client-credentials token. Each instance has two accounts:
@@ -94,7 +95,7 @@ legal hold and retention are enforced in the DMS and backed by backups, never by
 OpenCloud's trash. A leaked service secret exposes one tenant: store it in the
 secret manager and rotate it.
 
-## ADR-009: One Keycloak realm per tenant — Proposed
+## ADR-009: One Keycloak realm per tenant — Accepted (owner, 2026-12-25)
 **Decision.** Each tenant has its own realm, and its OpenCloud instance trusts only
 that realm and its own audience.
 **Why.** Separate signing keys, login policy, MFA and directory federation. A token
@@ -102,3 +103,19 @@ from another tenant's realm is refused (tested).
 **Consequence.** Realms are created by the provisioning script. The DMS picks the
 issuer from the tenant, never from the token. Behaviour with hundreds of realms is
 not tested.
+
+## ADR-010: Backup order and what deletion means — Proposed
+**Decision.** Back up one tenant in this order: DMS database, OpenCloud config and
+metadata, S3 objects. The Keycloak realm export belongs to the same backup set.
+Backups are encrypted, have a fixed lifetime, and are never edited. A destruction
+certificate states that live data is destroyed and by which date the last backup
+containing it expires.
+**Why.** Tested in `poc/tenant-lifecycle`. With this order a running tenant can be
+backed up without downtime: every file confirmed before the copy was restored with
+the same content and file ID. Uploads in flight during the copy can come back listed
+but unreadable (2 to 6 per run). The DMS has not registered those (ADR-007), provided
+its database was copied first.
+**Consequence.** After a restore, reconciliation removes files the DMS does not know,
+and repeats destructions that happened after the backup. The backup set holds secrets,
+password hashes and signing keys, so it is as sensitive as the live system.
+**Open.** Backup lifetime and schedule: a business decision for the owner.

@@ -147,6 +147,31 @@ Keycloak adds the audience only through an audience mapper on the client. Tokens
 that are expired, altered, unsigned, from another realm or for another application
 are refused with 401. Service accounts also need a `name` claim, added with a mapper.
 
+## One instance per tenant
+
+Tested 2026-12-25 with `poc/tenant-lifecycle/proof.py`: Keycloak on PostgreSQL,
+versitygw, and the official image `opencloudeu/opencloud:9.1.2`
+(`sha256:f0ca354d...cf0d66`), whose revision label is the pinned commit.
+
+- Three tenants created at the same time in 5 to 7 s. Create can be repeated after
+  an interruption without changing an existing tenant.
+- Each tenant has its own S3 key; it cannot list another tenant's bucket.
+- Backup of a running tenant (about 600 small files, one of 40 MB) took 36 to 39 s,
+  mostly the Keycloak export, which starts a second Keycloak process. A stopped
+  backup meant 4 to 6 s of downtime. Restore took 6 to 10 s.
+- Restore keeps file IDs, trash, passwords and user subjects.
+- Delete left no content of the tenant on disk, and the other tenant was unaffected.
+- Process memory was 70 to 250 MiB and varies with garbage collection. Switching off
+  15 unused services gave no reliable saving; do it to reduce attack surface. Large
+  data sets and long running times are not measured.
+- `/graph/v1.0/me` answers before WebDAV is ready (502 for a few seconds). A
+  readiness check must test both.
+- `opencloud backup consistency` checks metadata against S3. In one of two runs of a
+  backup taken during uploads it reported entries for those in-flight uploads.
+
+Not covered: backup encryption, a secret manager, upgrades between OpenCloud
+versions, and point-in-time recovery.
+
 ## Other observations for the adapter
 
 - Uploads are asynchronous. A download returns 425 until post-processing ends;
