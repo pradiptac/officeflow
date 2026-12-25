@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** M2, login, tenants and organization, waiting for go-ahead
+**Current milestone:** M2, login, tenants and organization, in progress
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`)
 **Last updated:** 2026-12-25
 
@@ -12,12 +12,17 @@
 - OpenCloud image from the pinned source without web UI and login page.
 - CI, all jobs green, with tests, linters and scans for vulnerabilities, secrets and licences.
 
+## Done in M2
+- Login through Keycloak, sessions, audit log, tenant from host name (ADR-014).
+- `tenantctl` creates, suspends and activates tenants; invitations by email.
+- Sign-in page, Content Security Policy, refusal of requests from other websites.
+
 ## Blockers
-- None. ADR-013 needs approval before M2. The backup
-  lifetime (ADR-010) must be chosen before production use.
+- None. ADR-014 needs approval. The backup lifetime (ADR-010) must be chosen before
+  production use.
 
 ## Next smallest task
-M2 step 1: login through Keycloak and the session cookie.
+M2 step 2: users, departments, groups, roles and permissions.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

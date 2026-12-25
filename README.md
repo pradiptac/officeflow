@@ -13,13 +13,17 @@ You need Docker with Compose, `make`, and about 4 GB of free memory.
 make dev
 ```
 
-Then open http://localhost:8080. The first start takes several minutes, because
+Then open http://mail.localhost:8080, choose the invitation for `admin@dev.example`, set
+a password and sign in at http://dev.localhost:8080. The first start takes several minutes, because
 OpenCloud is compiled from source. Random passwords are written to `.env`, which stays
 on your computer.
 
 | Address | What |
 |---|---|
-| http://localhost:8080 | website and API (`/api/v1`) |
+| http://dev.localhost:8080 | tenant "dev": website and API (`/api/v1`) |
+| http://demo.localhost:8080 | tenant "demo", to see that tenants are separate |
+| http://mail.localhost:8080 | all mail the system sends; the first login starts with the invitation there |
+| http://localhost:8080 | state of the system |
 | http://auth.localhost:8080 | Keycloak; user `admin`, password `KEYCLOAK_ADMIN_PASSWORD` in `.env` |
 
 Nothing else can be reached from outside the containers. To look into the database:
@@ -48,6 +52,15 @@ For fast reloading of the website while the stack runs:
 
 ```bash
 cd apps/web && pnpm install && DMS_API_URL=http://localhost:8080 pnpm dev
+```
+
+This shows pages without a login only, because Keycloak sends people back to port 8080.
+To see changes behind the login, rebuild with `docker compose up -d --build web`.
+
+Tenants are managed with a tool; run it without arguments to see what it can do:
+
+```bash
+docker compose run --rm tenantctl
 ```
 
 `make stop` keeps the data. `make reset` deletes all development data. If you delete

@@ -13,6 +13,9 @@ func valid(t *testing.T) {
 	t.Setenv("DMS_VALKEY_URL", "redis://:pw@valkey:6379")
 	t.Setenv("DMS_NATS_URL", "nats://token@nats:4222")
 	t.Setenv("DMS_SOLR_URL", "http://solr:8983/solr/")
+	t.Setenv("DMS_BASE_URL", "https://dms.example")
+	t.Setenv("DMS_REALMS_URL", "https://auth.dms.example/realms/")
+	t.Setenv("DMS_SECRET", strings.Repeat("k", 32))
 }
 
 func TestLoadAPI(t *testing.T) {
@@ -59,5 +62,23 @@ func TestErrorsNameTheSettingButNotTheSecret(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "topsecret") {
 		t.Error("error contains a secret")
+	}
+}
+
+func TestInsecureAddressOnlyOnLocalhost(t *testing.T) {
+	for address, ok := range map[string]bool{
+		"https://dms.example": true, "http://localhost:8080": true,
+		"http://dms.example": false, "http://localhost.evil.example": false, "https://dms.example/path": false,
+	} {
+		valid(t)
+		t.Setenv("DMS_BASE_URL", address)
+		if _, err := LoadAPI(); (err == nil) != ok {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+	valid(t)
+	t.Setenv("DMS_SECRET", "short")
+	if _, err := LoadAPI(); err == nil || strings.Contains(err.Error(), "short") {
+		t.Errorf("short secret: %v", err)
 	}
 }

@@ -32,9 +32,9 @@ production.
 | 2 | Tenant reads another tenant's **files** | own OpenCloud, bucket, S3 key and realm per tenant | proven: keys and tokens of tenant A are refused by B |
 | 3 | **Changing an ID in a URL** (IDOR) | permission check on the loaded object, not on the ID; same answer for "forbidden" and "not found" | planned, M2 to M4 |
 | 4 | User goes **around the DMS to OpenCloud** | private network; users have no OpenCloud role; login client has no OpenCloud audience | proven: 401, 403 and 404; private network built in the development stack |
-| 5 | Token **stolen or forged** | tokens stay in the backend; signature, issuer, audience and expiry checked; short lifetime | checks proven in OpenCloud; DMS side planned, M2 |
-| 6 | **Disabled user** keeps access | DMS checks user status on each request; Keycloak back-channel logout | planned, M2. Proven need: an issued token stays valid until it expires |
-| 7 | **Session theft, CSRF, XSS** | HttpOnly SameSite cookie, CSRF token, Content Security Policy, strict CORS | planned, M2 |
+| 5 | Token **stolen or forged** | tokens stay in the backend; signature, issuer, audience, nonce and expiry checked; refresh tokens encrypted | built, M2 (ADR-014) |
+| 6 | **Disabled user** keeps access | DMS checks user status on each request and asks Keycloak every 5 minutes | built, M2 (ADR-014) |
+| 7 | **Session theft, CSRF, XSS** | HttpOnly SameSite cookie, only its hash stored; changes from other websites refused by `Sec-Fetch-Site` and `Origin`; Content Security Policy with nonce; no CORS | built, M2 |
 | 8 | **Malicious upload** | staging and scan before OpenCloud; type detection by content; size limits; processing in a container without network and with limits; files served from a separate origin as download | planned, M3 and M7 |
 | 9 | **Search shows** titles or snippets without permission | permission filter in the query, checked again against PostgreSQL before results are returned | planned, M7 |
 | 10 | **External link** leaks or is guessed | 256-bit random token stored only as a hash; expiry, password, OTP, revocation and access log; rate limit | planned, M8 |
@@ -44,7 +44,7 @@ production.
 | 14 | **File changed in storage** | SHA-256 in PostgreSQL, checked at registration and by a regular job | need proven: OpenCloud does not notice a same-size change; job planned, M3 |
 | 15 | **Worker taken over** | separate database role and credentials per worker; the processing worker gets one file, not storage access | planned, M3 and M7 |
 | 16 | **Service credentials stolen** | secret manager; rotation; daily account without rights to create spaces | rights proven; settings can come from secret files; secret manager and rotation planned, M11 |
-| 17 | **Audit log changed** or incomplete | written in the same transaction as the action; application role can only insert; hash chain later | planned, M2; hash chain M9 or later |
+| 17 | **Audit log changed** or incomplete | written in the same transaction as the action; application role can only insert; hash chain later | built, M2; hash chain M9 or later |
 | 18 | **Operator misuse** | named accounts with MFA; support access to a tenant is time-limited, approved and visible to it | planned, M10 |
 | 19 | **Backup stolen or unusable** | encryption with separate keys; isolated copy; regular restore tests | restore proven; the rest planned, M11 |
 | 20 | **Vulnerable or hostile dependency** | pinned versions and image digests; vulnerability and licence scan in CI; SBOM per release | pins and scans built; SBOM per release planned, M11 |

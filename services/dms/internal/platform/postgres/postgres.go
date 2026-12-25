@@ -56,6 +56,19 @@ func (db *DB) InTenant(ctx context.Context, tenant uuid.UUID, fn func(pgx.Tx) er
 	})
 }
 
+// FindActiveTenant looks up a tenant by its exact short name, before anybody has
+// logged in. Unknown and suspended tenants give ErrNoTenant.
+func (db *DB) FindActiveTenant(ctx context.Context, slug string) (id uuid.UUID, name string, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT id, name FROM find_active_tenant($1)`, slug).Scan(&id, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.UUID{}, "", ErrNoTenant
+	}
+	if err != nil {
+		return uuid.UUID{}, "", fmt.Errorf("find tenant: %w", err)
+	}
+	return id, name, nil
+}
+
 func refusePrivilegedRole(ctx context.Context, conn *pgx.Conn) error {
 	var privileged bool
 	err := conn.QueryRow(ctx, `

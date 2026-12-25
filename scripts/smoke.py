@@ -4,13 +4,14 @@
 Usage: make smoke      (needs a running stack: make dev)
 Exit code is the number of failed checks. Stopped services are started again.
 """
-import json, subprocess, sys, time
+import hashlib, html, json, re, subprocess, sys, time
 import urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE, HOST, AUTH = "http://127.0.0.1:8080", "localhost:8080", "auth.localhost:8080"
-SERVICES = {"api", "web", "proxy", "postgres", "valkey", "nats", "solr", "keycloak", "s3", "opencloud"}
+MAIL = "mail.localhost:8080"
+SERVICES = {"api", "web", "proxy", "postgres", "valkey", "nats", "solr", "keycloak", "s3", "opencloud", "mail"}
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 failed = 0
 
@@ -66,6 +67,74 @@ def http(path, host=HOST, data=None):
         return 0, str(e), {}
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+class Browser:
+    """Follows redirects and forms between our website and Keycloak, with cookies per host."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+
+    def __init__(self):
+        self.cookies, self.url, self.body, self.code, self.headers = {}, "", "", 0, {}
+
+    def open(self, url, data=None, headers=()):
+        for _ in range(12):
+            url = urllib.parse.urljoin(self.url, url)
+            u = urllib.parse.urlsplit(url)
+            jar = self.cookies.setdefault(u.netloc, {})
+            req = urllib.request.Request(BASE + (u.path or "/") + ("?" + u.query if u.query else ""),
+                                         data=None if data is None else urllib.parse.urlencode(data).encode(),
+                                         headers={"Host": u.netloc, "Cookie": "; ".join(f"{k}={v}" for k, v in jar.items()), **dict(headers)})
+            try:
+                answer = self.opener.open(req, timeout=20)
+            except urllib.error.HTTPError as e:
+                answer = e
+            with answer:
+                self.url, self.code, self.headers, self.body = url, answer.status, answer.headers, answer.read().decode()
+            for line in self.headers.get_all("Set-Cookie") or []:
+                name, _, value = line.split(";")[0].partition("=")
+                if "max-age=0" in line.lower() or not value:
+                    jar.pop(name, None)
+                else:
+                    jar[name] = value
+            if self.code not in (301, 302, 303, 307):
+                return self
+            url, data = self.headers["Location"], None
+        raise RuntimeError("too many redirects")
+
+    def submit(self, **fields):
+        form = re.search(r'<form[^>]*action="([^"]+)"', self.body)
+        return self.open(html.unescape(form.group(1)), fields) if form else self
+
+    def login(self, tenant, email, password):
+        self.open(f"http://{tenant}.{HOST}/api/v1/auth/login")
+        return self.submit(username=email, password=password)
+
+    def me(self, tenant):
+        self.open(f"http://{tenant}.{HOST}/api/v1/me")
+        return self.code, json.loads(self.body)
+
+
+def tenantctl(*args, ok=True):
+    r = subprocess.run(["docker", "compose", "run", "--rm", "-T", "tenantctl", *args], cwd=ROOT, capture_output=True, text=True)
+    if ok and r.returncode:
+        raise RuntimeError(r.stderr[-600:])
+    return r.returncode
+
+
+def invitation(email):
+    """The link in the newest mail to this address."""
+    for _ in range(40):
+        found = json.loads(http("/api/v1/search?query=" + urllib.parse.quote(f'to:"{email}"'), MAIL)[1])["messages"]
+        if found:
+            text = json.loads(http(f"/api/v1/message/{found[0]['ID']}", MAIL)[1])["Text"]
+            return re.search(r"http://\S+", text).group(0)
+        time.sleep(0.25)
+    return None
+
+
 def status():
     code, body, _ = http("/api/v1/system/status")
     return json.loads(body)["status"] if code == 200 else code
@@ -108,6 +177,52 @@ check(reach("api", 8080) == "open", "the website reaches the API")
 for host, port in (("postgres", 5432), ("opencloud", 9200), ("s3", 7070), ("solr", 8983)):
     check(reach(host, port) == "closed", f"the website does not reach {host}")
 
+print("\n## Sign-in and tenants")
+PASSWORD = "Smoke-" + hashlib.sha256(env["DMS_SECRET"].encode()).hexdigest()[:20]
+people = {}
+for tenant in ("smoke-a", "smoke-b"):
+    email = f"admin@{tenant}.example"
+    tenantctl("activate", tenant, ok=False)  # suspended by an earlier run
+    tenantctl("create", tenant, f"Company {tenant}", email)
+    people[tenant] = b = Browser()
+    b.login(tenant, email, PASSWORD)
+    if 'name="password"' in b.body:  # first run: accept the invitation
+        link = invitation(email)
+        invited = Browser().open(link)
+        proceed = re.search(r'<a[^>]*href="([^"]+)"', invited.body[invited.body.find("kc-info-message"):])
+        invited.open(html.unescape(proceed.group(1)))
+        invited.submit(**{"password-new": PASSWORD, "password-confirm": PASSWORD})
+        b.login(tenant, email, PASSWORD)
+    if 'name="firstName"' in b.body:  # Keycloak asks once
+        b.submit(firstName="Ada", lastName="Smoke", email="somebody@else.example")
+        check(b.url.startswith(f"http://{AUTH}/"), "nobody can take another email address", b.url)
+        b.submit(firstName="Ada", lastName="Smoke", email=email)
+    code, me = b.me(tenant)
+    check(code == 200 and me["user"]["email"] == email and me["user"]["name"] == "Ada Smoke" and me["tenant"]["slug"] == tenant, f"the invited administrator of {tenant} signs in", (code, me))
+a, b = people["smoke-a"], people["smoke-b"]
+a.open(f"http://smoke-a.{HOST}/")
+check("You are signed in as" in a.body and "admin@smoke-a.example" in a.body, "the website knows the user")
+policy, nonces = a.headers.get("Content-Security-Policy", ""), set(re.findall(r'nonce="([^"]+)"', a.body))
+check(len(nonces) == 1 and f"'nonce-{[*nonces][0]}'" in policy and "'unsafe" not in policy, "the website allows only its own scripts", policy)
+check("Sign in to your documents" in http("/", f"smoke-a.{HOST}")[1], "others see the sign-in page")
+check(http("/api/v1/auth/login", f"nobody.{HOST}")[0] == 404, "an unknown tenant has no login")
+thief = Browser()
+thief.cookies[f"smoke-b.{HOST}"] = dict(a.cookies[f"smoke-a.{HOST}"])
+check(thief.me("smoke-b")[0] == 401, "a session of one tenant is worthless at another")
+check(Browser().login("smoke-b", "admin@smoke-a.example", PASSWORD).url.startswith(f"http://{AUTH}/realms/smoke-b/"), "an account of one tenant cannot log in to another")
+a.open(f"http://smoke-a.{HOST}/api/v1/auth/logout", {}, {"Sec-Fetch-Site": "same-site"}.items())
+check(a.code == 403 and a.me("smoke-a")[0] == 200, "another website cannot log the user out", a.code)
+old = dict(a.cookies[f"smoke-a.{HOST}"])
+a.open(f"http://smoke-a.{HOST}/api/v1/auth/logout", {})
+thief.cookies[f"smoke-a.{HOST}"] = old
+check(a.code == 200 and thief.me("smoke-a")[0] == 401, "after logout the old session is dead", a.code)
+a.open(f"http://smoke-a.{HOST}/api/v1/auth/login")
+check(a.url.startswith(f"http://{AUTH}/"), "after logout Keycloak asks for the password again", a.url)
+tenantctl("suspend", "smoke-b")
+check(b.me("smoke-b")[0] == 404, "a suspended tenant is locked at once")
+tenantctl("activate", "smoke-b")
+check(b.me("smoke-b")[0] == 401, "after the suspension everybody logs in again")
+
 print("\n## Identity and files")
 code, body, _ = http("/realms/dev/.well-known/openid-configuration", AUTH)
 check(code == 200 and json.loads(body)["issuer"] == f"http://{AUTH}/realms/dev", "Keycloak serves the realm", code)
@@ -143,10 +258,13 @@ logs = compose("logs", "--no-log-prefix", "api")
 check('"msg":"stopping"' in logs and '"msg":"stopped"' not in logs, "the API stops cleanly")
 compose("start", "api")
 check(wait("ok") == "ok", "it recovers when the API is back")
+for tenant in people:
+    tenantctl("suspend", tenant)
 
 print("\n## Logs")
 logs = compose("logs", "--no-log-prefix", "api", "web", "migrate")
-check(not [k for k, v in env.items() if v in logs], "no password appears in the logs of our services")
+secrets = [*env.values(), PASSWORD, *(v for p in (*people.values(), thief) for jar in p.cookies.values() for v in jar.values())]
+check(not [s for s in secrets if s in logs], "no password or session appears in the logs of our services")
 
 print(f"\n{failed} failed")
 sys.exit(min(failed, 100))

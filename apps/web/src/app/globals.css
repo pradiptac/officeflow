@@ -6,6 +6,8 @@
   --ok: #17733f;
   --warning: #96590a;
   --error: #b3261e;
+  --action: #1f56a8;
+  --on-action: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -17,6 +19,8 @@
     --ok: #5cc98a;
     --warning: #e5ae55;
     --error: #f28b82;
+    --action: #9cc1f7;
+    --on-action: #10233f;
   }
 }
 

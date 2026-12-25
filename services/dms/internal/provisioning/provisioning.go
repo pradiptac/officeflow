@@ -1,0 +1,222 @@
+// Package provisioning creates and changes tenants. It is used by operators only and
+// works with the database owner, who is not subject to Row Level Security.
+package provisioning
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/mail"
+	"net/url"
+	"strings"
+	"time"
+	"uuid"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/audit"
+	"github.com/pradiptac/officeflow/services/dms/internal/identity"
+	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
+	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
+)
+
+const invitationTime = 72 * time.Hour
+
+// Service holds what provisioning needs.
+type Service struct {
+	DB        *pgx.Conn
+	Keycloak  *keycloak.Admin
+	Base      *url.URL
+	RealmsURL string
+	Keys      *secret.Keys
+	SMTP      map[string]string
+}
+
+// Create sets up a tenant with its realm and first administrator. After an
+// interruption it can be repeated and continues where it stopped.
+func (s *Service) Create(ctx context.Context, slug, name, email string) error {
+	address, err := mail.ParseAddress(email)
+	if err != nil || address.Address != email {
+		return errors.New("the email address is not valid")
+	}
+	tenant, status, err := s.ensureTenant(ctx, slug, name)
+	if err != nil {
+		return err
+	}
+	if status == "suspended" {
+		return fmt.Errorf("tenant %s is suspended", slug)
+	}
+	if err := s.syncRealm(ctx, slug, name); err != nil {
+		return err
+	}
+	account, err := s.Keycloak.EnsureAccount(ctx, slug, email)
+	if err != nil {
+		return err
+	}
+	err = pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		if err := s.ensureUser(ctx, tx, tenant, slug, email, account.ID); err != nil {
+			return err
+		}
+		return setStatus(ctx, tx, tenant, "active", "provisioning")
+	})
+	if err != nil {
+		return err
+	}
+	if !account.NeedsPassword() {
+		return nil
+	}
+	return s.Keycloak.SendInvitation(ctx, slug, account.ID, identity.ClientID, tenancy.URL(s.Base, slug, "/"), invitationTime)
+}
+
+func (s *Service) ensureTenant(ctx context.Context, slug, name string) (id uuid.UUID, status string, err error) {
+	err = pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `INSERT INTO tenants (id, slug, name) VALUES ($1, $2, $3) ON CONFLICT (slug) DO NOTHING`, uuid.NewV7(), slug, name)
+		if err != nil {
+			return fmt.Errorf("create tenant: %w", err)
+		}
+		var existing string
+		if err := tx.QueryRow(ctx, `SELECT id, name, status FROM tenants WHERE slug = $1`, slug).Scan(&id, &existing, &status); err != nil {
+			return err
+		}
+		if existing != name {
+			return fmt.Errorf("tenant %s exists with the name %q", slug, existing)
+		}
+		if tag.RowsAffected() == 0 {
+			return nil
+		}
+		return audit.Write(ctx, tx, audit.Event{Tenant: id, Actor: audit.Operator, Action: "tenant.created", ResourceType: "tenant", ResourceID: id.String()})
+	})
+	return id, status, err
+}
+
+func (s *Service) ensureUser(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, slug, email, subject string) error {
+	issuer := s.RealmsURL + "/" + slug
+	tag, err := tx.Exec(ctx, `INSERT INTO users (id, tenant_id, email) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, uuid.NewV7(), tenant, email)
+	if err != nil {
+		return err
+	}
+	var user uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM users WHERE tenant_id = $1 AND lower(email) = lower($2)`, tenant, email).Scan(&user); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO identity_links (tenant_id, issuer, subject, user_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+		tenant, issuer, subject, user); err != nil {
+		return err
+	}
+	var linked uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT user_id FROM identity_links WHERE tenant_id = $1 AND issuer = $2 AND subject = $3`, tenant, issuer, subject).Scan(&linked); err != nil {
+		return err
+	}
+	if linked != user {
+		return errors.New("this login already belongs to another user")
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	return audit.Write(ctx, tx, audit.Event{Tenant: tenant, Actor: audit.Operator, Action: "user.invited", ResourceType: "user", ResourceID: user.String()})
+}
+
+// setStatus changes the status if the tenant has one of the given ones.
+func setStatus(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, to string, from ...string) error {
+	tag, err := tx.Exec(ctx, `UPDATE tenants SET status = $2, updated_at = now() WHERE id = $1 AND status = ANY($3)`, tenant, to, from)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	action := "tenant.activated"
+	if to == "suspended" {
+		action = "tenant.suspended"
+		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE tenant_id = $1`, tenant); err != nil {
+			return err
+		}
+	}
+	return audit.Write(ctx, tx, audit.Event{Tenant: tenant, Actor: audit.Operator, Action: action, ResourceType: "tenant", ResourceID: tenant.String()})
+}
+
+// Suspend locks everybody out at once. Data and realm stay.
+func (s *Service) Suspend(ctx context.Context, slug string) error {
+	return s.change(ctx, slug, "suspended", "active")
+}
+
+// Activate ends a suspension. Users have to log in again.
+func (s *Service) Activate(ctx context.Context, slug string) error {
+	return s.change(ctx, slug, "active", "suspended")
+}
+
+func (s *Service) change(ctx context.Context, slug, to, from string) error {
+	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		var id uuid.UUID
+		var status string
+		err := tx.QueryRow(ctx, `SELECT id, status FROM tenants WHERE slug = $1 FOR UPDATE`, slug).Scan(&id, &status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("there is no tenant %s", slug)
+		}
+		if err != nil {
+			return err
+		}
+		if status != to && status != from {
+			return fmt.Errorf("tenant %s is %s", slug, status)
+		}
+		return setStatus(ctx, tx, id, to, from)
+	})
+}
+
+// Tenant is one line of the tenant list.
+type Tenant struct{ Slug, Name, Status string }
+
+// List returns all tenants.
+func (s *Service) List(ctx context.Context) ([]Tenant, error) {
+	rows, err := s.DB.Query(ctx, `SELECT slug, name, status FROM tenants ORDER BY slug`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Tenant])
+}
+
+// Sync brings the realms of all tenants up to date, for example after DMS_SECRET changed.
+func (s *Service) Sync(ctx context.Context) error {
+	tenants, err := s.List(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, t := range tenants {
+		if err := s.syncRealm(ctx, t.Slug, t.Name); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", t.Slug, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Service) syncRealm(ctx context.Context, slug, name string) error {
+	//nolint:gosec // a password policy, not a password
+	err := s.Keycloak.EnsureRealm(ctx, slug, map[string]any{
+		"enabled": true, "displayName": name, "sslRequired": "external",
+		"registrationAllowed": false, "resetPasswordAllowed": true, "loginWithEmailAllowed": true, "duplicateEmailsAllowed": false,
+		"bruteForceProtected": true, "passwordPolicy": "length(12) and notUsername(undefined) and notEmail(undefined)",
+		"accessTokenLifespan": 300, "ssoSessionIdleTimeout": 7200, "ssoSessionMaxLifespan": 43200,
+		"smtpServer": s.SMTP,
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.Keycloak.LockEmail(ctx, slug); err != nil {
+		return err
+	}
+	jwks, err := identity.PublicJWKS(s.Keys)
+	if err != nil {
+		return err
+	}
+	return s.Keycloak.EnsureClient(ctx, slug, identity.ClientID, map[string]any{
+		"name": "DMS", "enabled": true, "protocol": "openid-connect", "publicClient": false,
+		"standardFlowEnabled": true, "implicitFlowEnabled": false, "directAccessGrantsEnabled": false, "serviceAccountsEnabled": false,
+		"fullScopeAllowed":        false,
+		"clientAuthenticatorType": "client-jwt",
+		"redirectUris":            []string{tenancy.URL(s.Base, slug, identity.CallbackPath), tenancy.URL(s.Base, slug, "/")},
+		"webOrigins":              []string{},
+		"attributes": map[string]string{
+			"use.jwks.string": "true", "jwks.string": strings.TrimSpace(jwks), "use.jwks.url": "false",
+			"token.endpoint.auth.signing.alg": "EdDSA", "pkce.code.challenge.method": "S256",
+		},
+	})
+}

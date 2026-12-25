@@ -10,16 +10,21 @@ OUT := .build
 IN_REPO := docker run --rm -v "$(CURDIR):/repo:ro" -w /repo
 WITH_DOCKER := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
 
-.PHONY: help dev stop reset smoke check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
+.PHONY: help dev tenants stop reset smoke check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
 	vulnerabilities vulnerabilities-api vulnerabilities-web secrets scan-images licences
 
 help: ## Show this list
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-18s %s\n", $$1, $$2}'
 
-dev: ## Build and start everything, then open http://localhost:8080
+dev: ## Build and start everything with the tenants dev and demo
 	@scripts/dev-env.sh
 	docker compose up --build --wait --wait-timeout 300
-	@echo "Running: http://localhost:8080"
+	docker compose run --rm tenantctl create dev "Development" admin@dev.example
+	docker compose run --rm tenantctl create demo "Demo Company" admin@demo.example
+	@echo "Mail with the links to set a password: http://mail.localhost:8080"
+
+tenants: ## List the tenants
+	@docker compose run --rm tenantctl list
 
 stop: ## Stop everything, keep the data
 	docker compose down

@@ -4,6 +4,14 @@
   padding: clamp(2rem, 12vh, 8rem) 1.5rem 2rem;
 }
 
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
 .product {
   font-size: 1rem;
   font-weight: 600;
@@ -11,27 +19,71 @@
   margin-bottom: 1.5rem;
 }
 
-.status {
+.bar .product {
+  margin-bottom: 0;
+}
+
+.section {
   border-top: 1px solid var(--line);
-  padding-top: 1.5rem;
+  padding: 1.5rem 0;
 }
 
 .title {
   font-size: 1.75rem;
   line-height: 1.25;
   text-wrap: balance;
+}
+
+.section[data-status] .title {
   color: var(--error);
 }
 
-.status[data-status="ok"] .title {
+.section[data-status="ok"] .title {
   color: var(--ok);
 }
 
-.status[data-status="degraded"] .title {
+.section[data-status="degraded"] .title {
   color: var(--warning);
 }
 
 .detail {
   margin-top: 0.5rem;
   max-width: 34rem;
+  overflow-wrap: anywhere;
+}
+
+.problem {
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--error);
+  border-radius: 0.375rem;
+}
+
+.primary,
+.secondary {
+  display: inline-block;
+  padding: 0.625rem 1.25rem;
+  border: 1px solid var(--action);
+  border-radius: 0.375rem;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.primary {
+  margin-top: 1.5rem;
+  background: var(--action);
+  color: var(--on-action);
+}
+
+.secondary {
+  background: none;
+  color: var(--action);
+}
+
+.primary:focus-visible,
+.secondary:focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
 }

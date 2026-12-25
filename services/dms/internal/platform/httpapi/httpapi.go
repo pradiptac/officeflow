@@ -13,11 +13,38 @@ import (
 	"uuid"
 )
 
+// Access says what a route needs before its handler runs.
+type Access int
+
+// The zero value is the strictest, so a forgotten setting cannot open a route.
+const (
+	Session Access = iota // a logged-in user of the tenant
+	Tenant                // a known tenant, but no login
+	Public                // nothing
+)
+
+// Handler answers a request. A returned Problem reaches the client; any other
+// error is logged and answered with a general message.
+type Handler func(http.ResponseWriter, *http.Request) error
+
 // Route is one endpoint. Pattern has the form "GET /api/v1/things/{id}".
 type Route struct {
 	Pattern string
-	Handler http.HandlerFunc
+	Access  Access
+	Handler Handler
 }
+
+// Guard adds to a handler the checks that an access level requires.
+type Guard func(Access, Handler) Handler
+
+// Problem is an error that the client may see.
+type Problem struct {
+	Status  int
+	Code    string // stable and machine-readable
+	Message string
+}
+
+func (p *Problem) Error() string { return p.Code }
 
 type ctxKey struct{}
 
@@ -47,11 +74,30 @@ func WriteError(w http.ResponseWriter, r *http.Request, status int, code, messag
 	WriteJSON(w, status, map[string]Error{"error": {code, message, RequestID(r.Context())}})
 }
 
-// NewHandler serves the routes. Unknown paths and methods get the standard error body.
-func NewHandler(log *slog.Logger, routes []Route) http.Handler {
+// NewHandler serves the routes behind the guard. Requests that change something and
+// come from another website are refused. Unknown paths get the standard error body.
+func NewHandler(log *slog.Logger, guard Guard, routes []Route) http.Handler {
 	mux := http.NewServeMux()
+	crossOrigin := http.NewCrossOriginProtection()
 	for _, rt := range routes {
-		mux.HandleFunc(rt.Pattern, rt.Handler)
+		handler := guard(rt.Access, rt.Handler)
+		mux.HandleFunc(rt.Pattern, func(w http.ResponseWriter, r *http.Request) {
+			err := crossOrigin.Check(r)
+			if err != nil {
+				err = &Problem{http.StatusForbidden, "CROSS_ORIGIN", "This request came from another website."}
+			} else {
+				err = handler(w, r)
+			}
+			if err == nil {
+				return
+			}
+			var problem *Problem
+			if !errors.As(err, &problem) {
+				log.ErrorContext(r.Context(), "request failed", "request_id", RequestID(r.Context()), "error", err)
+				problem = &Problem{http.StatusInternalServerError, "INTERNAL_ERROR", "Something went wrong."}
+			}
+			WriteError(w, r, problem.Status, problem.Code, problem.Message)
+		})
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -60,6 +106,7 @@ func NewHandler(log *slog.Logger, routes []Route) http.Handler {
 		r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, id))
 		w.Header().Set("X-Request-ID", id)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 		rec := &recorder{ResponseWriter: w}
 		handler, pattern := mux.Handler(r)
 

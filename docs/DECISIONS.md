@@ -154,7 +154,7 @@ without it passes the storage proof. Inventory: `docs/licences/README.md`.
 Anyone who receives an image must be offered the source of its GPL system packages.
 A lawyer should confirm the policy before the product is handed to customers.
 
-## ADR-013: Tenant separation in PostgreSQL — Proposed
+## ADR-013: Tenant separation in PostgreSQL — Accepted (owner, 2026-12-25)
 **Decision.** Two database roles. `dms_owner` owns the schema and is used only by
 migrations. `dms_app` is used by the DMS, owns nothing and is subject to Row Level
 Security. Go code reaches tenant data only through `DB.InTenant`, which sets the tenant
@@ -166,3 +166,25 @@ connection pool; tests cover this, and they fail when the protection is removed.
 **Consequence.** Every tenant query runs in a transaction. Platform functions that work
 across tenants, such as creating one, need their own narrow way in; designed in M2.
 Row Level Security is the second layer. Queries still filter by tenant themselves.
+
+## ADR-014: Login, sessions and tenant administration — Proposed
+**Decision.**
+- *Tenant.* The host name selects it: `https://acme.dms.example`. It gives no rights.
+- *Login.* Code flow with PKCE and nonce, handled by the API. The DMS identifies itself
+  to Keycloak with a signed statement instead of a password. One setting, `DMS_SECRET`,
+  is the source of that key and of the key that encrypts refresh tokens.
+- *Session.* A random token in a cookie (HttpOnly, SameSite=Lax, `__Host-`). PostgreSQL
+  holds only its hash. A session ends after 12 hours, or after 2 hours without use.
+- *Disabled users.* The DMS status counts at the next request. A change made only in
+  Keycloak counts after 5 minutes at most, because sessions are confirmed there that often.
+- *Keycloak down.* No new logins; running sessions continue for one hour.
+- *Accounts.* Nobody gets one by logging in. An invitation creates the account in
+  Keycloak, so its permanent ID is known and the email address is never used for matching.
+  Only administrators change email addresses.
+- *Tenants.* Operators create, suspend and activate them with `tenantctl`. It has its own
+  database role and Keycloak credentials, which the public API does not have.
+**Why.** Asking Keycloak regularly replaces the back-channel logout planned earlier: it
+needs no extra public endpoint, and no lost message can keep a session alive. Without
+stored passwords per tenant there is nothing to rotate for each of them.
+**Consequence.** After a change of `DMS_SECRET` everybody logs in again and
+`tenantctl sync` must run. The web interface for operators comes in M10.

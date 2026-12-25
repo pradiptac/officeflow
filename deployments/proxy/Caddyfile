@@ -24,6 +24,10 @@ http://localhost:8080, http://*.localhost:8080 {
 	}
 }
 
+http://mail.localhost:8080 {
+	reverse_proxy mail:8025
+}
+
 # Keycloak sets its own security headers.
 http://auth.localhost:8080 {
 	reverse_proxy keycloak:8080

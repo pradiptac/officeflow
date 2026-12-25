@@ -1,10 +1,18 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.1.0
-  description: Every endpoint is listed here. A test compares this file with the code.
+  version: 0.2.0
+  description: |
+    Every endpoint is listed here. A test compares this file with the code.
+
+    The host name selects the tenant: https://acme.dms.example. An unknown or suspended
+    tenant gives 404 TENANT_NOT_FOUND. Requests that change something are refused with
+    403 CROSS_ORIGIN if a browser sends them from another website.
 servers:
-  - url: /
+  - url: https://{tenant}.dms.example
+    variables: { tenant: { default: acme } }
+security:
+  - session: []
 paths:
   /api/v1/system/status:
     get:
@@ -21,7 +29,72 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SystemStatus" }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/auth/login:
+    get:
+      operationId: login
+      summary: Send the browser to the login page of the tenant
+      security: []
+      parameters:
+        - name: return_to
+          in: query
+          description: Path on this website to open after the login; anything else leads to the start page
+          schema: { type: string, default: / }
+      responses:
+        "303":
+          description: To Keycloak, or to /?sign_in=unavailable if it does not work
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/auth/callback:
+    get:
+      operationId: loginCallback
+      summary: Return address for Keycloak, not for direct use
+      security: []
+      parameters:
+        - { name: state, in: query, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+      responses:
+        "303":
+          description: |
+            To the wanted page with a session cookie, or to /?sign_in=REASON, where REASON
+            is expired, no_account or unavailable
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: End the session here and in Keycloak
+      description: Works without a session too.
+      security: []
+      responses:
+        "303":
+          description: To the start page
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/me:
+    get:
+      operationId: getMe
+      summary: The logged-in user and the tenant
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401":
+          description: NOT_LOGGED_IN
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: IDENTITY_UNAVAILABLE, Keycloak could not confirm the login for over an hour
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        default: { $ref: "#/components/responses/Error" }
 components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-dms_session
+      description: Without the prefix on http://localhost
   headers:
     RequestID:
       description: Identifies the request in the logs
@@ -33,6 +106,23 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    Me:
+      type: object
+      required: [user, tenant]
+      properties:
+        user:
+          type: object
+          required: [id, email, name]
+          properties:
+            id: { type: string, format: uuid }
+            email: { type: string, format: email }
+            name: { type: string, description: May be empty }
+        tenant:
+          type: object
+          required: [slug, name]
+          properties:
+            slug: { type: string }
+            name: { type: string }
     SystemStatus:
       type: object
       required: [status]

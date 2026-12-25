@@ -16,6 +16,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/identity"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 )
@@ -37,7 +38,7 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 			documented = append(documented, strings.ToUpper(method)+" "+path)
 		}
 	}
-	for _, r := range publicRoutes(health.NewMonitor(quiet, time.Second)) {
+	for _, r := range routes(health.NewMonitor(quiet, time.Second), &identity.Service{}) {
 		served = append(served, r.Pattern)
 	}
 	slices.Sort(documented)
@@ -79,8 +80,10 @@ func TestStatusEndpoints(t *testing.T) {
 			defer cancel()
 			go m.Run(ctx, time.Hour)
 			synctest.Wait()
+			users := &identity.Service{}
+			public := httpapi.NewHandler(quiet, users.Guard, routes(m, users))
 
-			code, body := get(t, httpapi.NewHandler(quiet, publicRoutes(m)), "/api/v1/system/status")
+			code, body := get(t, public, "/api/v1/system/status")
 			if code != 200 || len(body) != 1 || body["status"] != tc.status {
 				t.Errorf("public: %d %v, want only status %s", code, body, tc.status)
 			}
@@ -90,7 +93,7 @@ func TestStatusEndpoints(t *testing.T) {
 			if code, _ := get(t, internalHandler(m), "/healthz"); code != 204 {
 				t.Errorf("healthz: %d", code)
 			}
-			if code, _ := get(t, httpapi.NewHandler(quiet, publicRoutes(m)), "/readyz"); code != 404 {
+			if code, _ := get(t, public, "/readyz"); code != 404 {
 				t.Errorf("readyz is reachable on the public address: %d", code)
 			}
 		})

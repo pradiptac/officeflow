@@ -17,10 +17,12 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/identity"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
+	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
 
 const (
@@ -71,7 +73,8 @@ func run() error {
 	go func() { monitor.Run(ctx, checkInterval); close(checksDone) }()
 	defer func() { stop(); <-checksDone }() // before the connections above are closed
 
-	public := newServer(cfg.ListenAddr, httpapi.NewHandler(log, publicRoutes(monitor)))
+	users := identity.New(db, tenancy.NewDirectory(db, cfg.BaseURL), cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
+	public := newServer(cfg.ListenAddr, httpapi.NewHandler(log, users.Guard, routes(monitor, users)))
 	internal := newServer(cfg.InternalAddr, internalHandler(monitor))
 	failed := make(chan error, 2)
 	for _, s := range []*http.Server{public, internal} {
@@ -106,14 +109,16 @@ func newServer(addr string, h http.Handler) *http.Server {
 	}
 }
 
-// publicRoutes must match api/openapi/openapi.yaml; a test compares them.
-func publicRoutes(m *health.Monitor) []httpapi.Route {
-	return []httpapi.Route{
-		{Pattern: "GET /api/v1/system/status", Handler: func(w http.ResponseWriter, _ *http.Request) {
+// routes must match api/openapi/openapi.yaml; a test compares them.
+func routes(m *health.Monitor, users *identity.Service) []httpapi.Route {
+	return append(users.Routes(), httpapi.Route{
+		Pattern: "GET /api/v1/system/status", Access: httpapi.Public,
+		Handler: func(w http.ResponseWriter, _ *http.Request) error {
 			// Only the overall state: which services run behind it is nobody's business.
 			httpapi.WriteJSON(w, http.StatusOK, map[string]health.Status{"status": m.Report().Status})
-		}},
-	}
+			return nil
+		},
+	})
 }
 
 func internalHandler(m *health.Monitor) http.Handler {

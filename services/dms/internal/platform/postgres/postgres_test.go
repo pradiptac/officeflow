@@ -5,101 +5,17 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/url"
-	"os"
-	"strconv"
 	"sync"
 	"testing"
 	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
-	_ "github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/testdb"
 	"github.com/pradiptac/officeflow/services/dms/migrations"
 )
-
-// testDB is a fresh, migrated database on the server started by "make test".
-type testDB struct {
-	owner  *sql.DB
-	urlFor func(role string) string
-}
-
-func newDB(t *testing.T) testDB {
-	t.Helper()
-	admin := os.Getenv("DMS_TEST_ADMIN_URL")
-	if admin == "" {
-		t.Fatal("DMS_TEST_ADMIN_URL is not set; run the tests with: make test")
-	}
-	base, err := url.Parse(admin)
-	if err != nil {
-		t.Fatal("DMS_TEST_ADMIN_URL is not valid")
-	}
-	password, _ := base.User.Password() // the test server uses one password for all roles
-	name := "test_" + uuid.NewV4().String()
-	urlFor := func(role string) string {
-		u := *base
-		u.User = url.UserPassword(role, password)
-		u.Path = "/" + name
-		return u.String()
-	}
-	server := openSQL(t, admin)
-	if _, err := server.Exec(fmt.Sprintf(`CREATE DATABASE %q OWNER dms_owner`, name)); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if _, err := server.Exec(fmt.Sprintf(`DROP DATABASE %q WITH (FORCE)`, name)); err != nil {
-			t.Error(err)
-		}
-	})
-	return testDB{openSQL(t, urlFor("dms_owner")), urlFor}
-}
-
-func openSQL(t *testing.T, u string) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("pgx", u)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	return db
-}
-
-func migrated(t *testing.T) testDB {
-	t.Helper()
-	d := newDB(t)
-	if _, err := migrations.Up(t.Context(), d.owner); err != nil {
-		t.Fatal(err)
-	}
-	return d
-}
-
-func (d testDB) app(t *testing.T, maxConns int) *postgres.DB {
-	t.Helper()
-	u, err := url.Parse(d.urlFor("dms_app"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := u.Query()
-	q.Set("pool_max_conns", strconv.Itoa(maxConns))
-	u.RawQuery = q.Encode()
-	db, err := postgres.Open(t.Context(), u.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	return db
-}
-
-func (d testDB) addTenant(t *testing.T, slug string) uuid.UUID {
-	t.Helper()
-	id := uuid.NewV7()
-	if _, err := d.owner.Exec(`INSERT INTO tenants (id, slug, name) VALUES ($1, $2, $2)`, id.String(), slug); err != nil {
-		t.Fatal(err)
-	}
-	return id
-}
 
 func slugs(ctx context.Context, tx pgx.Tx) ([]string, error) {
 	rows, err := tx.Query(ctx, `SELECT slug FROM tenants`)
@@ -110,8 +26,8 @@ func slugs(ctx context.Context, tx pgx.Tx) ([]string, error) {
 }
 
 func TestMigrationsUpDownUp(t *testing.T) {
-	d := newDB(t)
-	p, err := migrations.NewProvider(d.owner)
+	d := testdb.Empty(t)
+	p, err := migrations.NewProvider(d.Owner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,13 +43,13 @@ func TestMigrationsUpDownUp(t *testing.T) {
 }
 
 func TestParallelMigrationsApplyOnce(t *testing.T) {
-	d := newDB(t)
+	d := testdb.Empty(t)
 	var total int
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for range 3 {
 		wg.Go(func() {
-			n, err := migrations.Up(t.Context(), d.owner)
+			n, err := migrations.Up(t.Context(), d.Owner)
 			if err != nil {
 				t.Error(err)
 			}
@@ -144,7 +60,7 @@ func TestParallelMigrationsApplyOnce(t *testing.T) {
 	}
 	wg.Wait()
 	var want int
-	if err := d.owner.QueryRow(`SELECT count(*) FROM goose_db_version WHERE version_id > 0`).Scan(&want); err != nil {
+	if err := d.Owner.QueryRow(`SELECT count(*) FROM goose_db_version WHERE version_id > 0`).Scan(&want); err != nil {
 		t.Fatal(err)
 	}
 	if total != want || want == 0 {
@@ -153,10 +69,10 @@ func TestParallelMigrationsApplyOnce(t *testing.T) {
 }
 
 func TestTenantSeesOnlyItself(t *testing.T) {
-	d := migrated(t)
-	a, b := d.addTenant(t, "tenant-a"), d.addTenant(t, "tenant-b")
+	d := testdb.Migrated(t)
+	a, b := d.AddTenant(t, "tenant-a"), d.AddTenant(t, "tenant-b")
 	// One connection, so every transaction reuses the one before it.
-	db := d.app(t, 1)
+	db := d.App(t, 1)
 
 	for id, want := range map[uuid.UUID][]string{a: {"tenant-a"}, b: {"tenant-b"}, uuid.NewV7(): nil} {
 		err := db.InTenant(t.Context(), id, func(tx pgx.Tx) error {
@@ -189,11 +105,11 @@ func TestTenantSeesOnlyItself(t *testing.T) {
 }
 
 func TestNoTenantMeansNoData(t *testing.T) {
-	d := migrated(t)
-	a := d.addTenant(t, "tenant-a")
-	db := d.app(t, 4)
+	d := testdb.Migrated(t)
+	a := d.AddTenant(t, "tenant-a")
+	db := d.App(t, 4)
 	// The pool must not hand the tenant of one request to the next one.
-	single := d.app(t, 1)
+	single := d.App(t, 1)
 	for _, fail := range []error{nil, errors.New("rolled back")} {
 		if err := single.InTenant(t.Context(), a, func(pgx.Tx) error { return fail }); !errors.Is(err, fail) {
 			t.Fatal(err)
@@ -210,7 +126,7 @@ func TestNoTenantMeansNoData(t *testing.T) {
 	}
 
 	// The same connection before, during and after a tenant transaction.
-	raw := openSQL(t, d.urlFor("dms_app"))
+	raw := testdb.Connect(t, d.URL("dms_app"))
 	raw.SetMaxOpenConns(1)
 	count := func(want int, when string, q interface {
 		QueryRow(string, ...any) *sql.Row
@@ -239,13 +155,13 @@ func TestNoTenantMeansNoData(t *testing.T) {
 }
 
 func TestTenantDoesNotLeakBetweenParallelRequests(t *testing.T) {
-	d := migrated(t)
+	d := testdb.Migrated(t)
 	ids := map[string]uuid.UUID{}
 	for i := range 4 {
 		slug := fmt.Sprintf("tenant-%d", i)
-		ids[slug] = d.addTenant(t, slug)
+		ids[slug] = d.AddTenant(t, slug)
 	}
-	db := d.app(t, 3)
+	db := d.App(t, 3)
 	var wg sync.WaitGroup
 	for range 25 {
 		for slug, id := range ids {
@@ -267,9 +183,9 @@ func TestTenantDoesNotLeakBetweenParallelRequests(t *testing.T) {
 }
 
 func TestPrivilegedRolesAreRefused(t *testing.T) {
-	d := migrated(t)
+	d := testdb.Migrated(t)
 	for _, role := range []string{"dms_owner", "postgres"} {
-		db, err := postgres.Open(t.Context(), d.urlFor(role))
+		db, err := postgres.Open(t.Context(), d.URL(role))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -278,15 +194,15 @@ func TestPrivilegedRolesAreRefused(t *testing.T) {
 		}
 		db.Close()
 	}
-	if err := d.app(t, 4).Ping(t.Context()); err != nil {
+	if err := d.App(t, 4).Ping(t.Context()); err != nil {
 		t.Errorf("dms_app: %v", err)
 	}
 }
 
 // Guards every future migration: a new table without protection fails here.
 func TestEveryTableHasRowLevelSecurity(t *testing.T) {
-	d := migrated(t)
-	rows, err := d.owner.Query(`
+	d := testdb.Migrated(t)
+	rows, err := d.Owner.Query(`
 		SELECT c.relname FROM pg_class c
 		WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p') AND c.relname <> 'goose_db_version'
 		  AND (NOT c.relrowsecurity OR NOT EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = c.oid))`)
@@ -307,9 +223,9 @@ func TestEveryTableHasRowLevelSecurity(t *testing.T) {
 }
 
 func TestAppRoleCannotChangeTenantsOrSchema(t *testing.T) {
-	d := migrated(t)
-	a := d.addTenant(t, "tenant-a")
-	db := d.app(t, 4)
+	d := testdb.Migrated(t)
+	a := d.AddTenant(t, "tenant-a")
+	db := d.App(t, 4)
 	for _, stmt := range []string{
 		`UPDATE tenants SET status = 'active'`,
 		`DELETE FROM tenants`,
@@ -338,5 +254,99 @@ func TestOpenWorksWhileDatabaseIsDown(t *testing.T) {
 	defer cancel()
 	if db.Ping(ctx) == nil {
 		t.Fatal("expected an error")
+	}
+}
+
+func TestFindActiveTenant(t *testing.T) {
+	d := testdb.Migrated(t)
+	a := d.AddTenant(t, "tenant-a")
+	d.AddTenant(t, "tenant-b")
+	d.Exec(t, `UPDATE tenants SET status = 'suspended' WHERE slug = 'tenant-b'`)
+	db := d.App(t, 1)
+	if id, name, err := db.FindActiveTenant(t.Context(), "tenant-a"); err != nil || id != a || name != "tenant-a" {
+		t.Errorf("got %s %q, %v", id, name, err)
+	}
+	for _, slug := range []string{"tenant-b", "nothing", "tenant-_", "%", ""} {
+		if _, _, err := db.FindActiveTenant(t.Context(), slug); !errors.Is(err, postgres.ErrNoTenant) {
+			t.Errorf("%q: got %v", slug, err)
+		}
+	}
+}
+
+// For every table with a tenant: rows of another tenant cannot be read, changed, removed or added.
+func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
+	d := testdb.Migrated(t)
+	a, b := d.AddTenant(t, "tenant-a"), d.AddTenant(t, "tenant-b")
+	user := uuid.NewV7()
+	d.Exec(t, `INSERT INTO users (id, tenant_id, email) VALUES ($1, $2, 'b@example.org')`, user.String(), b.String())
+	d.Exec(t, `INSERT INTO identity_links (tenant_id, issuer, subject, user_id) VALUES ($1, 'i', 's', $2)`, b.String(), user.String())
+	d.Exec(t, `INSERT INTO sessions (id, tenant_id, user_id, token_hash, refresh_token, expires_at, next_check_at)
+		VALUES ($2, $1, $2, sha256('x'), 'x', now(), now())`, b.String(), user.String())
+	d.Exec(t, `INSERT INTO audit_logs (id, tenant_id, actor_kind, action, resource_type, resource_id, outcome, request_id)
+		VALUES ($2, $1, 'system', 'a', 'r', '1', 'success', '')`, b.String(), user.String())
+
+	rows, err := d.Owner.Query(`SELECT table_name FROM information_schema.columns
+		WHERE table_schema = 'public' AND column_name = 'tenant_id'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	db, tables := d.App(t, 2), 0
+	for rows.Next() {
+		var table string
+		if err := rows.Scan(&table); err != nil {
+			t.Fatal(err)
+		}
+		tables++
+		if d.Count(t, `SELECT count(*) FROM `+table) == 0 {
+			t.Errorf("%s: this test has no row for it, add one", table)
+		}
+		for _, stmt := range []string{
+			`SELECT 1 FROM ` + table,
+			`UPDATE ` + table + ` SET tenant_id = current_tenant_id()`,
+			`DELETE FROM ` + table,
+		} {
+			err := db.InTenant(t.Context(), a, func(tx pgx.Tx) error {
+				tag, err := tx.Exec(t.Context(), stmt)
+				if err == nil && tag.RowsAffected() != 0 {
+					t.Errorf("tenant A reached %d rows of tenant B: %s", tag.RowsAffected(), stmt)
+				}
+				return nil // a refused statement is fine too
+			})
+			if err != nil && !errors.Is(err, pgx.ErrTxCommitRollback) {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil || tables < 4 {
+		t.Fatalf("%d tables, %v", tables, err)
+	}
+	err = db.InTenant(t.Context(), a, func(tx pgx.Tx) error {
+		_, err := tx.Exec(t.Context(), `INSERT INTO users (id, tenant_id, email) VALUES ($1, $2, 'x@example.org')`, uuid.NewV7().String(), b.String())
+		return err
+	})
+	if err == nil {
+		t.Error("tenant A added a user to tenant B")
+	}
+}
+
+func TestAuditLogCannotBeChanged(t *testing.T) {
+	d := testdb.Migrated(t)
+	a := d.AddTenant(t, "tenant-a")
+	db := d.App(t, 1)
+	for stmt, allowed := range map[string]bool{
+		`INSERT INTO audit_logs (id, tenant_id, actor_kind, action, resource_type, resource_id, outcome, request_id)
+			VALUES (gen_random_uuid(), current_tenant_id(), 'system', 'a', 'r', '1', 'success', '')`: true,
+		`UPDATE audit_logs SET action = 'x'`: false,
+		`DELETE FROM audit_logs`:             false,
+		`TRUNCATE audit_logs`:                false,
+	} {
+		err := db.InTenant(t.Context(), a, func(tx pgx.Tx) error {
+			_, err := tx.Exec(t.Context(), stmt)
+			return err
+		})
+		if (err == nil) != allowed {
+			t.Errorf("%s: %v", stmt, err)
+		}
 	}
 }

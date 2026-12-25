@@ -68,7 +68,8 @@ decisions.
    issuer is never taken from a token.
 2. The API does the OIDC login (code flow with PKCE) and keeps the tokens. The browser
    gets only a session cookie (Secure, HttpOnly, SameSite).
-3. Each request checks session, user status and tenant membership in PostgreSQL.
+3. Each request checks session, user status and tenant in PostgreSQL. Every 5 minutes
+   the API also asks Keycloak whether the login is still valid.
 4. Each database transaction sets the tenant. Queries filter by tenant, and Row Level
    Security refuses rows of other tenants if a query forgets to. The application's
    database role cannot bypass it.
@@ -113,7 +114,7 @@ sequenceDiagram
 | OpenCloud crashes | that tenant has no file access; accepted uploads survive | proven, `poc/s3-storage` |
 | OpenCloud answers with an error | retry, including 401; never treated as "file is gone" | proven, `poc/events` |
 | File missing, unknown or changed | reconciliation reports it by file ID | proven, `poc/events` |
-| Keycloak down | no new logins; how long sessions continue is decided in M2 | planned |
+| Keycloak down | no new logins; running sessions continue for one hour (ADR-014) | tested |
 | Solr down | search is unavailable; documents still work | planned |
 | Valkey down | slower; rate limits fail closed for login and public links | planned |
 | Restore from backup | reconcile files, then repeat later destructions (ADR-010) | restore proven, `poc/tenant-lifecycle` |

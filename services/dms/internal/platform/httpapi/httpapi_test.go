@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -10,17 +11,33 @@ import (
 	"testing"
 )
 
-func serve(t *testing.T, method, target string) (*httptest.ResponseRecorder, Error, string) {
+func serve(t *testing.T, method, target string, headers ...string) (*httptest.ResponseRecorder, Error, string) {
 	t.Helper()
 	var logs bytes.Buffer
-	h := NewHandler(slog.New(slog.NewJSONHandler(&logs, nil)), []Route{
-		{"GET /things/{id}", func(w http.ResponseWriter, r *http.Request) {
+	guard := func(access Access, h Handler) Handler {
+		if access == Public {
+			return h
+		}
+		return func(http.ResponseWriter, *http.Request) error { return &Problem{401, "NOT_LOGGED_IN", "Log in."} }
+	}
+	h := NewHandler(slog.New(slog.NewJSONHandler(&logs, nil)), guard, []Route{
+		{"GET /things/{id}", Public, func(w http.ResponseWriter, r *http.Request) error {
 			WriteJSON(w, http.StatusOK, r.PathValue("id"))
+			return nil
 		}},
-		{"GET /panic", func(http.ResponseWriter, *http.Request) { panic("boom") }},
+		{"POST /change", Public, func(w http.ResponseWriter, _ *http.Request) error {
+			w.WriteHeader(http.StatusNoContent)
+			return nil
+		}},
+		{"GET /panic", Public, func(http.ResponseWriter, *http.Request) error { panic("boom") }},
+		{"GET /fails", Public, func(http.ResponseWriter, *http.Request) error { return errors.New("boom") }},
+		{Pattern: "GET /forgotten", Handler: func(http.ResponseWriter, *http.Request) error { panic("reached") }},
 	})
 	req := httptest.NewRequestWithContext(t.Context(), method, target, nil)
 	req.Header.Set("X-Request-ID", "forged")
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	var body struct{ Error Error }
@@ -42,6 +59,8 @@ func TestRouting(t *testing.T) {
 		{"POST", "/things/1", 405, "METHOD_NOT_ALLOWED"},
 		{"GET", "/nothing", 404, "NOT_FOUND"},
 		{"GET", "/panic", 500, "INTERNAL_ERROR"},
+		{"GET", "/fails", 500, "INTERNAL_ERROR"},
+		{"GET", "/forgotten", 401, "NOT_LOGGED_IN"},
 	} {
 		w, e, _ := serve(t, tc.method, tc.target)
 		if w.Code != tc.status || e.Code != tc.code {
@@ -70,5 +89,23 @@ func TestLogsContainNoPathOrQuery(t *testing.T) {
 	}
 	if strings.Contains(logs, "secret") {
 		t.Errorf("log contains request values: %s", logs)
+	}
+}
+
+func TestChangesFromOtherWebsitesAreRefused(t *testing.T) {
+	for _, tc := range []struct {
+		headers []string
+		status  int
+	}{
+		{nil, 204}, // not a browser
+		{[]string{"Sec-Fetch-Site", "same-origin"}, 204},
+		{[]string{"Sec-Fetch-Site", "cross-site"}, 403},
+		{[]string{"Sec-Fetch-Site", "same-site"}, 403}, // for example another tenant
+		{[]string{"Origin", "https://evil.example"}, 403},
+		{[]string{"Origin", "http://example.com"}, 204}, // the host of the test request
+	} {
+		if w, _, _ := serve(t, "POST", "/change", tc.headers...); w.Code != tc.status {
+			t.Errorf("%v: got %d, want %d", tc.headers, w.Code, tc.status)
+		}
 	}
 }

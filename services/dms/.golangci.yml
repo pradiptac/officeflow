@@ -4,7 +4,7 @@ linters:
   enable: [bodyclose, contextcheck, errorlint, gosec, misspell, noctx, revive, rowserrcheck, sqlclosecheck, unconvert, unparam]
   exclusions:
     rules:
-      - path: _test\.go
+      - path: _test\.go|internal/platform/testdb/
         linters: [noctx]
 formatters:
   enable: [gofmt, goimports]
