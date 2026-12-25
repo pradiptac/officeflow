@@ -328,6 +328,13 @@ a.open(f"http://smoke-a.{HOST}/api/v1/documents{here}/versions/1/content")
 check(a.raw == sent[first["id"]], "the first version is unchanged")
 check(a.api("smoke-a", "DELETE", f"/documents{here}")[0] == 204 and get(user, here)[0] == 404 and load(first)[0] == 409, "in the trash nobody can load it")
 check(a.api("smoke-a", "POST", f"/documents{here}/restore")[0] == 204 and load(first, user) == (200, b"second"), "and restored it is back")
+a.api("smoke-a", "PATCH", f"/documents{here}", {"revision": get(a, here)[1]["revision"], "department_id": None})
+apart = get(user, here)[0]
+shared = a.api("smoke-a", "POST", f"/documents{here}/shares", {"user_id": me})[0]
+check((apart, shared, load(first, user)) == (404, 204, (200, b"second")) and get(user, "?shared=with_me")[1]["documents"][0]["id"] == first["document_id"],
+      "somebody it is shared with finds and loads it", (apart, shared))
+share = get(a, f"{here}/shares")[1]["shares"][0]["id"]
+check(a.api("smoke-a", "DELETE", f"/documents{here}/shares/{share}")[0] == 204 and get(user, here)[0] == 404 and load(first, user)[0] == 404, "and no longer when the sharing stops")
 first = settle(upload(os.urandom(8 << 20), "Bericht.pdf"))  # with one version, for the checks below
 
 print("\n## Quota and daily check")

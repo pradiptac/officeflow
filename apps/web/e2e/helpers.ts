@@ -50,7 +50,8 @@ export async function accept(browser: Browser, tenant: string, email: string, fi
 export async function choose(page: Page, person: string, label = "Person") {
   const field = page.getByLabel(label, { exact: true });
   await field.fill(person);
-  await expect(page.locator(`datalist option[value="${person}"]`)).toBeAttached();
+  const list = await field.getAttribute("list"); // a page can have several of these fields
+  await expect(page.locator(`datalist[id="${list}"] option[value="${person}"]`)).toBeAttached();
 }
 
 export const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name });
@@ -59,6 +60,7 @@ export const tab = (page: Page, name: string) => page.getByRole("navigation", { 
 export async function open(page: Page, link: Locator, heading: string) {
   await link.click();
   await expect(page.getByRole("heading", { name: heading, level: 1, exact: true })).toBeVisible();
+  await expect(page.locator("h1")).toHaveCount(1); // the previous page is really gone
 }
 export const openTab = (page: Page, name: string) => open(page, tab(page, name), name);
 export const openItem = (page: Page, name: string) => open(page, page.getByRole("main").getByRole("link", { name, exact: true }), name);

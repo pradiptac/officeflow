@@ -50,13 +50,17 @@ M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`)
 - Settings for document numbers, codes for departments, newest documents on the start page.
 - Safe preview for images, PDF and text; owners can add versions without another permission.
 
+## Done in M4, part C
+- Sharing with people, groups and departments: to view or to edit, with an optional last day
+  (ADR-020). "Shared with me" and "Shared by me".
+
 ## Blockers
-None.
+- ADR-020 waits for the approval of the owner.
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-Part C of M4: sharing documents with people and groups, and "Shared with me".
+M5: templates and tags, after the approval of ADR-020.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.6.0
+  version: 0.7.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -371,6 +371,7 @@ paths:
         - { $ref: "#/components/parameters/limit" }
         - { $ref: "#/components/parameters/cursor" }
         - { name: owner, in: query, description: Only the own documents, schema: { enum: [me] } }
+        - { name: shared, in: query, description: "with_me: documents of others that are shared with the user; by_me: documents that the user has shared", schema: { enum: [with_me, by_me] } }
         - { name: department, in: query, description: "Only this department, without those below it", schema: { type: string, format: uuid } }
         - { name: q, in: query, description: Part of the title or number, schema: { type: string } }
         - { name: trash, in: query, description: "true: only documents in the trash that the user may restore", schema: { type: boolean, default: false } }
@@ -539,6 +540,59 @@ paths:
           description: The content with its own type, only for pages of the same website
           content: { "*/*": { schema: { type: string, format: binary } } }
         "304": { description: The browser has this file already }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/shares:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: listShares
+      summary: With whom a document is shared
+      description: Only for people who may manage the document. Shares that have ended are left out.
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shares]
+                properties:
+                  shares: { type: array, items: { $ref: "#/components/schemas/Share" } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: shareDocument
+      summary: Share a document with a person, a group or a department
+      description: |
+        Only for people who may manage the document. Whoever it is shared with can see and
+        download it, also if it is confidential, unless a role denies it. Sharing again with
+        the same person, group or department replaces the earlier share. A department means
+        its own members, not those of departments below it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Exactly one of user_id, group_id and department_id
+              properties:
+                user_id: { type: [string, "null"], format: uuid }
+                group_id: { type: [string, "null"], format: uuid }
+                department_id: { type: [string, "null"], format: uuid }
+                can_edit: { type: boolean, default: false, description: "Also change title and description, and add versions" }
+                expires_at: { type: [string, "null"], format: date-time }
+      responses:
+        "204": { description: Shared }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/shares/{share}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+      - { name: share, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: unshareDocument
+      summary: Stop sharing
+      description: Only for people who may manage the document. It counts at once.
+      responses:
+        "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/document-settings:
     get:
@@ -765,6 +819,17 @@ components:
       properties:
         documents: { type: array, items: { $ref: "#/components/schemas/Document" } }
         next_cursor: { type: [string, "null"], description: "null: this was the last page" }
+    Share:
+      type: object
+      required: [id, kind, with, can_edit, expires_at, created_by, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { enum: [user, group, department] }
+        with: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }
+        can_edit: { type: boolean }
+        expires_at: { type: [string, "null"], format: date-time }
+        created_by: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }
+        created_at: { type: string, format: date-time }
     DocumentSettings:
       type: object
       required: [company_code, number_format, time_zone, financial_year_start]

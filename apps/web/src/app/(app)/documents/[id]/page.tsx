@@ -6,14 +6,15 @@ import { ApiButton, ApiForm } from "@/components/api-form";
 import { LocalDate } from "@/components/local-date";
 import { PersonField } from "@/components/person-field";
 import { Preview } from "@/components/preview";
+import { ShareFields } from "@/components/share-fields";
 import styles from "@/components/ui.module.css";
 import { VersionForm } from "@/components/uploads";
-import { load } from "@/lib/api";
+import { load, loadAll } from "@/lib/api";
 import { classifications, listPath } from "@/lib/documents";
 import { signedIn } from "@/lib/me";
 import { size } from "@/lib/storage";
 import { inTreeOrder } from "@/lib/tree";
-import type { Department, Document, Version } from "@/lib/types";
+import type { Department, Document, Group, Share, Version } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Document" };
 
@@ -47,8 +48,12 @@ export default async function DocumentPage({ params, searchParams }: Props) {
       </>
     );
   }
+  const [{ shares }, groups] = document.can_manage
+    ? await Promise.all([load<{ shares: Share[] }>(`${path}/shares`), loadAll<"groups", Group>("/groups", "groups")])
+    : [{ shares: [] }, []];
+  const tree = inTreeOrder(departments);
   const old = shown.number !== document.version.number;
-  const places = inTreeOrder(departments).filter((d) => d.can_create || d.id === department?.id);
+  const places = tree.filter((d) => d.can_create || d.id === department?.id);
   return (
     <>
       <Link href={listPath({ place: department?.id })} className={styles.back}>{department?.name ?? "All documents"}</Link>
@@ -92,6 +97,37 @@ export default async function DocumentPage({ params, searchParams }: Props) {
         </ul>
       </section>
 
+      {document.can_manage && (
+        <section className={styles.section}>
+          <h2>Shared with</h2>
+          {shares.length === 0 ? (
+            <p className={styles.empty}>Not shared with anyone.</p>
+          ) : (
+            <ul className={styles.list}>
+              {shares.map((s) => (
+                <li key={s.id} className={styles.row}>
+                  <span className={styles.what}>
+                    {shareName(s)}
+                    <small>
+                      Shared by {s.created_by.name}, <LocalDate value={s.created_at} />
+                      {s.expires_at && <>, until <LocalDate value={s.expires_at} /></>}
+                    </small>
+                  </span>
+                  <span className={styles.mark}>{s.can_edit ? "Can edit" : "Can view"}</span>
+                  <ApiButton method="DELETE" path={`${path}/shares/${s.id}`} label="Stop sharing" about={shareName(s)} question={`Stop sharing ${title} with ${shareName(s)}?`} />
+                </li>
+              ))}
+            </ul>
+          )}
+          <Fold title="Share this document">
+            <ApiForm method="POST" path={`${path}/shares`} submit="Share" done="Shared.">
+              <ShareFields groups={groups} departments={tree.map(({ id, path }) => ({ id, path }))} />
+              <p>They can also download it. Nobody gets an email yet, so tell them yourself.</p>
+            </ApiForm>
+          </Fold>
+        </section>
+      )}
+
       {(document.can_edit || document.can_manage) && (
         <section className={styles.section}>
           <h2>Change</h2>
@@ -130,7 +166,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
                       <option value="confidential">Confidential: only owner, managers and people with a role</option>
                     </select>
                   </label>
-                  <p>The number stays the same. You may lose access yourself.</p>
+                  <p>The number stays the same. People it is shared with keep their access. You may lose yours.</p>
                 </ApiForm>
               </Fold>
               <Fold title="Give it to another owner">
@@ -157,6 +193,8 @@ export default async function DocumentPage({ params, searchParams }: Props) {
     </>
   );
 }
+
+const shareName = (s: Share) => (s.kind === "group" ? `Group ${s.with.name}` : s.kind === "department" ? `Members of ${s.with.name}` : s.with.name);
 
 function Fold({ title, children }: { title: string; children: ReactNode }) {
   return (

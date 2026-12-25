@@ -49,6 +49,9 @@ func (s *Service) Routes() []httpapi.Route {
 		{Pattern: "POST /api/v1/documents/{id}/versions", Handler: s.addVersion},
 		{Pattern: "GET /api/v1/documents/{id}/versions/{number}/content", Handler: s.download},
 		{Pattern: "GET /api/v1/documents/{id}/versions/{number}/preview", Handler: s.preview},
+		{Pattern: "GET /api/v1/documents/{id}/shares", Handler: s.listShares},
+		{Pattern: "POST /api/v1/documents/{id}/shares", Handler: s.share},
+		{Pattern: "DELETE /api/v1/documents/{id}/shares/{share}", Handler: s.unshare},
 		{Pattern: "GET /api/v1/document-settings", Handler: s.getSettings},
 		{Pattern: "PUT /api/v1/document-settings", Handler: s.setSettings},
 	}
@@ -59,11 +62,12 @@ func problem(status int, code, message string) *httpapi.Problem {
 }
 
 var (
-	errForbidden   = problem(http.StatusForbidden, "FORBIDDEN", "You do not have permission to do this.")
-	errInTrash     = problem(http.StatusConflict, "DOCUMENT_IN_TRASH", "This document is in the trash. Restore it first.")
-	errChanged     = problem(http.StatusConflict, "CHANGED_MEANWHILE", "Somebody else has changed this document. Load it again.")
-	errNoPreview   = problem(http.StatusUnsupportedMediaType, "NO_PREVIEW", "This type of file can only be downloaded.")
-	errUploadEnded = problem(http.StatusConflict, "UPLOAD_NOT_USABLE", "This upload was refused or not finished. Upload the file again.")
+	errForbidden     = problem(http.StatusForbidden, "FORBIDDEN", "You do not have permission to do this.")
+	errInTrash       = problem(http.StatusConflict, "DOCUMENT_IN_TRASH", "This document is in the trash. Restore it first.")
+	errChanged       = problem(http.StatusConflict, "CHANGED_MEANWHILE", "Somebody else has changed this document. Load it again.")
+	errTooManyShares = problem(http.StatusConflict, "TOO_MANY_SHARES", "This document is shared with too many people. Use a group instead.")
+	errNoPreview     = problem(http.StatusUnsupportedMediaType, "NO_PREVIEW", "This type of file can only be downloaded.")
+	errUploadEnded   = problem(http.StatusConflict, "UPLOAD_NOT_USABLE", "This upload was refused or not finished. Upload the file again.")
 )
 
 // call is one request inside its database transaction.
@@ -224,6 +228,16 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return httpapi.Invalid("trash must be true or false.")
 	}
+	shared := `true`
+	switch q.Get("shared") {
+	case "":
+	case "with_me":
+		shared = `d.owner_id <> $7 AND d.id IN (SELECT s.document_id FROM document_shares s WHERE ` + access.SharedWith("$1", "$7") + `)`
+	case "by_me":
+		shared = `d.id IN (SELECT s.document_id FROM document_shares s WHERE s.tenant_id = $1 AND s.created_by = $7 AND ` + access.ShareCounts + `)`
+	default:
+		return httpapi.Invalid("shared must be with_me or by_me.")
+	}
 	var owner *uuid.UUID
 	switch q.Get("owner") {
 	case "":
@@ -238,7 +252,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 		// The IDs grow with time, so this is "newest first".
 		found, err = c.find(`d.deleted_at IS `+deleted+` AND ($2::uuid IS NULL OR d.id < $2) AND ($3::uuid IS NULL OR d.department_id = $3)
 			AND ($4::uuid IS NULL OR d.owner_id = $4) AND ($5 = '' OR strpos(lower(d.title), lower($5)) > 0 OR strpos(lower(d.number), lower($5)) > 0)
-			ORDER BY d.id DESC LIMIT $6`, last, department, owner, strings.TrimSpace(q.Get("q")), limit+1)
+			AND $7::uuid IS NOT NULL AND `+shared+` ORDER BY d.id DESC LIMIT $6`, last, department, owner, strings.TrimSpace(q.Get("q")), limit+1, c.user)
 		return err
 	})
 	if err != nil {
@@ -452,6 +466,10 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 		if tag.RowsAffected() == 0 {
 			return errChanged
 		}
+		// Owners need no share. An old one would come back to life when they give the document away.
+		if _, err := c.Exec(c, `DELETE FROM document_shares WHERE tenant_id = $1 AND document_id = $2 AND user_id = $3`, c.tenant, d.ID, d.Owner.ID); err != nil {
+			return err
+		}
 		return c.audit("document.changed", d.ID, changes)
 	})
 	return noContent(w, err)
@@ -509,10 +527,14 @@ func (c call) allowed(ok bool, err error) error {
 }
 
 func (c call) checkOwner(user uuid.UUID) error {
+	return c.checkPerson(user, "The owner must be an active person of your organization.")
+}
+
+func (c call) checkPerson(user uuid.UUID, message string) error {
 	var ok bool
 	err := c.QueryRow(c, `SELECT EXISTS (SELECT FROM users WHERE tenant_id = $1 AND id = $2 AND status <> 'disabled')`, c.tenant, user).Scan(&ok)
 	if err == nil && !ok {
-		return httpapi.Invalid("The owner must be an active person of your organization.")
+		return httpapi.Invalid(message)
 	}
 	return err
 }

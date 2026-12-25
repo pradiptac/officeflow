@@ -328,5 +328,27 @@ cannot disagree. A test compares it with a slow reading of the rules above for r
 organizations.
 **Consequence.** Files are no longer loaded by file ID, only as a version of a document.
 Numbers of one series are given one after the other, which costs some milliseconds per
-document. Sharing with single people and groups follows in part C, templates, tags and more
-fields in M5.
+document. ADR-020 adds sharing with single people and groups; templates, tags and more
+fields follow in M5.
+
+## ADR-020: Sharing inside the organization — Proposed (2026-12-25)
+**Decision.** Extends ADR-019.
+- *With whom.* One document with one person, one group, or the members of one department. A
+  department means its own members, not those of the departments below it.
+- *What.* "Can view" includes download, because whoever sees a file can also copy it. "Can
+  edit" adds title, description and new versions. A share never allows to share further, to
+  hand over, to move or to delete.
+- *Who shares.* Those who may manage the document: its owner, the managers of its department
+  and those above, and people with `documents.manage`.
+- *Confidential documents* can be shared too. That is how single people get access to them.
+- *Deny wins*, as everywhere: a role that denies documents also blocks a share.
+- *Until when.* An optional last day. Stopping and the end of a share count with the next
+  request. In the trash shares are asleep; after restoring they count again.
+- *Changing hands.* Shares stay when a document moves, becomes confidential or gets a new
+  owner. Only a share with the new owner ends, so that it does not come back later.
+- *Limit.* 200 shares per document. Every share and its end are in the audit log.
+**Why.** Shares are part of the one access condition of ADR-019, so lists, single documents,
+downloads and changes cannot disagree about them.
+**Consequence.** Whoever manages the members of a group also decides who reaches documents
+shared with it. Deleting a group or department ends its shares. Links for people outside the
+organization, comments and view without download follow in M8.

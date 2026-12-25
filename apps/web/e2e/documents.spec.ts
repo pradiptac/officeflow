@@ -49,14 +49,17 @@ const frameText = (frame: Locator) => frame.contentFrame().locator("body");
 
 test("documents from upload to trash", async ({ browser }) => {
   test.setTimeout(150_000);
-  const [adaMail, bobMail, sales] = [`ada-${run}@smoke-a.example`, `bob-${run}@smoke-a.example`, `Sales ${run}`];
+  const [adaMail, bobMail, cleoMail, sales] = [`ada-${run}@smoke-a.example`, `bob-${run}@smoke-a.example`, `cleo-${run}@smoke-a.example`, `Sales ${run}`];
   command("scripts/files.sh", "add", tenant, `Company ${tenant}`, adaMail);
   const ada = await accept(browser, tenant, adaMail, "Ada");
   await openTab(ada, "People");
-  await ada.getByLabel("Email address", { exact: true }).fill(bobMail);
-  await ada.getByRole("button", { name: "Send invitation" }).click();
-  await expect(ada.getByText("Invitation sent.")).toBeVisible();
+  for (const mail of [bobMail, cleoMail]) {
+    await ada.getByLabel("Email address", { exact: true }).fill(mail);
+    await ada.getByRole("button", { name: "Send invitation" }).click();
+    await expect(row(ada, mail)).toBeVisible();
+  }
   const bob = await accept(browser, tenant, bobMail, "Bob");
+  const cleo = await accept(browser, tenant, cleoMail, "Cleo");
   await openTab(ada, "Departments");
   await ada.getByLabel("Name", { exact: true }).fill(sales);
   await ada.getByLabel("Code in document numbers").fill("SAL");
@@ -80,8 +83,8 @@ test("documents from upload to trash", async ({ browser }) => {
 
   await test.step("one file with its own title", async () => {
     await ada.getByLabel("Files").setInputFiles(file("scan0001.txt", "x"));
-    await expect(ada.getByLabel("Title")).toHaveValue(`${run} scan0001`);
-    await ada.getByLabel("Title").fill(`Contract ${run}`);
+    await expect(ada.getByLabel("Title", { exact: true })).toHaveValue(`${run} scan0001`);
+    await ada.getByLabel("Title", { exact: true }).fill(`Contract ${run}`);
     await ada.getByRole("combobox", { name: "Department" }).selectOption("");
     await ada.getByRole("button", { name: "Upload", exact: true }).click();
     await finished(ada, "5 of 5 finished.");
@@ -145,13 +148,13 @@ test("documents from upload to trash", async ({ browser }) => {
     for (const [page, title] of [[ada, `Plan A ${run}`], [second, `Plan B ${run}`]] as const) {
       await summary(page, "Title and description").click();
       await page.getByLabel("Title", { exact: true }).fill(title);
-      await page.getByLabel("Description").fill("First line\nsecond line");
+      await page.getByRole("textbox", { name: "Description" }).fill("First line\nsecond line");
       await page.getByRole("button", { name: "Save", exact: true }).click();
     }
     await expect(ada.getByRole("heading", { name: `Plan A ${run}` })).toBeVisible();
     await expect(second.getByText("Somebody else has changed this document.")).toBeVisible();
     await second.close();
-    await ada.getByLabel("Description").fill("");
+    await ada.getByRole("textbox", { name: "Description" }).fill("");
     await ada.getByRole("button", { name: "Save", exact: true }).click();
     await expect(ada.getByLabel("Details").getByText("second line")).toHaveCount(0);
   });
@@ -188,6 +191,42 @@ test("documents from upload to trash", async ({ browser }) => {
     await bob.getByLabel("File", { exact: true }).setInputFiles(file("plan v3.txt", "Version three"));
     await bob.getByRole("button", { name: "Add version" }).click();
     await expect(bob.getByRole("link", { name: "Version 3", exact: true })).toBeVisible({ timeout: 40_000 });
+  });
+
+  await test.step("share, use the share and stop sharing", async () => {
+    await ada.goto(plan); // an administrator still sees everything
+    await expect(ada.getByText("Not shared with anyone.")).toBeVisible();
+    await summary(bob, "Share this document").click();
+    await expect(bob.getByRole("heading", { name: "Shared with" })).toBeVisible();
+    await choose(bob, cleoMail);
+    await bob.getByRole("button", { name: "Share", exact: true }).click();
+    await expect(row(bob, "Cleo")).toContainText("Can view");
+    await openTab(cleo, "Documents");
+    await cleo.getByRole("link", { name: "Shared with me" }).click();
+    await openItem(cleo, `Plan A ${run}`);
+    await expect(cleo.getByRole("link", { name: "Download", exact: true })).toBeVisible();
+    await expect(cleo.locator("summary")).toHaveCount(0);
+
+    // Sharing again changes what Cleo may do.
+    await choose(bob, cleoMail);
+    await bob.getByLabel("Can also change").check();
+    await bob.getByRole("button", { name: "Share", exact: true }).click();
+    await expect(row(bob, "Cleo")).toHaveCount(1);
+    await expect(row(bob, "Cleo")).toContainText("Can edit");
+    await cleo.reload();
+    await expect(summary(cleo, "Add a new version")).toBeVisible();
+    await expect(cleo.getByRole("heading", { name: "Shared with" })).toHaveCount(0);
+
+    await row(bob, "Cleo").getByRole("button", { name: "Stop sharing" }).click();
+    await bob.getByRole("dialog").getByRole("button", { name: "Stop sharing" }).click();
+    await expect(bob.getByText("Not shared with anyone.")).toBeVisible();
+    await cleo.reload();
+    await expect(cleo.getByRole("heading", { name: "This does not exist" })).toBeVisible();
+
+    await bob.getByLabel("Share with").selectOption("a department");
+    await bob.getByLabel("Members of").selectOption({ label: sales });
+    await bob.getByRole("button", { name: "Share", exact: true }).click();
+    await expect(row(bob, `Members of ${sales}`)).toBeVisible();
   });
 
   await test.step("trash and restore", async () => {

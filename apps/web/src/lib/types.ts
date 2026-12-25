@@ -62,6 +62,16 @@ export type Document = {
   can_manage: boolean;
 };
 
+export type Share = {
+  id: string;
+  kind: "user" | "group" | "department";
+  with: { id: string; name: string };
+  can_edit: boolean;
+  expires_at: string | null;
+  created_by: { id: string; name: string };
+  created_at: string;
+};
+
 export type Upload = {
   id: string;
   name: string;

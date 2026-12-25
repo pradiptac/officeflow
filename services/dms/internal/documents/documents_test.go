@@ -113,6 +113,15 @@ func (t *tenant) department(name, code string, parent *uuid.UUID) *uuid.UUID {
 	return &id
 }
 
+func (t *tenant) group(members ...person) string {
+	id := uuid.NewV7().String()
+	t.db.Exec(t.t, `INSERT INTO groups (id, tenant_id, name) VALUES ($1, $2, $1::uuid::text)`, id, t.id.String())
+	for _, p := range members {
+		t.db.Exec(t.t, `INSERT INTO group_members (tenant_id, group_id, user_id) VALUES ($1, $2, $3)`, t.id.String(), id, p.id.String())
+	}
+	return id
+}
+
 func (t *tenant) join(p person, department *uuid.UUID, manager bool) {
 	t.db.Exec(t.t, `INSERT INTO department_members (tenant_id, department_id, user_id, manager) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, t.id.String(), department.String(), p.id.String(), manager)
 }
@@ -440,6 +449,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 	sales := a.department("Sales", "", company)
 	below := a.department("Sales North", "", sales)
 	beside := a.department("Beside", "", company)
+	above := a.department("Empty", "", nil)
 
 	people := map[string]person{"owner": a.person("owner"), "admin": a.admin, "stranger": s.tenant("other").admin}
 	add := func(name string, f func(person)) { p := a.person(name); f(p); people[name] = p }
@@ -463,6 +473,28 @@ func TestWhoMayDoWhat(t *testing.T) {
 		s.db.Exec(t, `UPDATE role_grants SET expires_at = now() WHERE user_id = $1`, p.id.String())
 	})
 
+	// People with a share, and with what.
+	shares := map[string]obj{}
+	share := func(name string, canEdit bool, f func(person) (string, any)) {
+		add(name, func(p person) {
+			kind, id := f(p)
+			shares[name] = obj{kind: id, "can_edit": canEdit}
+		})
+	}
+	alone := func(p person) (string, any) { return "user_id", p.id }
+	share("shared", false, alone)
+	share("shared to edit", true, alone)
+	share("shared, expired", true, alone)
+	share("shared, but denied", true, func(p person) (string, any) { a.grant(a.role("documents.view"), p, company, "deny"); return alone(p) })
+	share("shared, but may not edit", true, func(p person) (string, any) { a.grant(a.role("documents.edit"), p, nil, "deny"); return alone(p) })
+	share("shared editor", false, func(p person) (string, any) { a.grant(a.role("documents.edit"), p, sales, "allow"); return alone(p) })
+	share("group", false, func(p person) (string, any) { return "group_id", a.group(p, a.admin) })
+	share("group to edit", true, func(p person) (string, any) { return "group_id", a.group(a.admin, p) })
+	share("other group", true, func(person) (string, any) { return "group_id", a.group(a.admin) })
+	share("department", false, func(p person) (string, any) { a.join(p, beside, false); return "department_id", beside })
+	share("department to edit", true, func(p person) (string, any) { a.join(p, beside, false); return "department_id", beside })
+	share("department above", true, func(p person) (string, any) { a.join(p, below, false); return "department_id", company })
+
 	none, view, edit, manage := []string{"404", "404", "404"}, []string{"200", "403", "403"}, []string{"200", "204", "403"}, []string{"200", "403", "204"}
 	all := []string{"200", "204", "204"}
 	for _, test := range []struct {
@@ -475,6 +507,10 @@ func TestWhoMayDoWhat(t *testing.T) {
 		{"viewer", view, view}, {"viewer beside", none, none}, {"editor", edit, edit},
 		{"editor who is a member", edit, none}, {"editor without view", none, none}, {"keeper", manage, manage},
 		{"denied member", none, none}, {"denied manager", edit, edit}, {"expired viewer", none, none},
+		{"shared", view, view}, {"shared to edit", edit, edit}, {"shared, expired", none, none},
+		{"shared, but denied", none, none}, {"shared, but may not edit", view, view}, {"shared editor", edit, edit},
+		{"group", view, view}, {"group to edit", edit, edit}, {"other group", none, none},
+		{"department", view, view}, {"department to edit", edit, edit}, {"department above", none, none},
 	} {
 		p, ok := people[test.who]
 		if !ok {
@@ -487,6 +523,12 @@ func TestWhoMayDoWhat(t *testing.T) {
 				id, _ := a.admin.document(title, sales, classification)
 				if test.who == "owner" {
 					s.db.Exec(t, `UPDATE documents SET owner_id = $2 WHERE id = $1`, id, p.id.String())
+				}
+				if body, ok := shares[test.who]; ok {
+					a.admin.want("204", "POST", "/documents/"+id+"/shares", body)
+					if strings.HasSuffix(test.who, "expired") {
+						s.db.Exec(t, `UPDATE document_shares SET expires_at = now() WHERE document_id = $1`, id)
+					}
 				}
 				see, change, control := want[0], want[1], want[2]
 				if found := p.titles("?q=" + url.QueryEscape(title)); (found == title) != (see == "200") {
@@ -515,6 +557,19 @@ func TestWhoMayDoWhat(t *testing.T) {
 					addition = "201"
 				}
 				p.want(addition, "POST", "/documents/"+id+"/versions", obj{"upload_id": p.upload("v2.pdf", "stored")})
+				list := control
+				if control == "204" {
+					list = "200"
+				}
+				p.want(list, "GET", "/documents/"+id+"/shares", nil)
+				p.want(control, "POST", "/documents/"+id+"/shares", obj{"department_id": above})
+				given := uuid.NewV7().String()
+				for _, sh := range a.admin.want("200", "GET", "/documents/"+id+"/shares", nil)["shares"].([]any) {
+					if sh.(obj)["with"].(obj)["id"] == above.String() {
+						given = sh.(obj)["id"].(string)
+					}
+				}
+				p.want(control, "DELETE", "/documents/"+id+"/shares/"+given, nil)
 				patch(control, "department_id", nil)
 				if test.who == "admin" || test.who == "keeper" || test.who == "owner" {
 					s.db.Exec(t, `UPDATE documents SET department_id = $2 WHERE id = $1`, id, sales.String())
@@ -591,7 +646,12 @@ func TestAccessAgreesWithTheRules(t *testing.T) {
 			}
 		}
 	}
+	type share struct {
+		reaches map[uuid.UUID]bool
+		canEdit bool
+	}
 	type document struct {
+		shares       []share
 		id           string
 		department   *uuid.UUID
 		owner        uuid.UUID
@@ -606,12 +666,45 @@ func TestAccessAgreesWithTheRules(t *testing.T) {
 		}
 		d.id, _ = a.admin.document(fmt.Sprint("doc ", i), d.department, class)
 		s.db.Exec(t, `UPDATE documents SET owner_id = $2 WHERE id = $1`, d.id, d.owner.String())
+		for range max(0, rnd.IntN(4)-2) {
+			sh := share{map[uuid.UUID]bool{}, rnd.IntN(2) == 0}
+			body := obj{"can_edit": sh.canEdit}
+			switch some := people[rnd.IntN(len(people))]; rnd.IntN(3) {
+			case 0:
+				if some.id == d.owner {
+					continue
+				}
+				sh.reaches[some.id], body["user_id"] = true, some.id
+			case 1:
+				more := people[rnd.IntN(len(people)-1)]
+				if more.id == some.id {
+					continue
+				}
+				sh.reaches[some.id], sh.reaches[more.id], body["group_id"] = true, true, a.group(some, more)
+			default:
+				if len(d.shares) > 0 {
+					continue
+				}
+				with := departments[1+rnd.IntN(len(departments)-1)]
+				for _, p := range people {
+					sh.reaches[p.id] = members[p.id][*with].member
+				}
+				body["department_id"] = with
+			}
+			a.admin.want("204", "POST", "/documents/"+d.id+"/shares", body)
+			d.shares = append(d.shares, sh)
+		}
 		docs = append(docs, d)
 	}
 	rule := func(p person, d document, permission string) bool {
 		allowed := d.owner == p.id
 		if d.department != nil && permission == "documents.view" && !d.confidential && members[p.id][*d.department].member {
 			allowed = true
+		}
+		for _, sh := range d.shares {
+			if sh.reaches[p.id] && (permission == "documents.view" || permission == "documents.edit" && sh.canEdit) {
+				allowed = true
+			}
 		}
 		place := d.department
 		for {
@@ -790,7 +883,7 @@ func TestLists(t *testing.T) {
 	if got := strings.Join(pages, " | "); got != "Mine too, Mine 100%, Sales 4 | Sales 3, Sales 2, Sales 1 | Sales 0" {
 		t.Errorf("pages: %s", got)
 	}
-	for _, wrong := range []string{"?limit=0", "?cursor=eA", "?cursor=*", "?department=x", "?owner=x", "?trash=x"} {
+	for _, wrong := range []string{"?limit=0", "?cursor=eA", "?cursor=*", "?department=x", "?owner=x", "?shared=x", "?trash=x"} {
 		member.want("400", "GET", "/documents"+wrong, nil)
 	}
 }
@@ -802,13 +895,16 @@ func TestNobodyReachesDocumentsOfOtherTenants(t *testing.T) {
 	id, _ := a.admin.document("Secret", nil, "internal")
 	nobody := person{a, uuid.NewV4()}
 	for _, route := range s.routes {
-		method, path, _ := strings.Cut(strings.NewReplacer("/api/v1", "", "{id}", id, "{number}", "1").Replace(route.Pattern), " ")
+		method, path, _ := strings.Cut(strings.NewReplacer("/api/v1", "", "{id}", id, "{number}", "1", "{share}", id).Replace(route.Pattern), " ")
 		nobody.want("401", method, path, nil)
 		person{a, b.admin.id}.want("401", method, path, nil) // session of another tenant
 		if strings.Contains(route.Pattern, "{id}") {
 			body := obj{"revision": 1, "title": "x"}
 			if strings.HasSuffix(path, "/versions") {
 				body = obj{"upload_id": b.admin.upload("x", "stored")}
+			}
+			if strings.HasSuffix(path, "/shares") {
+				body = obj{"user_id": b.person("someone " + method).id}
 			}
 			b.admin.want("404", method, path, body)
 		}

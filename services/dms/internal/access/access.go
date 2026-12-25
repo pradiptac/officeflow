@@ -8,6 +8,7 @@
 //   - The built-in administrator role has every permission.
 //   - The owner of a document may do everything with it.
 //   - The members of a department may see its documents, unless they are confidential.
+//   - Whoever a document is shared with may see it, and also edit it if the share says so.
 package access
 
 import (

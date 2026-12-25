@@ -18,6 +18,8 @@ type Props = { searchParams: Promise<Partial<Record<"place" | "q" | "cursor", st
 const fixed: Record<string, { name: string; query: Record<string, string>; empty: string }> = {
   "": { name: "All documents", query: {}, empty: "There are no documents yet that you can see." },
   mine: { name: "My documents", query: { owner: "me" }, empty: "You do not own any documents yet." },
+  shared: { name: "Shared with me", query: { shared: "with_me" }, empty: "Nobody has shared a document with you yet." },
+  given: { name: "Shared by me", query: { shared: "by_me" }, empty: "You are not sharing any documents. Open one of your documents to share it." },
   trash: { name: "Trash", query: { trash: "true" }, empty: "There is nothing in the trash that you could restore." },
 };
 
