@@ -299,6 +299,11 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`INSERT INTO storage_attempts (id, tenant_id, upload_id, folder) VALUES ($2, $1, $2, 'f')`,
 		`INSERT INTO storage_checks (id, tenant_id, started_at, compared, read_back, error) VALUES ($2, $1, now(), 0, 0, '')`,
 		`INSERT INTO storage_findings (id, tenant_id, kind, external_id, path, file_id, check_id) VALUES ($2, $1, 'missing', 'f', 'p', $2, $2)`,
+		`INSERT INTO document_settings SELECT tenant_id, 'B', '{sequence}', 'UTC', 1 FROM users WHERE tenant_id = $1 AND id = $2`,
+		`INSERT INTO document_counters SELECT tenant_id, '#', 1 FROM users WHERE tenant_id = $1 AND id = $2`,
+		`WITH d AS (INSERT INTO documents (id, tenant_id, number, title, classification, owner_id, created_by) VALUES ($2, $1, '1', 't', 'internal', $2, $2))
+			INSERT INTO document_versions (tenant_id, document_id, number, file_id, name, created_by) VALUES ($1, $2, 1, $2, 'n', $2)`,
+		`INSERT INTO document_requests VALUES ($1, $2, $2, 'n', NULL, '', 't', '', 'internal', NULL, $2)`,
 	} {
 		d.Exec(t, insert, b.String(), user.String())
 	}
@@ -338,7 +343,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 			}
 		}
 	}
-	if err := rows.Err(); err != nil || tables < 18 {
+	if err := rows.Err(); err != nil || tables < 23 {
 		t.Fatalf("%d tables, %v", tables, err)
 	}
 	err = roles[0].InTenant(t.Context(), a, func(tx pgx.Tx) error {
@@ -359,6 +364,9 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 	d.Exec(t, `INSERT INTO file_platforms (id, tenant_id, endpoint, space_id) VALUES ($1, $1, 'http://files', 's')`, id)
 	d.Exec(t, `INSERT INTO files (id, tenant_id, platform_id, external_id, size, sha256, media_type) VALUES ($1, $1, $1, 'f', 1, sha256('x'), 't')`, id)
 	d.Exec(t, `INSERT INTO uploads (id, tenant_id, user_id, idempotency_key, name, size) VALUES ($1, $1, $1, 'k', 'n', 1)`, id)
+	d.Exec(t, `WITH d AS (INSERT INTO documents (id, tenant_id, number, title, classification, owner_id, created_by) VALUES ($1, $1, '1', 't', 'internal', $1, $1))
+		INSERT INTO document_versions (tenant_id, document_id, number, file_id, name, created_by) VALUES ($1, $1, 1, $1, 'n', $1)`, id)
+	d.Exec(t, `INSERT INTO document_counters VALUES ($1, '#', 1)`, id)
 	for role, statements := range map[string][]string{
 		"dms_app": {
 			`UPDATE uploads SET state = 'stored'`,
@@ -371,6 +379,8 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`UPDATE file_platforms SET quota = 1`, `UPDATE file_platforms SET check_due_at = now()`,
 			`UPDATE storage_usage SET bytes = 0`, `UPDATE storage_findings SET resolved_at = now()`,
 			`SELECT * FROM file_verifications`,
+			`UPDATE documents SET number = '2'`, `UPDATE documents SET created_by = owner_id`, `DELETE FROM documents`,
+			`UPDATE document_versions SET name = 'x'`, `DELETE FROM document_versions`, `DELETE FROM document_counters`, `UPDATE document_counters SET series = 'x'`,
 			`SELECT * FROM claim_upload(gen_random_uuid(), interval '1 hour', 1)`,
 			`SELECT tenants_with_files()`, `SELECT tenants_due_for_check()`,
 		},
@@ -379,6 +389,8 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`UPDATE files SET sha256 = sha256('y')`,
 			`DELETE FROM files`,
 			`UPDATE file_platforms SET endpoint = 'http://evil'`, `UPDATE file_platforms SET quota = 1`,
+			`UPDATE documents SET title = 'x'`, `UPDATE documents SET owner_id = id`, `UPDATE documents SET deleted_at = now()`, `DELETE FROM documents`,
+			`UPDATE document_versions SET name = 'x'`, `UPDATE document_settings SET company_code = 'X'`, `UPDATE departments SET name = 'x'`,
 			`SELECT * FROM storage_usage`, `DELETE FROM storage_findings`, `DELETE FROM storage_checks`,
 			`SELECT * FROM find_active_tenant('tenant-a')`,
 		},

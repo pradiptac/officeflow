@@ -186,11 +186,11 @@ type listedGrant struct {
 }
 
 func (s *Service) listGrants(w http.ResponseWriter, r *http.Request) error {
-	limit, after, err := page(r)
+	limit, after, err := httpapi.Page(r)
 	if err != nil {
 		return err
 	}
-	role, err := queryID(r, "role")
+	role, err := httpapi.QueryID(r, "role")
 	if err != nil {
 		return err
 	}
@@ -222,7 +222,7 @@ func (s *Service) listGrants(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	grants, next := cut(grants, limit, func(g listedGrant) string { return g.ID.String() })
+	grants, next := httpapi.Cut(grants, limit, func(g listedGrant) string { return g.ID.String() })
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"grants": grants, "next_cursor": next})
 	return nil
 }

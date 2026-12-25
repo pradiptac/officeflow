@@ -58,13 +58,18 @@ type Worker struct {
 	staging   Staging
 	scanner   Scanner
 	platforms *Platforms
+	stored    Stored
 	times     Times
 	log       *slog.Logger
 }
 
+// Stored is called in the transaction that registers the file of an upload. It makes a
+// document of it. If it fails, nothing is registered and the worker tries again.
+type Stored func(ctx context.Context, tx pgx.Tx, tenant, upload, file uuid.UUID) error
+
 // NewWorker needs a database connection with the role dms_worker.
-func NewWorker(db *postgres.DB, staging Staging, scanner Scanner, platforms *Platforms, times Times, log *slog.Logger) *Worker {
-	return &Worker{db, staging, scanner, platforms, times, log}
+func NewWorker(db *postgres.DB, staging Staging, scanner Scanner, platforms *Platforms, stored Stored, times Times, log *slog.Logger) *Worker {
+	return &Worker{db, staging, scanner, platforms, stored, times, log}
 }
 
 // Run works on up to parallel uploads at a time until ctx ends. Unfinished ones are
@@ -344,6 +349,9 @@ func (w *Worker) register(ctx context.Context, j job, file storedFile, mediaType
 		}
 		if tag.RowsAffected() == 0 {
 			return errors.New("this try took so long that its file was given up")
+		}
+		if err := w.stored(ctx, tx, j.tenant, j.upload, id); err != nil {
+			return err
 		}
 		return audit.Write(ctx, tx, audit.Event{Tenant: j.tenant, Actor: audit.System, Action: "file.stored", ResourceType: "file", ResourceID: id.String(),
 			Details: map[string]any{"user_id": j.user, "upload_id": j.upload}})

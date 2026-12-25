@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** none; M3 is complete, M4 has not started
+**Current milestone:** M4, document registry and file explorer (`docs/milestones/M04-documents.md`)
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`)
@@ -38,13 +38,19 @@ M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`)
 - Page "Storage" and a notice on the start page, with the new permission `storage.view`.
 - `tenantctl limit` and `tenantctl check`; `list` and `problems` show more.
 
+## Done in M4, part A
+- Register of documents with numbers, versions, owner, department and classification (ADR-019).
+- Access rules for documents in one place; trash and restore; changes cannot get lost.
+- The worker registers the document when the file is stored. Files are loaded as versions of
+  documents only.
+
 ## Blockers
-- ADR-018 waits for the approval of the owner.
+- ADR-019 waits for the approval of the owner.
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-After the approval of ADR-018: plan M4, document registry and explorer, in small parts.
+Part B of M4: pages for uploads, documents, versions, preview, trash and number settings.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

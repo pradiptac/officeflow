@@ -31,15 +31,15 @@ type user struct {
 }
 
 func (s *Service) listUsers(w http.ResponseWriter, r *http.Request) error {
-	limit, after, err := page(r)
+	limit, after, err := httpapi.Page(r)
 	if err != nil {
 		return err
 	}
-	department, err := queryID(r, "department")
+	department, err := httpapi.QueryID(r, "department")
 	if err != nil {
 		return err
 	}
-	group, err := queryID(r, "group")
+	group, err := httpapi.QueryID(r, "group")
 	if err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func (s *Service) listUsers(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	users, next := cut(users, limit, func(u user) string { return strings.ToLower(u.Email) })
+	users, next := httpapi.Cut(users, limit, func(u user) string { return strings.ToLower(u.Email) })
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"users": users, "next_cursor": next})
 	return nil
 }

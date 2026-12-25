@@ -16,6 +16,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
 	"github.com/pradiptac/officeflow/services/dms/internal/organization"
@@ -42,7 +43,7 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 			}
 		}
 	}
-	for _, r := range routes(health.NewMonitor(quiet, time.Second), &identity.Service{}, &organization.Service{}, &files.Service{}) {
+	for _, r := range routes(health.NewMonitor(quiet, time.Second), &identity.Service{}, &organization.Service{}, &files.Service{}, &documents.Service{}) {
 		served = append(served, r.Pattern)
 	}
 	slices.Sort(documented)
@@ -85,7 +86,7 @@ func TestStatusEndpoints(t *testing.T) {
 			go m.Run(ctx, time.Hour)
 			synctest.Wait()
 			users := &identity.Service{}
-			public := httpapi.NewHandler(quiet, users.Guard, routes(m, users, &organization.Service{}, &files.Service{}))
+			public := httpapi.NewHandler(quiet, users.Guard, routes(m, users, &organization.Service{}, &files.Service{}, &documents.Service{}))
 
 			code, body := get(t, public, "/api/v1/system/status")
 			if code != 200 || len(body) != 1 || body["status"] != tc.status {

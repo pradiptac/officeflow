@@ -1,0 +1,512 @@
+// Package documents is the register of documents: what a stored file is, who is
+// responsible for it, its number and its versions (ADR-019). Package access decides who
+// sees a document; package files keeps the content.
+package documents
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"uuid"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/access"
+	"github.com/pradiptac/officeflow/services/dms/internal/audit"
+	"github.com/pradiptac/officeflow/services/dms/internal/files"
+	"github.com/pradiptac/officeflow/services/dms/internal/identity"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
+	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
+)
+
+// Service answers requests about documents.
+type Service struct {
+	db    *postgres.DB
+	files *files.Service
+}
+
+// New returns the service.
+func New(db *postgres.DB, content *files.Service) *Service { return &Service{db, content} }
+
+// Routes returns the endpoints of this package. All need a session.
+func (s *Service) Routes() []httpapi.Route {
+	return []httpapi.Route{
+		{Pattern: "GET /api/v1/documents", Handler: s.list},
+		{Pattern: "POST /api/v1/documents", Handler: s.create},
+		{Pattern: "GET /api/v1/documents/{id}", Handler: s.get},
+		{Pattern: "PATCH /api/v1/documents/{id}", Handler: s.change},
+		{Pattern: "DELETE /api/v1/documents/{id}", Handler: s.trash},
+		{Pattern: "POST /api/v1/documents/{id}/restore", Handler: s.restore},
+		{Pattern: "GET /api/v1/documents/{id}/content", Handler: s.download},
+		{Pattern: "GET /api/v1/documents/{id}/versions", Handler: s.listVersions},
+		{Pattern: "POST /api/v1/documents/{id}/versions", Handler: s.addVersion},
+		{Pattern: "GET /api/v1/documents/{id}/versions/{number}/content", Handler: s.download},
+		{Pattern: "GET /api/v1/document-settings", Handler: s.getSettings},
+		{Pattern: "PUT /api/v1/document-settings", Handler: s.setSettings},
+	}
+}
+
+func problem(status int, code, message string) *httpapi.Problem {
+	return &httpapi.Problem{Status: status, Code: code, Message: message}
+}
+
+var (
+	errForbidden   = problem(http.StatusForbidden, "FORBIDDEN", "You do not have permission to do this.")
+	errInTrash     = problem(http.StatusConflict, "DOCUMENT_IN_TRASH", "This document is in the trash. Restore it first.")
+	errChanged     = problem(http.StatusConflict, "CHANGED_MEANWHILE", "Somebody else has changed this document. Load it again.")
+	errUploadEnded = problem(http.StatusConflict, "UPLOAD_NOT_USABLE", "This upload was refused or not finished. Upload the file again.")
+)
+
+// call is one request inside its database transaction.
+type call struct {
+	context.Context
+	pgx.Tx
+	tenant, user uuid.UUID
+}
+
+func (s *Service) in(r *http.Request, f func(call) error) error {
+	ctx := r.Context()
+	tenant, user := tenancy.From(ctx).ID, identity.From(ctx).UserID
+	return s.db.InTenant(ctx, tenant, func(tx pgx.Tx) error { return f(call{ctx, tx, tenant, user}) })
+}
+
+func (c call) audit(action string, id uuid.UUID, details map[string]any) error {
+	return audit.Write(c, c.Tx, audit.Event{Tenant: c.tenant, Actor: audit.User(c.user), Action: action, ResourceType: "document", ResourceID: id.String(), Details: details})
+}
+
+type person struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"` // email address before the first login
+}
+
+// Document is what a person sees in lists and on the page of a document.
+type Document struct {
+	ID             uuid.UUID   `json:"id"`
+	Number         string      `json:"number"`
+	Title          string      `json:"title"`
+	Description    string      `json:"description"`
+	Classification string      `json:"classification"`
+	Department     *department `json:"department"`
+	Owner          person      `json:"owner"`
+	CreatedAt      time.Time   `json:"created_at"`
+	UpdatedAt      time.Time   `json:"updated_at"`
+	DeletedAt      *time.Time  `json:"deleted_at"`
+	Revision       int         `json:"revision"`
+	Version        Version     `json:"version"` // the current one
+	// For the website, to show only what works. Every request is checked again.
+	CanEdit   bool `json:"can_edit"`
+	CanManage bool `json:"can_manage"`
+}
+
+type department struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// Version is one state of the content.
+type Version struct {
+	Number    int       `json:"number"`
+	Name      string    `json:"name"`
+	Size      int64     `json:"size"`
+	MediaType string    `json:"media_type"`
+	SHA256    string    `json:"sha256"`
+	Comment   string    `json:"comment"`
+	CreatedBy person    `json:"created_by"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+const versionColumns = `v.number, v.name, f.size, f.media_type, encode(f.sha256, 'hex'), v.comment, v.created_by, coalesce(nullif(a.display_name, ''), a.email), v.created_at`
+
+const versionJoins = `JOIN files f ON f.tenant_id = v.tenant_id AND f.id = v.file_id
+	JOIN users a ON a.tenant_id = v.tenant_id AND a.id = v.created_by`
+
+func (v *Version) fields() []any {
+	return []any{&v.Number, &v.Name, &v.Size, &v.MediaType, &v.SHA256, &v.Comment, &v.CreatedBy.ID, &v.CreatedBy.Name, &v.CreatedAt}
+}
+
+// find reads documents. Only those come back that the user may see; in the trash only
+// those that they may restore. filter may use the arguments $1 (tenant) and those in args.
+func (c call) find(filter string, args ...any) ([]Document, error) {
+	args = append([]any{c.tenant}, args...)
+	may := map[string]string{}
+	for _, permission := range []string{access.ViewDocuments, access.EditDocuments, access.ManageDocuments} {
+		scope, err := access.Documents(c, c.Tx, c.tenant, c.user, permission)
+		if err != nil {
+			return nil, err
+		}
+		may[permission] = scope.Where(&args)
+	}
+	manage := may[access.ManageDocuments]
+	rows, err := c.Query(c, `
+		SELECT d.id, d.number, d.title, d.description, d.classification, d.department_id, p.name, d.owner_id, coalesce(nullif(o.display_name, ''), o.email),
+			d.created_at, d.updated_at, d.deleted_at, d.revision, `+may[access.EditDocuments]+`, `+manage+`, `+versionColumns+`
+		FROM documents d
+		JOIN users o ON o.tenant_id = d.tenant_id AND o.id = d.owner_id
+		LEFT JOIN departments p ON p.tenant_id = d.tenant_id AND p.id = d.department_id
+		JOIN document_versions v ON v.tenant_id = d.tenant_id AND v.document_id = d.id AND v.number = d.current_version
+		`+versionJoins+`
+		WHERE d.tenant_id = $1 AND `+may[access.ViewDocuments]+` AND (d.deleted_at IS NULL OR `+manage+`) AND `+filter, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (d Document, err error) {
+		var dep *uuid.UUID
+		var name *string
+		err = row.Scan(append([]any{&d.ID, &d.Number, &d.Title, &d.Description, &d.Classification, &dep, &name, &d.Owner.ID, &d.Owner.Name,
+			&d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Revision, &d.CanEdit, &d.CanManage}, d.Version.fields()...)...)
+		if dep != nil {
+			d.Department = &department{*dep, *name}
+		}
+		return d, err
+	})
+}
+
+// document returns one that the user may see. For others the answer is the same as for an
+// ID that does not exist.
+func (c call) document(r *http.Request) (d Document, err error) {
+	id, err := httpapi.PathID(r, "id")
+	if err != nil {
+		return d, err
+	}
+	found, err := c.find(`d.id = $2`, id)
+	if err != nil {
+		return d, err
+	}
+	if len(found) == 0 {
+		return d, httpapi.ErrNotFound
+	}
+	return found[0], nil
+}
+
+// usable is document for everything that makes no sense in the trash.
+func (c call) usable(r *http.Request) (Document, error) {
+	d, err := c.document(r)
+	if err == nil && d.DeletedAt != nil {
+		err = errInTrash
+	}
+	return d, err
+}
+
+func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
+	limit, after, err := httpapi.Page(r)
+	if err != nil {
+		return err
+	}
+	var last *uuid.UUID
+	if after != "" {
+		id, err := uuid.Parse(after)
+		if err != nil {
+			return httpapi.Invalid("cursor is not valid.")
+		}
+		last = &id
+	}
+	department, err := httpapi.QueryID(r, "department")
+	if err != nil {
+		return err
+	}
+	q := r.URL.Query()
+	deleted := `NULL`
+	switch q.Get("trash") {
+	case "", "false":
+	case "true":
+		deleted = `NOT NULL`
+	default:
+		return httpapi.Invalid("trash must be true or false.")
+	}
+	var owner *uuid.UUID
+	switch q.Get("owner") {
+	case "":
+	case "me":
+		me := identity.From(r.Context()).UserID
+		owner = &me
+	default:
+		return httpapi.Invalid("owner must be me.")
+	}
+	var found []Document
+	err = s.in(r, func(c call) error { //nolint:contextcheck // call carries the context
+		// The IDs grow with time, so this is "newest first".
+		found, err = c.find(`d.deleted_at IS `+deleted+` AND ($2::uuid IS NULL OR d.id < $2) AND ($3::uuid IS NULL OR d.department_id = $3)
+			AND ($4::uuid IS NULL OR d.owner_id = $4) AND ($5 = '' OR strpos(lower(d.title), lower($5)) > 0 OR strpos(lower(d.number), lower($5)) > 0)
+			ORDER BY d.id DESC LIMIT $6`, last, department, owner, strings.TrimSpace(q.Get("q")), limit+1)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	found, next := httpapi.Cut(found, limit, func(d Document) string { return d.ID.String() })
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"documents": found, "next_cursor": next})
+	return nil
+}
+
+func (s *Service) get(w http.ResponseWriter, r *http.Request) (err error) {
+	var d Document
+	if err := s.in(r, func(c call) error { d, err = c.document(r); return err }); err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, d)
+	return nil
+}
+
+func (s *Service) listVersions(w http.ResponseWriter, r *http.Request) error {
+	var versions []Version
+	err := s.in(r, func(c call) error {
+		d, err := c.document(r)
+		if err != nil {
+			return err
+		}
+		rows, err := c.Query(c, `SELECT `+versionColumns+` FROM document_versions v `+versionJoins+`
+			WHERE v.tenant_id = $1 AND v.document_id = $2 ORDER BY v.number DESC`, c.tenant, d.ID)
+		if err != nil {
+			return err
+		}
+		versions, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (v Version, err error) { return v, row.Scan(v.fields()...) })
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"versions": versions})
+	return nil
+}
+
+// download sends the current version, or the one in the address.
+func (s *Service) download(w http.ResponseWriter, r *http.Request) error {
+	number := 0
+	if v := r.PathValue("number"); v != "" {
+		var err error
+		if number, err = strconv.Atoi(v); err != nil || number < 1 || number > 1<<30 {
+			return httpapi.ErrNotFound
+		}
+	}
+	var file uuid.UUID
+	var name string
+	err := s.in(r, func(c call) error {
+		d, err := c.usable(r)
+		if err != nil {
+			return err
+		}
+		if number == 0 {
+			number = d.Version.Number
+		}
+		err = c.QueryRow(c, `SELECT file_id, name FROM document_versions WHERE tenant_id = $1 AND document_id = $2 AND number = $3`, c.tenant, d.ID, number).Scan(&file, &name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return httpapi.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return c.audit("document.downloaded", d.ID, map[string]any{"version": number})
+	})
+	if err != nil {
+		return err
+	}
+	return s.files.Send(w, r, file, name)
+}
+
+// optional tells a missing field from null.
+type optional[T any] struct {
+	set   bool
+	value *T
+}
+
+func (o *optional[T]) UnmarshalJSON(b []byte) error {
+	o.set = true
+	return json.Unmarshal(b, &o.value)
+}
+
+func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Revision       int
+		Title          *string
+		Description    *string
+		Classification *string
+		DepartmentID   optional[uuid.UUID] `json:"department_id"`
+		OwnerID        *uuid.UUID          `json:"owner_id"`
+	}
+	if err := httpapi.ReadJSON(w, r, &in); err != nil {
+		return err
+	}
+	err := s.in(r, func(c call) error {
+		d, err := c.usable(r)
+		if err != nil {
+			return err
+		}
+		changes := map[string]any{}
+		from := func(name string, before, after any) { changes[name] = map[string]any{"from": before, "to": after} }
+		if in.Title != nil {
+			title, err := cleanTitle(*in.Title)
+			if err != nil {
+				return err
+			}
+			if title != d.Title {
+				from("title", d.Title, title)
+				d.Title = title
+			}
+		}
+		if in.Description != nil {
+			text, err := cleanText(*in.Description, 5000, "The description")
+			if err != nil {
+				return err
+			}
+			if text != d.Description {
+				changes["description"] = "changed" // too long for the audit log
+				d.Description = text
+			}
+		}
+		if len(changes) > 0 && !d.CanEdit {
+			return errForbidden
+		}
+
+		// These decide who can reach the document.
+		edits := len(changes)
+		if in.Classification != nil && *in.Classification != d.Classification {
+			if err := checkClassification(*in.Classification); err != nil {
+				return err
+			}
+			from("classification", d.Classification, *in.Classification)
+			d.Classification = *in.Classification
+		}
+		var place *uuid.UUID
+		if d.Department != nil {
+			place = &d.Department.ID
+		}
+		if to := in.DepartmentID; to.set && !same(place, to.value) {
+			if to.value != nil {
+				if err := c.mayCreateIn(to.value); err != nil {
+					return err
+				}
+			}
+			from("department_id", place, to.value)
+			place = to.value
+		}
+		if in.OwnerID != nil && *in.OwnerID != d.Owner.ID {
+			if err := c.checkOwner(*in.OwnerID); err != nil {
+				return err
+			}
+			from("owner_id", d.Owner.ID, *in.OwnerID)
+			d.Owner.ID = *in.OwnerID
+		}
+		if len(changes) > edits && !d.CanManage {
+			return errForbidden
+		}
+		if len(changes) == 0 {
+			return nil
+		}
+		tag, err := c.Exec(c, `UPDATE documents SET title = $4, description = $5, classification = $6, department_id = $7, owner_id = $8, revision = revision + 1, updated_at = now()
+			WHERE tenant_id = $1 AND id = $2 AND revision = $3 AND deleted_at IS NULL`, c.tenant, d.ID, in.Revision, d.Title, d.Description, d.Classification, place, d.Owner.ID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errChanged
+		}
+		return c.audit("document.changed", d.ID, changes)
+	})
+	return noContent(w, err)
+}
+
+func same(a, b *uuid.UUID) bool { return a == b || a != nil && b != nil && *a == *b }
+
+// trash hides a document. Its files stay, until rules for destruction exist (M9).
+func (s *Service) trash(w http.ResponseWriter, r *http.Request) error {
+	return s.move(w, r, "document.trashed", `deleted_at = now(), deleted_by = $3`, `deleted_at IS NULL`)
+}
+
+func (s *Service) restore(w http.ResponseWriter, r *http.Request) error {
+	return s.move(w, r, "document.restored", `deleted_at = NULL, deleted_by = NULL`, `deleted_at IS NOT NULL`)
+}
+
+func (s *Service) move(w http.ResponseWriter, r *http.Request, action, set, unless string) error {
+	return noContent(w, s.in(r, func(c call) error {
+		d, err := c.document(r)
+		if err != nil {
+			return err
+		}
+		if !d.CanManage {
+			return errForbidden
+		}
+		tag, err := c.Exec(c, `UPDATE documents SET `+set+`, revision = revision + 1, updated_at = now() WHERE tenant_id = $1 AND id = $2 AND $3::uuid IS NOT NULL AND `+unless,
+			c.tenant, d.ID, c.user)
+		if err != nil || tag.RowsAffected() == 0 { // it is there already
+			return err
+		}
+		return c.audit(action, d.ID, nil)
+	}))
+}
+
+// mayCreateIn checks that the user may put documents into a department; nil means none.
+func (c call) mayCreateIn(department *uuid.UUID) error {
+	if department == nil {
+		return c.allowed(access.Somewhere(c, c.Tx, c.tenant, c.user, access.CreateDocuments))
+	}
+	var exists bool
+	if err := c.QueryRow(c, `SELECT EXISTS (SELECT FROM departments WHERE tenant_id = $1 AND id = $2)`, c.tenant, department).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return httpapi.Invalid("This department does not exist.")
+	}
+	return c.allowed(access.Can(c, c.Tx, c.tenant, c.user, access.CreateDocuments, department))
+}
+
+func (c call) allowed(ok bool, err error) error {
+	if err == nil && !ok {
+		return errForbidden
+	}
+	return err
+}
+
+func (c call) checkOwner(user uuid.UUID) error {
+	var ok bool
+	err := c.QueryRow(c, `SELECT EXISTS (SELECT FROM users WHERE tenant_id = $1 AND id = $2 AND status <> 'disabled')`, c.tenant, user).Scan(&ok)
+	if err == nil && !ok {
+		return httpapi.Invalid("The owner must be an active person of your organization.")
+	}
+	return err
+}
+
+func checkClassification(v string) error {
+	if v != "internal" && v != "confidential" {
+		return httpapi.Invalid("classification must be internal or confidential.")
+	}
+	return nil
+}
+
+func cleanTitle(title string) (string, error) {
+	title = strings.TrimSpace(title)
+	if title == "" || len([]rune(title)) > 500 || strings.ContainsFunc(title, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return "", httpapi.Invalid("The title must have 1 to 500 visible characters.")
+	}
+	return title, nil
+}
+
+// cleanText accepts several lines.
+func cleanText(text string, longest int, what string) (string, error) {
+	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+	if len([]rune(text)) > longest || strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsPrint(r) && r != '\n' && r != '\t' }) {
+		return "", httpapi.Invalid(what + " can have up to " + strconv.Itoa(longest) + " visible characters.")
+	}
+	return text, nil
+}
+
+// titleOf turns the name of a file into a title.
+func titleOf(name string) string {
+	if t := strings.TrimSpace(strings.TrimSuffix(name, path.Ext(name))); t != "" {
+		return t
+	}
+	return name
+}
+
+func noContent(w http.ResponseWriter, err error) error {
+	if err == nil {
+		w.WriteHeader(http.StatusNoContent)
+	}
+	return err
+}

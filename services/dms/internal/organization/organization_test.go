@@ -294,6 +294,26 @@ func TestDepartmentTree(t *testing.T) {
 }
 
 // Two moves at the same time, each fine on its own, must not create a circle.
+func TestDepartmentCodes(t *testing.T) {
+	a := start(t).tenant("acme")
+	id := a.admin.create("/departments", obj{"name": "Finance", "code": "FIN"})
+	code := func() any {
+		return a.admin.want("200", "GET", "/departments", nil)["departments"].([]any)[0].(obj)["code"]
+	}
+	for _, wrong := range []string{"fin", "F-1", "ABCDEFGHIJK", " "} {
+		a.admin.want("400", "POST", "/departments", obj{"name": "x", "code": wrong})
+		a.admin.want("400", "PATCH", "/departments/"+id, obj{"code": wrong})
+	}
+	a.admin.want("204", "PATCH", "/departments/"+id, obj{"name": "Money"})
+	if got := code(); got != "FIN" {
+		t.Errorf("renaming changed the code: %v", got)
+	}
+	a.admin.want("204", "PATCH", "/departments/"+id, obj{"code": ""})
+	if got := code(); got != nil {
+		t.Errorf("the code is still there: %v", got)
+	}
+}
+
 func TestParallelMovesDoNotCreateACircle(t *testing.T) {
 	s := start(t)
 	a := s.tenant("acme")

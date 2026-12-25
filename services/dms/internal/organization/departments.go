@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -17,6 +18,7 @@ type department struct {
 	ID       uuid.UUID   `json:"id"`
 	ParentID *uuid.UUID  `json:"parent_id"`
 	Name     string      `json:"name"`
+	Code     *string     `json:"code"` // in document numbers
 	Managers []uuid.UUID `json:"managers"`
 	Members  int         `json:"members"`
 	// For the website, to show only what works. Every request is checked again.
@@ -28,7 +30,7 @@ func (s *Service) listDepartments(w http.ResponseWriter, r *http.Request) error 
 	var departments []department
 	err := s.read(r, func(c call) error {
 		rows, err := c.Query(c, `
-			SELECT d.id, d.parent_id, d.name, coalesce(array_agg(m.user_id ORDER BY m.user_id) FILTER (WHERE m.manager), '{}'), count(m.user_id)
+			SELECT d.id, d.parent_id, d.name, d.code, coalesce(array_agg(m.user_id ORDER BY m.user_id) FILTER (WHERE m.manager), '{}'), count(m.user_id)
 			FROM departments d LEFT JOIN department_members m ON m.tenant_id = d.tenant_id AND m.department_id = d.id
 			WHERE d.tenant_id = $1 GROUP BY d.id ORDER BY lower(d.name), d.id`, c.tenant)
 		if err != nil {
@@ -55,6 +57,7 @@ var errDepartmentName = conflict("NAME_TAKEN", "There is already a department wi
 func (s *Service) createDepartment(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Name     string
+		Code     *string
 		ParentID *uuid.UUID `json:"parent_id"`
 	}
 	if err := httpapi.ReadJSON(w, r, &in); err != nil {
@@ -64,15 +67,19 @@ func (s *Service) createDepartment(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	d := department{ID: uuid.NewV7(), ParentID: in.ParentID, Name: name, Managers: []uuid.UUID{}, CanManage: true}
+	code, err := cleanCode(in.Code)
+	if err != nil {
+		return err
+	}
+	d := department{ID: uuid.NewV7(), ParentID: in.ParentID, Name: name, Code: code, Managers: []uuid.UUID{}, CanManage: true}
 	err = s.change(r, func(c call) error {
 		if err := c.place(in.ParentID); err != nil {
 			return err
 		}
-		if _, err := c.Exec(c, `INSERT INTO departments (id, tenant_id, parent_id, name) VALUES ($1, $2, $3, $4)`, d.ID, c.tenant, in.ParentID, name); err != nil {
+		if _, err := c.Exec(c, `INSERT INTO departments (id, tenant_id, parent_id, name, code) VALUES ($1, $2, $3, $4, $5)`, d.ID, c.tenant, in.ParentID, name, code); err != nil {
 			return err
 		}
-		return c.audit("department.created", "department", d.ID, map[string]any{"name": name, "parent_id": in.ParentID})
+		return c.audit("department.created", "department", d.ID, map[string]any{"name": name, "code": code, "parent_id": in.ParentID})
 	})
 	if postgres.Violates(err, "departments_name") {
 		return errDepartmentName
@@ -82,6 +89,17 @@ func (s *Service) createDepartment(w http.ResponseWriter, r *http.Request) error
 	}
 	httpapi.WriteJSON(w, http.StatusCreated, d)
 	return nil
+}
+
+// cleanCode checks the code for document numbers. An empty one takes the code away.
+func cleanCode(code *string) (*string, error) {
+	if code == nil || *code == "" {
+		return nil, nil
+	}
+	if len(*code) > 10 || strings.Trim(*code, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != "" {
+		return nil, httpapi.Invalid("The code must have 1 to 10 characters from A to Z and 0 to 9.")
+	}
+	return code, nil
 }
 
 // place checks that a department exists and that the user may put something under it.
@@ -113,6 +131,7 @@ func (s *Service) changeDepartment(w http.ResponseWriter, r *http.Request) error
 	}
 	var in struct {
 		Name     *string
+		Code     *string
 		ParentID optionalID `json:"parent_id"`
 	}
 	if err := httpapi.ReadJSON(w, r, &in); err != nil {
@@ -123,8 +142,9 @@ func (s *Service) changeDepartment(w http.ResponseWriter, r *http.Request) error
 			return err
 		}
 		var name string
+		var code *string
 		var parent *uuid.UUID
-		if err := c.QueryRow(c, `SELECT name, parent_id FROM departments WHERE tenant_id = $1 AND id = $2`, c.tenant, id).Scan(&name, &parent); err != nil {
+		if err := c.QueryRow(c, `SELECT name, code, parent_id FROM departments WHERE tenant_id = $1 AND id = $2`, c.tenant, id).Scan(&name, &code, &parent); err != nil {
 			return err
 		}
 		details := map[string]any{}
@@ -133,6 +153,12 @@ func (s *Service) changeDepartment(w http.ResponseWriter, r *http.Request) error
 				return err
 			}
 			details["name"] = name
+		}
+		if in.Code != nil {
+			if code, err = cleanCode(in.Code); err != nil {
+				return err
+			}
+			details["code"] = code
 		}
 		if in.ParentID.set {
 			// Moving takes it away from the old place and adds it to the new one.
@@ -151,7 +177,7 @@ func (s *Service) changeDepartment(w http.ResponseWriter, r *http.Request) error
 		if len(details) == 0 {
 			return httpapi.Invalid("Nothing to change.")
 		}
-		if err := c.must(`UPDATE departments SET name = $3, parent_id = $4, updated_at = now() WHERE tenant_id = $1 AND id = $2`, id, name, parent); err != nil {
+		if err := c.must(`UPDATE departments SET name = $3, code = $4, parent_id = $5, updated_at = now() WHERE tenant_id = $1 AND id = $2`, id, name, code, parent); err != nil {
 			return err
 		}
 		return c.audit("department.changed", "department", id, details)
@@ -192,7 +218,7 @@ func (s *Service) deleteDepartment(w http.ResponseWriter, r *http.Request) error
 		return c.audit("department.deleted", "department", id, nil)
 	})
 	if postgres.StillReferenced(err) {
-		return conflict("DEPARTMENT_IN_USE", "Move or remove its departments, members and roles first.")
+		return conflict("DEPARTMENT_IN_USE", "Move or remove its documents (also those in the trash), departments, members and roles first.")
 	}
 	return noContent(w, err)
 }

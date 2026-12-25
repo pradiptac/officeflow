@@ -270,7 +270,7 @@ keeps the only copy until the checksum proves that the file has arrived.
 **Consequence.** A file exists twice for some seconds. All bytes pass through the DMS.
 ClamAV needs about 1 GB of memory and regular signature updates.
 
-## ADR-018: Storage limits and the daily check — Proposed (2026-12-25)
+## ADR-018: Storage limits and the daily check — Accepted (owner, 2026-12-25)
 **Decision.** Settles the details that ADR-011, 016 and 017 left open.
 - *Limits.* Every tenant has a quota and a largest file size, at first 10 GB and 1 GB. Only
   an operator changes them: `tenantctl limit SLUG QUOTA_GB MAX_FILE_MB`. The server setting
@@ -294,3 +294,39 @@ infected files keeps one person from filling the shared staging area.
 **Consequence.** With more data than can be read in 30 days of 10 minutes, the proof of
 some files gets older than 30 days; after 45 days `tenantctl problems` says so. Emails about
 findings come with the notifications in a later milestone.
+
+## ADR-019: Documents, their numbers and who sees them — Proposed (2026-12-25)
+**Decision.** Extends ADR-006, 015 and 017.
+- *Document.* It has a number, title, description, classification, owner, versions and at
+  most one department. There are no free folders in M4: people browse by department. Folders
+  can be added later without changing documents.
+- *Registering.* The browser says what an upload shall become, at any moment after the
+  upload has started. The document exists when the file is stored, also if the browser was
+  closed meanwhile: then the worker registers it. File, document, number, version and audit
+  entry are saved in one transaction. One upload never becomes two documents.
+- *Numbers.* For example `ACME/FIN/2026/000125`. The tenant chooses the format from company
+  code, department code, year or financial year, and sequence, and its time zone. Numbers
+  have no gaps, never change and are never used again. A department without a code uses the
+  one above it, otherwise `GEN`. New settings count for new documents only.
+- *Who sees a document.* Its owner; the managers of its department and of those above;
+  people with a role that allows it there; and the members of its department, unless the
+  document is confidential. Members of departments above or below do not see it. Without a
+  department only the owner sees it, and people with a role for the whole tenant.
+  Administrators therefore see everything, also confidential documents.
+- *Who may do more.* `documents.edit`: title, description, new versions. `documents.manage`:
+  owner, department, classification and trash. Owners and managers have both. Moving a
+  document needs `documents.create` in the new department. A deny overrides all of this,
+  also for owners.
+- *Unknown means unknown.* A document that somebody may not see is answered like one that
+  does not exist.
+- *Trash.* Only those who may manage a document see it there and can restore it. It still
+  counts for the quota. Nothing is destroyed before retention rules exist (M9).
+- *Simultaneous changes.* Whoever saves second is told that the document has changed. Two
+  new versions at the same time are both kept.
+**Why.** One condition in `internal/access` filters lists and single documents, so they
+cannot disagree. A test compares it with a slow reading of the rules above for random
+organizations.
+**Consequence.** Files are no longer loaded by file ID, only as a version of a document.
+Numbers of one series are given one after the other, which costs some milliseconds per
+document. Sharing with single people and groups follows in part C, templates, tags and more
+fields in M5.

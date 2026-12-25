@@ -19,6 +19,8 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/pradiptac/officeflow/services/dms/internal/clamav"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
@@ -106,6 +108,7 @@ type system struct {
 	scan      scanner
 	service   *files.Service
 	platforms *files.Platforms
+	stored    files.Stored
 	api       http.Handler
 	log       *slog.Logger
 }
@@ -116,7 +119,8 @@ var quick = files.Times{Lease: time.Minute, Attempt: time.Minute, Readable: 300 
 
 func start(t *testing.T) *system {
 	s := &system{t: t, db: testdb.Migrated(t), kc: keycloaktest.New(t), oc: opencloudtest.New(t, "operator"), staging: &area{content: map[string]string{}},
-		log: slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelInfo}))}
+		stored: func(context.Context, pgx.Tx, uuid.UUID, uuid.UUID, uuid.UUID) error { return nil },
+		log:    slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelInfo}))}
 	s.scan = func(content string) (clamav.Verdict, error) {
 		switch {
 		case strings.Contains(content, "virus"):
@@ -135,12 +139,20 @@ func start(t *testing.T) *system {
 	users := identity.New(db, tenancy.NewDirectory(db, base), base, s.kc.RealmsURL(), keys, s.log)
 	s.platforms = files.NewPlatforms(s.kc.RealmsURL(), keys)
 	s.service = files.New(db, s.staging, s.platforms, maxSize, s.log)
-	s.api = httpapi.NewHandler(s.log, users.Guard, append(users.Routes(), s.service.Routes()...))
+	s.api = httpapi.NewHandler(s.log, users.Guard, append(append(users.Routes(), s.service.Routes()...), httpapi.Route{
+		// Package documents decides who may load a file. Here everybody of the tenant may.
+		Pattern: "GET /api/v1/files/{id}/content", Handler: func(w http.ResponseWriter, r *http.Request) error {
+			id, err := httpapi.PathID(r, "id")
+			if err != nil {
+				return err
+			}
+			return s.service.Send(w, r, id, "Vertrag „neu“ ä.pdf")
+		}}))
 	return s
 }
 
 func (s *system) worker(times files.Times) *files.Worker {
-	return files.NewWorker(s.db.As(s.t, "dms_worker", 6), s.staging, scanner(func(c string) (clamav.Verdict, error) { return s.scan(c) }), s.platforms, times, s.log)
+	return files.NewWorker(s.db.As(s.t, "dms_worker", 6), s.staging, scanner(func(c string) (clamav.Verdict, error) { return s.scan(c) }), s.platforms, s.stored, times, s.log)
 }
 
 type person struct {
@@ -289,10 +301,9 @@ func TestUploadAndDownload(t *testing.T) {
 		t.Errorf("%d files stay in staging", len(s.staging.content))
 	}
 	for query, want := range map[string]int{
-		`SELECT count(*) FROM files WHERE media_type = 'application/pdf'`:                          2,
-		`SELECT count(*) FROM storage_attempts WHERE outcome = 'used'`:                             4,
-		`SELECT count(*) FROM audit_logs WHERE action = 'file.stored' AND actor_kind = 'system'`:   4,
-		`SELECT count(*) FROM audit_logs WHERE action = 'file.downloaded' AND actor_kind = 'user'`: 9,
+		`SELECT count(*) FROM files WHERE media_type = 'application/pdf'`:                        2,
+		`SELECT count(*) FROM storage_attempts WHERE outcome = 'used'`:                           4,
+		`SELECT count(*) FROM audit_logs WHERE action = 'file.stored' AND actor_kind = 'system'`: 4,
 	} {
 		if n := s.db.Count(t, query); n != want {
 			t.Errorf("%s: %d, want %d", query, n, want)

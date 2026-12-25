@@ -4,8 +4,10 @@
 //   - A role is granted to a user or a group, for the whole tenant or for a department
 //     and everything below it, forever or until a time.
 //   - A deny grant takes the permissions of its role away and overrides every allow.
-//   - The manager of a department may manage it and the departments below it.
+//   - The manager of a department may manage it and the departments below it, and all documents there.
 //   - The built-in administrator role has every permission.
+//   - The owner of a document may do everything with it.
+//   - The members of a department may see its documents, unless they are confidential.
 package access
 
 import (
@@ -23,11 +25,18 @@ const (
 	ManageGroups      = "groups.manage"
 	ManageRoles       = "roles.manage" // includes giving roles, so its owner can get every permission
 	CreateDocuments   = "documents.create"
+	ViewDocuments     = "documents.view"   // also confidential ones
+	EditDocuments     = "documents.edit"   // title, description and new versions
+	ManageDocuments   = "documents.manage" // owner, department, classification and trash
+	ManageSettings    = "settings.manage"
 	ViewStorage       = "storage.view" // includes the names of infected and damaged files of everybody
 )
 
 // Permissions lists all of them.
-var Permissions = []string{ManageUsers, ManageDepartments, ManageGroups, ManageRoles, CreateDocuments, ViewStorage}
+var Permissions = []string{ManageUsers, ManageDepartments, ManageGroups, ManageRoles, CreateDocuments, ViewDocuments, EditDocuments, ManageDocuments, ManageSettings, ViewStorage}
+
+// What the manager of a department may do there without a role.
+var managers = []string{ManageDepartments, CreateDocuments, ViewDocuments, EditDocuments, ManageDocuments}
 
 // Can answers for one action. department is the one the action is about, or nil if it
 // concerns the whole tenant; then grants for single departments do not count.
@@ -46,19 +55,23 @@ func Can(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permission stri
 				AND (r.administrator OR EXISTS (SELECT FROM role_permissions p WHERE p.tenant_id = $1 AND p.role_id = r.id AND p.permission = $3))
 			UNION ALL
 			SELECT 'allow' FROM department_members
-			WHERE $3 = 'departments.manage' AND tenant_id = $1 AND user_id = $2 AND manager AND department_id IN (SELECT id FROM place)
+			WHERE $3 = ANY ($5) AND tenant_id = $1 AND user_id = $2 AND manager AND department_id IN (SELECT id FROM place)
 		)
 		SELECT coalesce(bool_or(effect = 'allow') AND NOT bool_or(effect = 'deny'), false) FROM effects`,
-		tenant, user, permission, department).Scan(&allowed)
+		tenant, user, permission, department, managers).Scan(&allowed)
 	if err != nil {
 		return false, fmt.Errorf("check permission: %w", err)
 	}
 	return allowed, nil
 }
 
-// Departments returns every department for which Can would allow the permission. It reads
-// them all at once, for lists; a test compares both answers.
-func Departments(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permission string) (map[uuid.UUID]bool, error) {
+type effect struct {
+	department      *uuid.UUID // nil: the whole tenant
+	allowed, denied bool
+}
+
+// effects tells what grants say about a permission in the whole tenant and in every department.
+func effects(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permission string) ([]effect, error) {
 	rows, err := tx.Query(ctx, `
 		WITH RECURSIVE effects AS (
 			SELECT g.department_id, g.effect FROM role_grants g JOIN roles r ON r.tenant_id = g.tenant_id AND r.id = g.role_id
@@ -68,7 +81,7 @@ func Departments(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permiss
 				AND (r.administrator OR EXISTS (SELECT FROM role_permissions p WHERE p.tenant_id = $1 AND p.role_id = r.id AND p.permission = $3))
 			UNION ALL
 			SELECT department_id, 'allow' FROM department_members
-			WHERE $3 = 'departments.manage' AND tenant_id = $1 AND user_id = $2 AND manager
+			WHERE $3 = ANY ($4) AND tenant_id = $1 AND user_id = $2 AND manager
 		), own AS (
 			SELECT d.id, d.parent_id,
 				EXISTS (SELECT FROM effects e WHERE e.effect = 'allow' AND (e.department_id IS NULL OR e.department_id = d.id)) AS allowed,
@@ -79,19 +92,33 @@ func Departments(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permiss
 			UNION ALL
 			SELECT o.id, o.allowed OR t.allowed, o.denied OR t.denied FROM own o JOIN tree t ON o.parent_id = t.id
 		)
-		SELECT id FROM tree WHERE allowed AND NOT denied`, tenant, user, permission)
+		SELECT id, allowed, denied FROM tree WHERE allowed OR denied
+		UNION ALL
+		SELECT NULL, coalesce(bool_or(effect = 'allow'), false), coalesce(bool_or(effect = 'deny'), false) FROM effects WHERE department_id IS NULL`,
+		tenant, user, permission, managers)
 	if err != nil {
-		return nil, fmt.Errorf("list departments with permission: %w", err)
+		return nil, fmt.Errorf("list permissions: %w", err)
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (e effect, err error) {
+		return e, row.Scan(&e.department, &e.allowed, &e.denied)
+	})
 	if err != nil {
-		return nil, fmt.Errorf("list departments with permission: %w", err)
+		return nil, fmt.Errorf("list permissions: %w", err)
 	}
-	allowed := make(map[uuid.UUID]bool, len(ids))
-	for _, id := range ids {
-		allowed[id] = true
+	return all, nil
+}
+
+// Departments returns every department for which Can would allow the permission. It reads
+// them all at once, for lists; a test compares both answers.
+func Departments(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permission string) (map[uuid.UUID]bool, error) {
+	all, err := effects(ctx, tx, tenant, user, permission)
+	allowed := map[uuid.UUID]bool{}
+	for _, e := range all {
+		if e.department != nil && e.allowed && !e.denied {
+			allowed[*e.department] = true
+		}
 	}
-	return allowed, nil
+	return allowed, err
 }
 
 // Somewhere tells whether the user has the permission for the whole tenant or for any department.

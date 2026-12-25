@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.4.0
+  version: 0.5.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -132,7 +132,7 @@ paths:
       operationId: createDepartment
       summary: Add a department
       description: Needs departments.manage for the parent department, or for the whole tenant at the top level.
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name], properties: { name: { $ref: "#/components/schemas/Name" }, parent_id: { type: [string, "null"], format: uuid } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name], properties: { name: { $ref: "#/components/schemas/Name" }, code: { type: [string, "null"], pattern: "^[A-Z0-9]{0,10}$", description: "Empty: none" }, parent_id: { type: [string, "null"], format: uuid } } } } } }
       responses:
         "201": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Department" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -143,14 +143,14 @@ paths:
       operationId: changeDepartment
       summary: Rename or move a department
       description: Moving needs departments.manage at the old and the new place. Errors include NAME_TAKEN and DEPARTMENT_CIRCLE.
-      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { $ref: "#/components/schemas/Name" }, parent_id: { type: [string, "null"], format: uuid, description: "null: to the top level" } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { $ref: "#/components/schemas/Name" }, code: { type: [string, "null"], pattern: "^[A-Z0-9]{0,10}$", description: "Empty: none" }, parent_id: { type: [string, "null"], format: uuid, description: "null: to the top level" } } } } } }
       responses:
         "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: deleteDepartment
       summary: Delete an empty department
-      description: DEPARTMENT_IN_USE if it still has departments, members or roles.
+      description: DEPARTMENT_IN_USE if it still has documents (also in the trash), departments, members or roles.
       responses:
         "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
@@ -349,24 +349,182 @@ paths:
         "202": { description: The content has arrived and will be checked, content: { application/json: { schema: { $ref: "#/components/schemas/Upload" } } } }
         "200": { description: It had arrived before, content: { application/json: { schema: { $ref: "#/components/schemas/Upload" } } } }
         default: { $ref: "#/components/responses/Error" }
-  /api/v1/files/{id}/content:
+  /api/v1/documents:
+    get:
+      operationId: listDocuments
+      summary: Documents that the user may see, newest first
+      parameters:
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+        - { name: owner, in: query, description: Only the own documents, schema: { enum: [me] } }
+        - { name: department, in: query, description: "Only this department, without those below it", schema: { type: string, format: uuid } }
+        - { name: q, in: query, description: Part of the title or number, schema: { type: string } }
+        - { name: trash, in: query, description: "true: only documents in the trash that the user may restore", schema: { type: boolean, default: false } }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/DocumentPage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createDocument
+      summary: Make a document of an upload
+      description: |
+        Needs documents.create for the department, or anywhere if there is none. Can be sent
+        as soon as the upload exists. If the file is still being checked, the request is kept
+        (202) and the document appears when the file is stored; sending it again until then
+        replaces it. Afterwards the same upload always returns the same document (200).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [upload_id]
+              properties:
+                upload_id: { type: string, format: uuid }
+                title: { type: string, maxLength: 500, description: By default the name of the file }
+                description: { type: string, maxLength: 5000 }
+                classification: { enum: [internal, confidential], default: internal }
+                department_id: { type: [string, "null"], format: uuid }
+                owner_id: { type: [string, "null"], format: uuid, description: By default the user }
+      responses:
+        "200": { description: It was registered before, content: { application/json: { schema: { $ref: "#/components/schemas/Registered" } } } }
+        "201": { description: Registered, content: { application/json: { schema: { $ref: "#/components/schemas/Registered" } } } }
+        "202": { description: Will be registered when the file is stored, content: { application/json: { schema: { $ref: "#/components/schemas/Registered" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}:
     parameters:
       - { $ref: "#/components/parameters/id" }
     get:
-      operationId: downloadFile
-      summary: Load a file one has uploaded
+      operationId: getDocument
+      summary: One document
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Document" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: changeDocument
+      summary: Change details
       description: |
-        Always an attachment. Supports Range and If-None-Match. If the stored content does
-        not have the registered checksum, the transfer breaks off before the end.
+        Title and description need documents.edit, the rest documents.manage, and another
+        department also documents.create there. The number never changes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              properties:
+                revision: { type: integer, description: "The one that was loaded. If somebody has changed the document since, the answer is 409 CHANGED_MEANWHILE" }
+                title: { type: string, maxLength: 500 }
+                description: { type: string, maxLength: 5000 }
+                classification: { enum: [internal, confidential] }
+                department_id: { type: [string, "null"], format: uuid }
+                owner_id: { type: string, format: uuid }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: trashDocument
+      summary: Put a document into the trash
+      description: Needs documents.manage. Nothing is destroyed.
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/restore:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: restoreDocument
+      summary: Take a document out of the trash
+      description: Needs documents.manage.
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/content:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: downloadDocument
+      summary: Load the current version
+      description: |
+        Supports Range and If-None-Match. If the stored content does not have the
+        registered checksum, the transfer breaks off before the end.
       responses:
         "200":
-          description: The content
+          description: The content, always as an attachment
           headers:
             ETag: { description: The SHA-256 checksum, schema: { type: string } }
           content: { application/octet-stream: { schema: { type: string, format: binary } } }
         "206": { description: The part that was asked for }
         "304": { description: The browser has this file already }
         "416": { description: The file has no such part }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/versions:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: listVersions
+      summary: All versions, newest first
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [versions]
+                properties: { versions: { type: array, items: { $ref: "#/components/schemas/Version" } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: addVersion
+      summary: Make a new version of an upload
+      description: Needs documents.edit. Works like createDocument.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [upload_id]
+              properties:
+                upload_id: { type: string, format: uuid }
+                comment: { type: string, maxLength: 1000 }
+      responses:
+        "200": { description: It was registered before, content: { application/json: { schema: { $ref: "#/components/schemas/Registered" } } } }
+        "201": { description: Registered, content: { application/json: { schema: { $ref: "#/components/schemas/Registered" } } } }
+        "202": { description: Will be registered when the file is stored, content: { application/json: { schema: { $ref: "#/components/schemas/Registered" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/versions/{number}/content:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+      - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      operationId: downloadVersion
+      summary: Load any version
+      responses:
+        "200":
+          description: The content, always as an attachment
+          headers:
+            ETag: { description: The SHA-256 checksum, schema: { type: string } }
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        "206": { description: The part that was asked for }
+        "304": { description: The browser has this file already }
+        "416": { description: The file has no such part }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/document-settings:
+    get:
+      operationId: getDocumentSettings
+      summary: How documents are numbered
+      description: Needs settings.manage.
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/DocumentSettings" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setDocumentSettings
+      summary: Change how future documents are numbered
+      description: Needs settings.manage. Existing numbers stay.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DocumentSettings" } } } }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/DocumentSettings" } } } }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/storage:
     get:
@@ -421,11 +579,12 @@ components:
         mail_sent: { type: boolean, description: false if the person already has a password }
     Department:
       type: object
-      required: [id, parent_id, name, managers, members, can_manage]
+      required: [id, parent_id, name, code, managers, members, can_manage]
       properties:
         id: { type: string, format: uuid }
         parent_id: { type: [string, "null"], format: uuid }
         name: { $ref: "#/components/schemas/Name" }
+        code: { type: [string, "null"], pattern: "^[A-Z0-9]{1,10}$", description: "Used in document numbers. null: the code of the department above" }
         managers: { type: array, items: { type: string, format: uuid } }
         members: { type: integer, description: Number of direct members }
         can_manage: { type: boolean, description: Whether the logged-in user may change it }
@@ -515,6 +674,78 @@ components:
           type: string
           enum: [ok, degraded, unavailable]
           description: "degraded: an optional service is down. unavailable: the DMS cannot work."
+    Person:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, description: Email address before the first login }
+    Registered:
+      type: object
+      required: [document]
+      properties:
+        document:
+          type: [object, "null"]
+          description: "null: the file is still being checked"
+          required: [id, number, version]
+          properties:
+            id: { type: string, format: uuid }
+            number: { type: string }
+            version: { type: integer }
+    Version:
+      type: object
+      required: [number, name, size, media_type, sha256, comment, created_by, created_at]
+      properties:
+        number: { type: integer, minimum: 1 }
+        name: { type: string, description: Name of the uploaded file }
+        size: { type: integer }
+        media_type: { type: string, description: Recognized from the content }
+        sha256: { type: string }
+        comment: { type: string }
+        created_by: { $ref: "#/components/schemas/Person" }
+        created_at: { type: string, format: date-time }
+    Document:
+      type: object
+      required: [id, number, title, description, classification, department, owner, created_at, updated_at, deleted_at, revision, version, can_edit, can_manage]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string, description: Unique in the tenant and never changed or used again }
+        title: { type: string }
+        description: { type: string }
+        classification: { enum: [internal, confidential], description: "internal: the members of the department see it" }
+        department:
+          type: [object, "null"]
+          required: [id, name]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+        owner: { $ref: "#/components/schemas/Person" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        deleted_at: { type: [string, "null"], format: date-time, description: "null: not in the trash" }
+        revision: { type: integer }
+        version: { $ref: "#/components/schemas/Version" }
+        can_edit: { type: boolean }
+        can_manage: { type: boolean }
+    DocumentPage:
+      type: object
+      required: [documents, next_cursor]
+      properties:
+        documents: { type: array, items: { $ref: "#/components/schemas/Document" } }
+        next_cursor: { type: [string, "null"], description: "null: this was the last page" }
+    DocumentSettings:
+      type: object
+      required: [company_code, number_format, time_zone, financial_year_start]
+      properties:
+        company_code: { type: string, pattern: "^[A-Z0-9-]{1,20}$" }
+        number_format:
+          type: string
+          maxLength: 100
+          description: "Can use {company}, {department}, {year}, {financial_year} and must use {sequence}"
+          example: "{company}/{department}/{year}/{sequence}"
+        time_zone: { type: string, description: Decides when a year begins, example: Europe/Berlin }
+        financial_year_start: { type: integer, minimum: 1, maximum: 12, description: Month }
+        example: { type: string, readOnly: true, description: A number in this format }
     Storage:
       type: object
       description: All sizes are in bytes. Without a file platform connected is false and everything else is empty.
@@ -561,7 +792,7 @@ components:
         damaged_total: { type: integer }
     Upload:
       type: object
-      required: [id, name, size, state, reason, file_id, created_at]
+      required: [id, name, size, state, reason, file_id, created_at, document_id]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -572,6 +803,7 @@ components:
         reason: { type: string, description: "infected: name of the malware. failed: CANNOT_BE_CHECKED or STORAGE_UNAVAILABLE. Otherwise empty" }
         file_id: { type: [string, "null"], format: uuid, description: Set when it is stored }
         created_at: { type: string, format: date-time }
+        document_id: { type: [string, "null"], format: uuid, description: The document that it became or whose version it is }
     Error:
       type: object
       required: [error]

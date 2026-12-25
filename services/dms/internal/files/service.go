@@ -47,7 +47,6 @@ func (s *Service) Routes() []httpapi.Route {
 		{Pattern: "POST /api/v1/uploads", Handler: s.startUpload},
 		{Pattern: "GET /api/v1/uploads/{id}", Handler: s.getUpload},
 		{Pattern: "PUT /api/v1/uploads/{id}/content", Handler: s.receive},
-		{Pattern: "GET /api/v1/files/{id}/content", Handler: s.download},
 		{Pattern: "GET /api/v1/storage", Handler: s.getStorage},
 	}
 }
@@ -82,9 +81,23 @@ type Upload struct {
 	Reason    string     `json:"reason"` // empty unless it failed
 	FileID    *uuid.UUID `json:"file_id"`
 	CreatedAt time.Time  `json:"created_at"`
+	// The document that it became, or whose new version it is.
+	DocumentID *uuid.UUID `json:"document_id"`
 }
 
-const uploadColumns = `id, name, size, state, reason, file_id, created_at`
+// Pending tells whether it can still become a stored file.
+func (u Upload) Pending() bool { return u.State == waiting || u.State == checking }
+
+const uploadColumns = `id, name, size, state, reason, file_id, created_at,
+	(SELECT document_id FROM document_versions v WHERE v.tenant_id = uploads.tenant_id AND v.file_id = uploads.file_id)`
+
+// Lock returns an upload of a person and keeps it as it is until the transaction ends.
+func Lock(ctx context.Context, tx pgx.Tx, tenant, user, id uuid.UUID) (Upload, error) {
+	if _, err := tx.Exec(ctx, `SELECT FROM uploads WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tenant, id); err != nil {
+		return Upload{}, err
+	}
+	return person{tenancy.Tenant{ID: tenant}, user}.find(ctx, tx, "id", id)
+}
 
 // person is who sends the request.
 type person struct {
@@ -134,8 +147,12 @@ func (s *Service) startUpload(w http.ResponseWriter, r *http.Request) error {
 	me, ctx, status := sender(r), r.Context(), http.StatusOK
 	var u Upload
 	err = s.db.InTenant(ctx, me.tenant.ID, func(tx pgx.Tx) error {
-		if ok, err := access.Somewhere(ctx, tx, me.tenant.ID, me.user, access.CreateDocuments); err != nil || !ok {
-			return orElse(err, errForbidden)
+		if ok, err := access.Somewhere(ctx, tx, me.tenant.ID, me.user, access.CreateDocuments); err != nil {
+			return err
+		} else if !ok { // new versions need less
+			if ok, err := access.Somewhere(ctx, tx, me.tenant.ID, me.user, access.EditDocuments); err != nil || !ok {
+				return orElse(err, errForbidden)
+			}
 		}
 		// Uploads of one tenant start one after the other. Otherwise the limits below could be passed.
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('uploads ' || $1::text, 0))`, me.tenant.ID.String()); err != nil {

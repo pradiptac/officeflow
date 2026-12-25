@@ -11,40 +11,31 @@ import (
 	"mime"
 	"net/http"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/opencloud"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 )
 
 var errUnavailable = problem(http.StatusServiceUnavailable, "FILE_UNAVAILABLE", "The file cannot be loaded at the moment. Try again later.")
 
-// download sends a file. Until documents exist (M4), only the person who uploaded it gets it.
-func (s *Service) download(w http.ResponseWriter, r *http.Request) error {
-	id, err := httpapi.PathID(r, "id")
-	if err != nil {
-		return err
-	}
+// Send answers with the content of a stored file of the tenant. The caller has checked that
+// the person may have it. It always is an attachment.
+func (s *Service) Send(w http.ResponseWriter, r *http.Request, id uuid.UUID, name string) error {
 	me, ctx := sender(r), r.Context()
-	var name, endpoint string
+	var endpoint string
 	f := &content{ctx: ctx, limit: http.NewResponseController(w)}
-	err = s.db.InTenant(ctx, me.tenant.ID, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `
-			SELECT u.name, p.endpoint, f.external_id, f.size, f.sha256
-			FROM files f
-			JOIN uploads u ON u.tenant_id = f.tenant_id AND u.file_id = f.id
-			JOIN file_platforms p ON p.tenant_id = f.tenant_id AND p.id = f.platform_id
-			WHERE f.tenant_id = $1 AND f.id = $2 AND u.user_id = $3`, me.tenant.ID, id, me.user).Scan(&name, &endpoint, &f.id, &f.size, &f.sha256)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return httpapi.ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		return audit.Write(ctx, tx, audit.Event{Tenant: me.tenant.ID, Actor: audit.User(me.user), Action: "file.downloaded", ResourceType: "file", ResourceID: id.String()})
+	err := s.db.InTenant(ctx, me.tenant.ID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			SELECT p.endpoint, f.external_id, f.size, f.sha256
+			FROM files f JOIN file_platforms p ON p.tenant_id = f.tenant_id AND p.id = f.platform_id
+			WHERE f.tenant_id = $1 AND f.id = $2`, me.tenant.ID, id).Scan(&endpoint, &f.id, &f.size, &f.sha256)
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpapi.ErrNotFound
+	}
 	if err != nil {
 		return err
 	}

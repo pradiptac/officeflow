@@ -89,7 +89,9 @@ sequenceDiagram
   participant W as Worker
   participant O as OpenCloud
   participant P as PostgreSQL
-  U->>A: upload with idempotency key
+  U->>A: announce upload with idempotency key
+  U->>A: ask for a document or a new version of it
+  U->>A: send the content
   A->>P: check permission and quota, create upload session
   A->>S: stream file, compute SHA-256
   W->>S: malware scan and type check
@@ -109,7 +111,8 @@ sequenceDiagram
   half of the places in a worker.
 - Every try gets a new file name, noted before the file is sent. So nothing is left behind
   unnoticed, and a file is either registered or removed, never both.
-- Until documents exist (M4), registering means a row in `files`. Outbox events start with
+- The browser may be closed after sending: the worker registers the document (ADR-019). If the
+  file is stored before somebody asks for a document, the API registers it. Outbox events start with
   their first consumer (M7).
 - The quota counts stored files, unfinished uploads and locked infected files (ADR-018).
 - "Stored" from OpenCloud is not trusted; only the matching checksum is (ADR-007).

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/clamav"
+	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
@@ -73,7 +74,7 @@ func run() error {
 			time.Sleep(time.Second)
 		}
 	}()
-	files.NewWorker(db, area, scanner, files.NewPlatforms(cfg.RealmsURL, cfg.FileKeys), files.DefaultTimes, log).Run(ctx, cfg.Parallel)
+	files.NewWorker(db, area, scanner, files.NewPlatforms(cfg.RealmsURL, cfg.FileKeys), documents.Stored, files.DefaultTimes, log).Run(ctx, cfg.Parallel)
 	log.Info("stopping")
 	<-checked
 	end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

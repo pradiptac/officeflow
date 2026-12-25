@@ -19,7 +19,7 @@ type group struct {
 }
 
 func (s *Service) listGroups(w http.ResponseWriter, r *http.Request) error {
-	limit, after, err := page(r)
+	limit, after, err := httpapi.Page(r)
 	if err != nil {
 		return err
 	}
@@ -37,7 +37,7 @@ func (s *Service) listGroups(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	groups, next := cut(groups, limit, func(g group) string { return strings.ToLower(g.Name) })
+	groups, next := httpapi.Cut(groups, limit, func(g group) string { return strings.ToLower(g.Name) })
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"groups": groups, "next_cursor": next})
 	return nil
 }

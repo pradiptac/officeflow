@@ -155,7 +155,7 @@ test("an administrator builds an organization and gives limited rights", async (
     await openItem(admin, company);
     await admin.getByRole("button", { name: "Delete department" }).click();
     await admin.getByRole("dialog").getByRole("button", { name: "Delete department" }).click();
-    await expect(admin.getByRole("dialog").getByText("Move or remove its departments")).toBeVisible();
+    await expect(admin.getByRole("dialog").getByText("Move or remove its documents")).toBeVisible();
     await admin.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   });
 

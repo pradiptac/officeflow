@@ -260,6 +260,9 @@ def announce(content, name="file.bin"):
     if code != 201:
         raise RuntimeError((code, upload))
     sent[upload["id"]] = content
+    code, out = a.api("smoke-a", "POST", "/documents", {"upload_id": upload["id"]})
+    if (code, out) != (202, {"document": None}):
+        raise RuntimeError((code, out))
     return upload["id"]
 
 
@@ -283,7 +286,7 @@ def settle(upload, seconds=30):
 
 
 def load(u, who=a, tenant="smoke-a"):
-    who.open(f"http://{tenant}.{HOST}/api/v1/files/{u['file_id']}/content")
+    who.open(f"http://{tenant}.{HOST}/api/v1/documents/{u['document_id']}/content")
     return who.code, who.raw
 
 
@@ -292,14 +295,40 @@ def same(u):
 
 
 first = settle(upload(os.urandom(8 << 20), "Bericht „ä“.pdf"))
-check(same(first), "it is checked, stored and comes back unchanged", first)
+check(same(first), "it is checked, stored, registered as a document and comes back unchanged", first)
 check(a.headers["Content-Disposition"].startswith("attachment") and "sandbox" in a.headers["Content-Security-Policy"], "the browser saves it and never shows it as a page", dict(a.headers))
 check(user.api("smoke-a", "POST", "/uploads", {"name": "x", "size": 1}, {"Idempotency-Key": "x"})[0] == 403, "without the permission nobody uploads")
 b.login("smoke-b", "admin@smoke-b.example", PASSWORD)
 check(load(first, user)[0] == 404 and user.api("smoke-a", "GET", f"/uploads/{first['id']}")[0] == 404, "a colleague cannot load the file")
 check(b.me("smoke-b")[0] == 200 and load(first, b, "smoke-b")[0] == 404 and b.api("smoke-b", "GET", f"/uploads/{first['id']}")[0] == 404, "another tenant cannot load it")
 bad = settle(upload(b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*", "virus.txt"))
-check(bad["state"] == "infected" and bad["reason"] and bad["file_id"] is None, "a file with the test virus is refused", bad)
+check(bad["state"] == "infected" and bad["reason"] and bad["file_id"] is None and bad["document_id"] is None, "a file with the test virus is refused and becomes no document", bad)
+
+print("\n## Documents")
+get = lambda who, path, tenant="smoke-a": who.api(tenant, "GET", f"/documents{path}")
+here = f"/{first['document_id']}"
+code, doc = get(a, here)
+check(code == 200 and re.fullmatch(rf"SMOKE-A/GEN/{time.gmtime().tm_year}/\d{{6}}", doc["number"]) and doc["title"] == f"{MARK} Bericht „ä“", "a document has a number and a title", doc)
+name = f"Sales {time.time_ns()}"
+department = a.api("smoke-a", "POST", "/departments", {"name": name, "code": "SAL"})[1]["id"]
+check(a.api("smoke-a", "PATCH", f"/documents{here}", {"revision": doc["revision"], "department_id": department})[0] == 204 and get(user, here)[0] == 404, "somebody outside the department does not see it")
+me = user.me("smoke-a")[1]["user"]["id"]
+a.api("smoke-a", "POST", f"/departments/{department}/members", {"user_id": me})
+check(get(user, here)[0] == 200 and [d["id"] for d in get(user, f"?department={department}")[1]["documents"]] == [first["document_id"]] and same(first) and load(first, user)[0] == 200,
+      "a member of the department sees and loads it")
+check(user.api("smoke-a", "DELETE", f"/documents{here}")[0] == 403 and get(b, here, "smoke-b")[0] == 404, "but cannot delete it, and another tenant finds nothing")
+second = a.api("smoke-a", "POST", "/uploads", {"name": f"{MARK} v2.pdf", "size": 6}, {"Idempotency-Key": str(uuid.uuid4())})[1]["id"]
+sent[second] = b"second"
+code = a.api("smoke-a", "POST", f"/documents{here}/versions", {"upload_id": second, "comment": "corrected"})[0]
+put(second)
+second = settle(second)
+versions = get(user, f"{here}/versions")[1]["versions"]
+check(code == 202 and same(second) and second["document_id"] == first["document_id"] and [v["number"] for v in versions] == [2, 1], "a new version keeps the old one", versions)
+a.open(f"http://smoke-a.{HOST}/api/v1/documents{here}/versions/1/content")
+check(a.raw == sent[first["id"]], "the first version is unchanged")
+check(a.api("smoke-a", "DELETE", f"/documents{here}")[0] == 204 and get(user, here)[0] == 404 and load(first)[0] == 409, "in the trash nobody can load it")
+check(a.api("smoke-a", "POST", f"/documents{here}/restore")[0] == 204 and load(first, user) == (200, b"second"), "and restored it is back")
+first = settle(upload(os.urandom(8 << 20), "Bericht.pdf"))  # with one version, for the checks below
 
 print("\n## Quota and daily check")
 sql = lambda q: compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "dms", "-Atc", q).strip()
@@ -378,7 +407,7 @@ for name, u in (("scanner", unchecked), ("OpenCloud", early), ("object storage",
     check(same(u), f"no file is lost: {name}", u)
 check(same(first), "the first file is still unchanged")
 got = sql(f"SELECT count(*), count(DISTINCT file_id) FROM uploads WHERE name LIKE '{MARK}%' AND state = 'stored'")
-check(got == "6|6", "every file is registered exactly once", got)
+check(got == "8|8", "every file is registered exactly once", got)
 got = sql("SELECT count(*) FROM files f LEFT JOIN uploads u ON u.file_id = f.id WHERE u.id IS NULL")
 check(got == "0", "no file is registered without its upload", got)
 docker("stop", FILES)
