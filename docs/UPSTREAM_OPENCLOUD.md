@@ -67,11 +67,11 @@ type 8`). They are not verified either way. The DMS uses Solr, not this service.
 |---|---|---|
 | Server, reva | Apache-2.0 | root `LICENSE`; no `NOTICE` file in the server repo |
 | **Web UI** | **AGPL-3.0** | downloaded by `make generate` and embedded in the server binary |
-| Vendored Go modules (387) | MIT 161, Apache-2.0 139, BSD 74, rest MPL-2.0 / ISC / mixed | text-matching scan; no GPL/AGPL found; one listed module (`go-test/deep`) has no vendored code |
+| Go modules in the binary (325) | permissive, 6 with MPL-2.0 | no GPL or AGPL |
 
-The scan is a heuristic, not an SBOM. npm dependencies were not scanned.
-Legal review is needed for the AGPL web UI, above all if binaries or images are
-given to customers. The DMS uses its own frontend.
+Full inventory, including npm: `docs/licences/README.md`. To build without the web
+UI, leave `services/web/assets/core` empty except for `.keep` before `go build`
+(tested, 11 MB smaller, passes `poc/s3-storage`). See ADR-012.
 
 ## Answers to the blueprint's open questions (section 27)
 

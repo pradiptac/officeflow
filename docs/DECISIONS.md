@@ -120,7 +120,7 @@ and repeats destructions that happened after the backup. The backup set holds se
 password hashes and signing keys, so it is as sensitive as the live system.
 **Open.** Backup lifetime and schedule: a business decision for the owner.
 
-## ADR-011: OpenCloud events are not used in the MVP — Proposed
+## ADR-011: OpenCloud events are not used in the MVP — Accepted (owner, 2026-12-25)
 **Decision.** The DMS does not consume OpenCloud's events. Each OpenCloud instance
 keeps its built-in NATS, reachable only inside its own container. The DMS runs a
 separate NATS for its own events, fed by the transactional outbox. The DMS learns
@@ -137,3 +137,19 @@ DMS policy. An error response never counts as "the file is gone". 401 can be
 temporary, so the adapter retries it before treating credentials as invalid.
 **Later.** If events become useful, `poc/events` shows a working setup: one NATS
 account per tenant and a DMS user that can only read.
+
+## ADR-012: Licence policy, Valkey, and an OpenCloud image without the web UI — Proposed
+**Decision.**
+1. DMS code may use permissive licences freely, and MPL, EPL and LGPL libraries
+   unmodified. GPL, AGPL, SSPL and similar are not linked into DMS code. A GPL program
+   may run as a separate service. `scripts/licences/check.py` enforces this in CI.
+2. Use Valkey (BSD) instead of Redis. It speaks the same protocol.
+3. Build our own OpenCloud image from the unmodified pinned source, leaving out the
+   web UI files. This settles the open point of ADR-005.
+**Why.** Redis 8 offers only RSALv2, SSPLv1 or AGPLv3. The official OpenCloud image
+contains the AGPL web UI even when it is switched off; leaving it out removes the
+question whether hosting or handing over that image creates obligations. The build
+without it passes the storage proof. Inventory: `docs/licences/README.md`.
+**Consequence.** We build, scan and patch that image ourselves for each release.
+Anyone who receives an image must be offered the source of its GPL system packages.
+A lawyer should confirm the policy before the product is handed to customers.

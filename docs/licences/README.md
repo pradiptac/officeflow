@@ -1,0 +1,54 @@
+# Licence inventory
+
+Scanned 2026-12-25. An engineering inventory, not legal advice.
+
+## OpenCloud 9.1.2 (`opencloud-9.1.2.csv`)
+
+| Part | Packages | Result |
+|---|---|---|
+| Go modules in the server | 325 | permissive, 6 with MPL-2.0 (unmodified); no GPL or AGPL |
+| Login page (`idp`, not used by the DMS) | 96 npm | permissive |
+| **Web UI** | itself **AGPL-3.0** | embedded in the official image, switched off by ADR-005 |
+| npm packages listed by the web UI release | 558 | permissive, 3 MPL-2.0, 3 AGPL-3.0 (its own build settings) |
+| Alpine packages in the image | 72 | separate programs, some GPL or LGPL |
+
+Built from the pinned source without the web files, the server contains no AGPL part.
+That build passes `poc/s3-storage` with the same results as the original.
+
+## Planned components
+
+| Component | Licence | Assessment |
+|---|---|---|
+| Keycloak, NATS, Solr | Apache-2.0 | fine |
+| PostgreSQL | PostgreSQL Licence | fine |
+| **Redis 8** | choice of RSALv2, SSPLv1 or AGPLv3 [1] | use **Valkey** (BSD-3-Clause) instead |
+| Next.js, React | MIT | fine; image tool `sharp` brings LGPL `libvips`, fine unmodified |
+| PaddleOCR, Tesseract | Apache-2.0 | fine |
+| **PyMuPDF** | AGPL-3.0 or commercial [2] | do not use; `pypdfium2` or `pypdf` instead |
+| ClamAV | GPL-2.0 | fine as a separate service; do not link `libclamav` |
+| Collabora Online | MPL-2.0 (vendor statement) | preferred for office editing; confirm support terms |
+| ONLYOFFICE Community | AGPL-3.0, branding must stay [3] | needs a commercial licence for a closed product |
+
+Solr, Tesseract, PostgreSQL and Collabora are from general knowledge or vendor
+statements. Each is checked again with `scripts/licences/check.py` when it is added.
+The other container images (Keycloak, PostgreSQL, NATS) were scanned, but about 200
+Java packages in Keycloak declare no licence in their files; they are not resolved here.
+
+[1] https://redis.io/legal/licenses/  [2] PyPI metadata of PyMuPDF
+[3] https://helpcenter.onlyoffice.com/docs/faq/docs-community.aspx
+
+## Repeat the scan
+
+```bash
+syft scan opencloudeu/opencloud:9.1.2 -o syft-json=opencloud-image.json
+```
+
+```bash
+scripts/licences/check.py inventory.csv opencloud-image.json web.csv idp.json
+```
+
+Set `SYFT_GOLANG_SEARCH_LOCAL_VENDOR_LICENSES=true` and `SYFT_GOLANG_LOCAL_VENDOR_DIR`
+to the `vendor` directory of the pinned source. `web.csv` comes from the
+`third-party-licenses.tar.gz` of the web release, `idp.json` from
+`pnpm licenses list --prod --json` in `services/idp`.
+With the web UI included the check fails on purpose (exit 1).
