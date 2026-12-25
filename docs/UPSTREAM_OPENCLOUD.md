@@ -52,8 +52,9 @@ GOTOOLCHAIN=go1.26.12 go test -tags disable_crypt ./...
 Results on 4 cores / 15 GB: generate 3m41s, build 1m37s, one 127 MB binary.
 Unit tests: 1m38s, 118 packages pass, 2 fail (`services/search/pkg/opensearch`
 and `services/search/pkg/parity`).
-Both start an OpenSearch container and no Docker daemon was running, so they
-have not been verified either way.
+Both start an OpenSearch container. Without Docker they cannot run; with Docker the
+build container refused the memory-lock limit they request (`error setting rlimit
+type 8`). They are not verified either way. The DMS uses Solr, not this service.
 
 - With Go 1.27.5 `make generate` fails: the pinned mockery 3.7.4 cannot read
   Go 1.27 export data (`undefined: clamd` is a symptom, not the cause).
@@ -127,6 +128,24 @@ path whose directory prefix has been stripped, so nothing matches; `main` has th
 same lines. `opencloud revisions purge --dry-run=false` removes the leftovers, but
 without `--resource-id` it removes all old versions in the instance. The DMS avoids
 the problem with ADR-006. Not yet reported upstream.
+
+## Identity (Keycloak)
+
+Tested 2026-12-25 with `poc/identity/proof.py`, Keycloak 26.8.4, one realm per
+tenant, OpenCloud without its own IDP and web UI. Required settings, none default:
+
+| Setting | Value | Reason |
+|---|---|---|
+| `PROXY_OIDC_AUDIENCES` | one per instance | without it, a token issued for any other application in the realm is accepted |
+| `PROXY_OIDC_ACCESS_TOKEN_VERIFY_METHOD` | `jwt` | needed for the audience check |
+| `PROXY_USER_OIDC_CLAIM`, `PROXY_AUTOPROVISION_CLAIM_USERNAME` | `sub` | keeps the account when username or email changes |
+| `PROXY_USER_CS3_CLAIM` | `username` | matches the subject stored as username |
+| `GRAPH_USERNAME_MATCH` | `none` | subjects can start with a digit |
+| `PROXY_ROLE_ASSIGNMENT_DRIVER` | `oidc` | roles come from Keycloak; no role means 403 |
+
+Keycloak adds the audience only through an audience mapper on the client. Tokens
+that are expired, altered, unsigned, from another realm or for another application
+are refused with 401. Service accounts also need a `name` claim, added with a mapper.
 
 ## Other observations for the adapter
 

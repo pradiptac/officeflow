@@ -33,7 +33,8 @@ monitoring and backup for each one.
 **Decision.** One external OIDC provider for DMS and OpenCloud. Do not use the
 OpenCloud built-in IDP. DMS maps `issuer` + `subject`, never email.
 **Why.** MFA, federation with customer directories and tenant claims are needed
-in both systems. **Open.** Realm per tenant or shared realm; proof not done.
+in both systems. **Proof.** `poc/identity`, with one Keycloak realm per tenant.
+**Open.** Realm per tenant or shared realm is decided before M1 (ADR-009).
 
 ## ADR-004: Users never call OpenCloud directly — Accepted (owner, 2026-12-25)
 **Decision.** OpenCloud is on a private network. Browsers talk to the DMS API,
@@ -50,7 +51,7 @@ and file bytes pass through the DMS.
 **Open.** The assets are embedded in the stock binary. Legal review decides
 whether distributed images must be built without them.
 
-## ADR-006: One OpenCloud file per document version — Proposed
+## ADR-006: One OpenCloud file per document version — Accepted (owner, 2026-12-25)
 **Decision.** Store every DMS document version as its own OpenCloud file and
 never overwrite it. PostgreSQL holds the version chain, each version's file ID
 and its SHA-256. OpenCloud's own versioning is not used for documents.
@@ -63,7 +64,7 @@ OpenCloud has no HTTP call to delete one version.
 **Consequence.** Office editing must save to a new file through a DMS commit step.
 OpenCloud's version list is empty by design.
 
-## ADR-007: Register a version only after reading it back — Proposed
+## ADR-007: Register a version only after reading it back — Accepted (owner, 2026-12-25)
 **Decision.** An upload response from OpenCloud means "received", not "stored".
 The DMS keeps the upload in a pending state until OpenCloud serves the file and
 its SHA-256 matches; only then does it commit the version.
@@ -73,3 +74,31 @@ changed in the bucket without an error if the size is the same.
 **Consequence.** The reconciliation job handles stuck uploads: run
 `opencloud storage-users uploads sessions --restart`, or upload again. Periodic
 checksum verification belongs in the DMS.
+
+## ADR-008: The DMS uses its own service accounts in OpenCloud — Proposed
+**Decision.** Users have no OpenCloud account and their tokens are never forwarded.
+The DMS authorizes the user, then calls the tenant's OpenCloud instance with a
+Keycloak client-credentials token. Each instance has two accounts:
+- `dms-service`: ordinary role, editor of the document spaces; all daily file work.
+- `dms-provisioner`: Space Admin role; creates spaces and adds the daily account.
+The DMS login client gets no OpenCloud audience, and users get no OpenCloud role, so
+OpenCloud refuses their tokens (401 and 403, both tested).
+**Why.** Both ways work (`poc/identity`). Forwarding would give users OpenCloud
+accounts with direct rights on the files, and jobs such as retention have no user
+token. With service accounts a user's own token gets 404 on DMS files. A user
+disabled in Keycloak keeps a valid access token until it expires (300 s in the
+proof), so the DMS must control access itself in either case.
+**Consequence.** OpenCloud logs show the service account; the DMS audit log must
+record the real user. The daily account can destroy everything in its spaces, so
+legal hold and retention are enforced in the DMS and backed by backups, never by
+OpenCloud's trash. A leaked service secret exposes one tenant: store it in the
+secret manager and rotate it.
+
+## ADR-009: One Keycloak realm per tenant — Proposed
+**Decision.** Each tenant has its own realm, and its OpenCloud instance trusts only
+that realm and its own audience.
+**Why.** Separate signing keys, login policy, MFA and directory federation. A token
+from another tenant's realm is refused (tested).
+**Consequence.** Realms are created by the provisioning script. The DMS picks the
+issuer from the tenant, never from the token. Behaviour with hundreds of realms is
+not tested.

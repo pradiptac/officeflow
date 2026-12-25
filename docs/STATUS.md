@@ -7,15 +7,16 @@
 ## Done
 - OpenCloud source audited; pin proposed; clean build verified.
 - File semantics and tenant isolation tested on a live instance.
-- ADR-001 to ADR-005 accepted by the owner.
+- ADR-001 to ADR-007 accepted by the owner.
 - S3 storage proven, including outage and crash recovery (`poc/s3-storage`).
+- Identity proven with Keycloak, including service accounts (`poc/identity`).
 
 ## Blockers
-- None. ADR-006 and ADR-007 need approval before the storage adapter (M3).
+- None. ADR-008 and ADR-009 need approval before M1.
 
 ## Next smallest task
-Identity proof (item 2 in the milestone file): external OIDC provider, login, and
-a DMS service acting for a user without holding their password.
+Per-tenant provisioning proof (item 2 in the milestone file): create, back up,
+restore and delete one instance by script.
 
 ## Environment notes
 - Build OpenCloud with `GOTOOLCHAIN=go1.26.12`.
