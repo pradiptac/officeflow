@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.9.0
+  version: 0.10.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -951,6 +951,7 @@ paths:
       description: "open: the oldest first. done: the newest first."
       parameters:
         - { name: show, in: query, schema: { enum: [open, done], default: open } }
+        - { name: document, in: query, schema: { type: string, format: uuid }, description: Only tasks about this document }
         - { $ref: "#/components/parameters/limit" }
         - { $ref: "#/components/parameters/cursor" }
       responses:
@@ -1029,7 +1030,7 @@ paths:
       summary: Who gets new tasks while somebody is away
       description: For oneself, and with workflows.manage for everybody.
       responses:
-        "200": { description: Done, content: { application/json: { schema: { type: object, required: [absence], properties: { absence: { oneOf: [{ $ref: "#/components/schemas/Absence" }, { type: "null" }] } } } } } }
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [user, absence], properties: { user: { $ref: "#/components/schemas/Person" }, absence: { oneOf: [{ $ref: "#/components/schemas/Absence" }, { type: "null" }] } } } } } }
         default: { $ref: "#/components/responses/Error" }
     put:
       operationId: setAbsence
@@ -1341,6 +1342,7 @@ components:
         description: { type: string, maxLength: 1000 }
         classification: { enum: [internal, confidential], description: Suggested for new documents }
         tags: { type: array, maxItems: 20, items: { type: string, format: uuid }, description: Suggested for new documents }
+        workflow: { type: [string, "null"], format: uuid, description: "Suggested when somebody starts a workflow. It must be published and not for another template" }
         fields: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Field" } }
     Field:
       type: object
@@ -1466,7 +1468,7 @@ components:
       allOf:
         - { $ref: "#/components/schemas/WorkflowInstance" }
         - type: object
-          required: [workflow, steps, corrections, events, names, can_cancel, can_manage]
+          required: [workflow, steps, corrections, events, names, can_open, can_cancel, can_manage]
           properties:
             workflow: { $ref: "#/components/schemas/WorkflowDefinition" }
             steps:
@@ -1502,6 +1504,7 @@ components:
                   step: { type: string, description: Its key }
                   details: { type: object, additionalProperties: true }
             names: { type: object, additionalProperties: { type: string }, description: Of the people in the details of the history }
+            can_open: { type: boolean, description: Whether this person sees the document }
             can_cancel: { type: boolean }
             can_manage: { type: boolean }
     WorkflowTask:

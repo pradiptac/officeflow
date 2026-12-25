@@ -46,7 +46,7 @@ export default async function People({ searchParams }: Props) {
           <p className={styles.empty}>Nobody matches. Check the spelling, or search for a part of the name.</p>
         ) : (
           <ul className={styles.list}>
-            {users.map((user) => <Person key={user.id} user={user} manage={manage && user.id !== me.user.id} />)}
+            {users.map((user) => <Person key={user.id} user={user} manage={manage && user.id !== me.user.id} absence={may("workflows.manage") && user.status !== "disabled"} />)}
           </ul>
         )}
         {next_cursor && <Link className={styles.next} href={`/people?${new URLSearchParams({ q, cursor: next_cursor })}`}>Next page</Link>}
@@ -55,7 +55,7 @@ export default async function People({ searchParams }: Props) {
   );
 }
 
-function Person({ user, manage }: { user: User; manage: boolean }) {
+function Person({ user, manage, absence }: { user: User; manage: boolean; absence: boolean }) {
   const name = user.name || user.email;
   const path = `/users/${user.id}`;
   return (
@@ -66,6 +66,7 @@ function Person({ user, manage }: { user: User; manage: boolean }) {
       </span>
       {user.status === "invited" && <span className={styles.mark}>Invited</span>}
       {user.status === "disabled" && <span className={styles.mark} data-tone="bad">Disabled</span>}
+      {absence && <Link href={`/people/${user.id}/absence`} aria-label={`Absence of ${name}`}>Absence</Link>}
       {manage && (user.status === "disabled" ? (
         <ApiButton method="PATCH" path={path} body={{ status: "active" }} label="Enable" about={name} />
       ) : (

@@ -8,7 +8,8 @@ import styles from "@/components/ui.module.css";
 import { load } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import { loadPlaces } from "@/lib/places";
-import type { Definition, Template } from "@/lib/types";
+import { usableFor } from "@/lib/workflow";
+import type { Definition, Template, Workflow } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Template" };
 
@@ -19,7 +20,11 @@ export default async function TemplatePage({ params, searchParams }: Props) {
   if (!(await signedIn()).may("templates.manage")) {
     redirect("/templates");
   }
-  const [template, places] = await Promise.all([load<Template>(`/document-templates/${id}`), loadPlaces()]);
+  const [template, places, { workflows }] = await Promise.all([
+    load<Template>(`/document-templates/${id}`),
+    loadPlaces(),
+    load<{ workflows: Workflow[] }>("/workflow-templates"),
+  ]);
   const versions = template.versions ?? [];
   const wanted = (await searchParams).version;
   if (wanted !== undefined) {
@@ -41,7 +46,7 @@ export default async function TemplatePage({ params, searchParams }: Props) {
     <>
       <Link href="/templates" className={styles.back}>All templates</Link>
       <h1>{template.name}</h1>
-      <TemplateEditor key={id} template={template} {...places} />
+      <TemplateEditor key={id} template={template} workflows={usableFor(workflows, id)} {...places} />
       {versions.length > 0 ? (
         <section className={styles.section}>
           <h2>Published versions</h2>

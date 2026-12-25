@@ -68,18 +68,24 @@ M5, templates and tags (`docs/milestones/M05-templates-and-tags.md`)
 - Fields and tags when uploading, on every document and in lists; filters by template and tag.
 
 ## Done in M6, part A
-- Archives with a password are refused (ADR-023, proposed).
+- Archives with a password are refused (ADR-023).
 - Workflow engine and API: definitions with versions, approvals, reviews, choices, parallel
-  ways, waiting, deputies, escalation, history (ADR-024, proposed). The worker does the timers.
-- New permission `workflows.manage`. No pages yet.
+  ways, waiting, deputies, escalation, history (ADR-024). The worker does the timers.
+- New permission `workflows.manage`.
+
+## Done in M6, part B
+- Tasks: own page, also on the start page. They are answered on the page of the document.
+- Workflow on the document: start, progress, answers, cancel, earlier ones; a page with the history.
+- Page for people with `workflows.manage`: running, needing help, overdue. They can step in.
+- Absence with a deputy, for oneself and with `workflows.manage` for others.
+- A template can suggest a workflow. It is chosen in advance, not started by itself.
 
 ## Blockers
-- ADR-023 and ADR-024 need the owner's approval.
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-M6, part B: pages for tasks, for starting a workflow, and for its progress on the document.
+M6, part C: pages to build a workflow.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

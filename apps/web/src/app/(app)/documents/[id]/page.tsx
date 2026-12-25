@@ -1,23 +1,27 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import type { ReactNode } from "react";
 import { ApiButton, ApiForm } from "@/components/api-form";
 import { DocumentFields, DocumentTags } from "@/components/document-fields";
 import { FieldValue } from "@/components/field-value";
+import { Fold } from "@/components/fold";
 import { LocalDate } from "@/components/local-date";
 import { PersonField } from "@/components/person-field";
 import { Preview } from "@/components/preview";
 import { ShareFields } from "@/components/share-fields";
 import { TagLinks } from "@/components/tag-links";
+import { TaskAnswer } from "@/components/task-answer";
 import styles from "@/components/ui.module.css";
 import { VersionForm } from "@/components/uploads";
+import { WorkflowChoice } from "@/components/workflow-choice";
+import { CancelWorkflow, GiveTask, InstanceMarks, WorkflowProgress } from "@/components/workflow-progress";
 import { load, loadAll } from "@/lib/api";
 import { classifications, listPath } from "@/lib/documents";
 import { signedIn } from "@/lib/me";
 import { size } from "@/lib/storage";
 import { inTreeOrder } from "@/lib/tree";
-import type { Department, Document, Group, Share, Template, Version } from "@/lib/types";
+import type { Department, Document, Group, Instance, InstanceDetails, MyTask, Page, Share, Template, Version, Workflow } from "@/lib/types";
+import { hasEnded, request, usableFor } from "@/lib/workflow";
 
 export const metadata: Metadata = { title: "Document" };
 
@@ -51,10 +55,16 @@ export default async function DocumentPage({ params, searchParams }: Props) {
       </>
     );
   }
-  const [{ shares }, groups, { templates }] = await Promise.all([
+  const current = document.workflow && !hasEnded(document.workflow.state) ? document.workflow : null;
+  const locked = current?.state === "running"; // only tags and shares can change
+  const [{ shares }, groups, { templates }, { tasks }, { instances }, instance, { workflows }] = await Promise.all([
     document.can_manage ? load<{ shares: Share[] }>(`${path}/shares`) : { shares: [] },
     document.can_manage || document.can_edit ? loadAll<"groups", Group>("/groups", "groups") : [],
     document.can_edit ? load<{ templates: Template[] }>("/document-templates") : { templates: [] },
+    current ? load<Page<"tasks", MyTask>>(`/workflow-tasks?document=${document.id}`) : { tasks: [] },
+    document.workflow ? load<{ instances: Instance[] }>(`${path}/workflows`) : { instances: [] },
+    current ? load<InstanceDetails>(`/workflow-instances/${current.id}`) : null,
+    document.can_edit && !current ? load<{ workflows: Workflow[] }>("/workflow-templates") : { workflows: [] },
   ]);
   const tree = inTreeOrder(departments);
   const old = shown.number !== document.version.number;
@@ -64,6 +74,9 @@ export default async function DocumentPage({ params, searchParams }: Props) {
     const value = document.fields?.[field.key];
     return value === undefined || value === null ? [] : [{ field, value }];
   });
+  const usable = usableFor(workflows, template?.id);
+  const suggested = usable.find((w) => w.id === templates.find((t) => t.id === template?.id)?.definition?.workflow)?.id;
+  const earlier = instances.filter((i) => i.id !== current?.id);
   const places = tree.filter((d) => d.can_create || d.id === department?.id);
   return (
     <>
@@ -73,6 +86,18 @@ export default async function DocumentPage({ params, searchParams }: Props) {
         <a className={styles.primary} href={`/api/v1${path}/versions/${shown.number}/content`} download>{old ? `Download version ${shown.number}` : "Download"}</a>
       </div>
       {old && <p className={styles.intro}>This is version {shown.number}, not the current one. <Link href={path}>Show the current version</Link></p>}
+
+      {tasks.map((t) => (
+        <section key={t.id} className={styles.task} aria-label={request(t)}>
+          <h2>{request(t)}</h2>
+          <p>
+            {t.kind === "correct" ? "It was sent back to you. The comments are below under Workflow. When you have changed what is needed, the workflow begins again." : `You are asked in the workflow ${t.workflow}${t.for ? `, instead of ${t.for.name}` : ""}.`}
+            {t.due_at && <> Due on <LocalDate value={t.due_at} />.</>}
+          </p>
+          <TaskAnswer task={t} />
+          <Fold title="Give this task to somebody else"><GiveTask task={t.id} goTo="/tasks?answer=given" /></Fold>
+        </section>
+      ))}
 
       <div className={styles.sheets}>
         <section aria-label="Preview">
@@ -109,6 +134,45 @@ export default async function DocumentPage({ params, searchParams }: Props) {
           )}
         </section>
       </div>
+
+      {(instances.length > 0 || usable.length > 0) && (
+        <section className={styles.section} aria-labelledby="workflow">
+          <h2 id="workflow">Workflow</h2>
+          {instance && (
+            <>
+              <div className={`${styles.status} ${styles.before}`}>
+                <strong>{instance.name}</strong>
+                <InstanceMarks instance={instance} />
+                <Link href={`/workflows/${instance.id}`}>History</Link>
+              </div>
+              <WorkflowProgress instance={instance} />
+              {instance.can_cancel && <CancelWorkflow instance={instance} />}
+            </>
+          )}
+          {earlier.length > 0 && (
+            <ul className={styles.list} aria-label="Earlier workflows">
+              {earlier.map((i) => (
+                <li key={i.id} className={styles.row}>
+                  <span className={styles.what}>
+                    <Link href={`/workflows/${i.id}`}>{i.name}</Link>
+                    <small>Version {i.document_version} of the document</small>
+                  </span>
+                  <InstanceMarks instance={i} />
+                  <span className={styles.when}><LocalDate value={i.ended_at ?? i.started_at} /></span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {usable.length > 0 && (
+            <Fold title="Start a workflow" open={suggested !== undefined && instances.length === 0}>
+              <ApiForm method="POST" path={`${path}/workflows`} submit="Start" done="Started.">
+                <WorkflowChoice workflows={usable} suggested={suggested} />
+                <p>Until it ends, nobody can change the document, except for its tags and sharing. The people who are asked can see it during that time.</p>
+              </ApiForm>
+            </Fold>
+          )}
+        </section>
+      )}
 
       <section className={styles.section}>
         <h2>Versions</h2>
@@ -161,7 +225,8 @@ export default async function DocumentPage({ params, searchParams }: Props) {
       {(document.can_edit || document.can_manage) && (
         <section className={styles.section}>
           <h2>Change</h2>
-          {document.can_edit && (
+          {locked && <p className={`${styles.intro} ${styles.before}`}>While the workflow is running, only tags and sharing can be changed.</p>}
+          {document.can_edit && !locked && (
             <>
               <Fold title="Add a new version"><VersionForm document={document.id} /></Fold>
               <Fold title="Title and description">
@@ -177,10 +242,10 @@ export default async function DocumentPage({ params, searchParams }: Props) {
                 </ApiForm>
               </Fold>
               {(template || templates.length > 0) && <Fold title="Fields"><DocumentFields document={document} templates={templates} departments={paths} groups={groups} /></Fold>}
-              <Fold title="Tags"><DocumentTags key={tags.map((t) => t.id).join()} document={document} /></Fold>
             </>
           )}
-          {document.can_manage && (
+          {document.can_edit && <Fold title="Tags"><DocumentTags key={tags.map((t) => t.id).join()} document={document} /></Fold>}
+          {document.can_manage && !locked && (
             <>
               <Fold title="Department and who can see it">
                 <ApiForm method="PATCH" path={path} fixed={{ revision }} submit="Save access" done="Saved." keep>
@@ -207,7 +272,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
                   <p>{document.owner.name} may lose access.</p>
                 </ApiForm>
               </Fold>
-              <div className={styles.actions}>
+              {!current && <div className={styles.actions}>
                 <ApiButton
                   method="DELETE"
                   path={path}
@@ -217,7 +282,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
                   detail="Nobody can open it there. You can restore it at any time."
                   goTo={listPath({ place: department?.id })}
                 />
-              </div>
+              </div>}
             </>
           )}
         </section>
@@ -227,12 +292,3 @@ export default async function DocumentPage({ params, searchParams }: Props) {
 }
 
 const shareName = (s: Share) => (s.kind === "group" ? `Group ${s.with.name}` : s.kind === "department" ? `Members of ${s.with.name}` : s.with.name);
-
-function Fold({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <details className={styles.fold}>
-      <summary>{title}</summary>
-      <div>{children}</div>
-    </details>
-  );
-}

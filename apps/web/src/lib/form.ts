@@ -1,6 +1,7 @@
 /**
  * Turns form fields into a request body: "name[]" becomes a list, a checkbox true or
- * false, a date the end of that day, and an empty field null. With data-as="text" an empty
+ * false, a date the end of that day, and an empty field null. data-as="day" keeps the date
+ * as it is. With data-as="text" an empty
  * field stays an empty text, which clears the old one; data-as="number" makes a number, and
  * data-as="lines" a list of all lines with something in them.
  */
@@ -18,7 +19,7 @@ export function toBody(form: HTMLFormElement): Record<string, unknown> {
       }
     } else if (field.type === "checkbox") {
       body[field.name] = (field as HTMLInputElement).checked;
-    } else if (field.type === "date" && value) {
+    } else if (field.type === "date" && value && field.dataset.as !== "day") {
       body[field.name] = new Date(`${value}T23:59:59`).toISOString();
     } else if (field.dataset.as === "lines") {
       body[field.name] = lines(value);

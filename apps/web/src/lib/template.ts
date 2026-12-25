@@ -25,18 +25,19 @@ export type Editing = {
   show_if: { uid: number; is: string[] } | null;
 };
 
-export type Draft = { description: string; classification: Definition["classification"]; tags: Named[]; fields: Editing[] };
+export type Draft = { description: string; classification: Definition["classification"]; tags: Named[]; workflow: string; fields: Editing[] };
 
 export const newField = (uid: number): Editing => ({
   uid, label: "", type: "text", help: "", required: false, options: "", max_length: "", pattern: "", min: "", max: "", decimals: "2", currency: "", default: "", show_if: null,
 });
 
-export function toDraft({ description, classification, fields }: Definition, tags: Named[]): Draft {
+export function toDraft({ description, classification, workflow, fields }: Definition, tags: Named[]): Draft {
   const uid = new Map(fields.map((f, i) => [f.key, i + 1]));
   return {
     description,
     classification,
     tags,
+    workflow: workflow ?? "",
     fields: fields.map((f) => ({
       ...newField(uid.get(f.key)!),
       key: f.key,
@@ -58,13 +59,14 @@ export function toDraft({ description, classification, fields }: Definition, tag
 }
 
 /** taken are the keys of all published versions: a new field must not get the key of an old one. */
-export function toDefinition({ description, classification, tags, fields }: Draft, taken: Record<string, FieldType>): Definition {
+export function toDefinition({ description, classification, tags, workflow, fields }: Draft, taken: Record<string, FieldType>): Definition {
   const used = new Set([...Object.keys(taken), ...fields.flatMap((f) => f.key ?? [])]);
   const keys = new Map(fields.map((f) => [f.uid, f.key ?? newKey(f.label, used)]));
   return {
     description,
     classification,
     tags: tags.map((t) => t.id),
+    workflow: workflow || null,
     fields: fields.map((f) => toField(f, keys)),
   };
 }

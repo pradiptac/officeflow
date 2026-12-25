@@ -7,8 +7,10 @@ import styles from "./ui.module.css";
 
 const tabs = [
   { href: "/", label: "Start" },
+  { href: "/tasks", label: "Tasks" },
   { href: "/documents", label: "Documents" },
   { href: "/templates", label: "Templates", needs: "templates.manage" },
+  { href: "/workflows", label: "Workflows", needs: "workflows.manage" },
   { href: "/tags", label: "Tags" },
   { href: "/people", label: "People" },
   { href: "/departments", label: "Departments" },

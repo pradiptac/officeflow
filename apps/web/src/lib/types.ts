@@ -62,6 +62,7 @@ export type Document = {
   tags: Named[];
   fields?: Values; // these two only for a single document
   references?: Record<string, string>; // names by ID
+  workflow: { id: string; name: string; state: WorkflowState; document_version: number } | null; // the newest
   can_edit: boolean;
   can_manage: boolean;
 };
@@ -96,6 +97,7 @@ export type Definition = {
   description: string;
   classification: Document["classification"];
   tags: string[];
+  workflow: string | null; // suggested when somebody starts one
   fields: Field[];
 };
 
@@ -115,6 +117,94 @@ export type Template = {
   suggested_tags?: Named[];
   keys?: Record<string, FieldType>;
 };
+
+export type Step = {
+  key: string;
+  name: string;
+  type: "approval" | "review" | "choice" | "parallel" | "wait";
+  mode?: "any" | "all" | "in_order" | "quorum";
+  quorum?: number;
+  branches?: { name: string; steps: Step[] }[];
+};
+
+export type Workflow = {
+  id: string;
+  name: string;
+  active: boolean;
+  version: number | null; // null: never published
+  definition: { description: string; template_id: string | null; steps: Step[] } | null;
+};
+
+export type WorkflowState = "running" | "returned" | "approved" | "completed" | "rejected" | "cancelled";
+
+/** One workflow of one document. */
+export type Instance = {
+  id: string;
+  name: string;
+  version: number; // of the workflow
+  document: { id: string; number: string; title: string };
+  document_version: number;
+  state: WorkflowState;
+  round: number;
+  started_by: Named;
+  started_at: string;
+  ended_at: string | null;
+  overdue: boolean;
+  needs_help: boolean; // cannot go on until somebody who manages workflows acts
+};
+
+export type Task = {
+  id: string;
+  kind: "approve" | "review" | "correct";
+  user: Named;
+  for: Named | null; // whom they stand in for
+  state: "waiting" | "open" | "closed" | "approved" | "reviewed" | "returned" | "rejected" | "corrected";
+  escalated: boolean;
+  comment: string;
+  created_at: string;
+  ended_at: string | null;
+};
+
+export type StepRecord = {
+  id: string;
+  round: number;
+  key: string;
+  name: string;
+  type: Step["type"];
+  state: "active" | "done" | "refused" | "stopped";
+  way: number | null; // of a choice, from 0
+  missing: number;
+  due_at: string | null;
+  started_at: string;
+  ended_at: string | null;
+  tasks: Task[];
+};
+
+export type WorkflowEvent = { at: string; actor: Named | null; kind: string; step: string; details: Record<string, unknown> };
+
+export type InstanceDetails = Instance & {
+  workflow: NonNullable<Workflow["definition"]>;
+  steps: StepRecord[];
+  corrections: Task[];
+  events: WorkflowEvent[];
+  names: Record<string, string>; // of the people in the details of the events
+  can_open: boolean; // the document
+  can_cancel: boolean;
+  can_manage: boolean;
+};
+
+/** A task of the signed-in person. */
+export type MyTask = Task & {
+  instance_id: string;
+  workflow: string;
+  step: string; // empty: correct the document
+  due_at: string | null;
+  document: Instance["document"];
+  can_reject: boolean;
+  can_return: boolean;
+};
+
+export type Absence = { deputy: Named; first_day: string; last_day: string };
 
 export type Tag = {
   id: string;

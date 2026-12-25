@@ -2,12 +2,13 @@ import Link from "next/link";
 import { DocumentList } from "@/components/document-list";
 import { OpenUploads } from "@/components/open-uploads";
 import { Shell } from "@/components/shell";
+import { TaskList } from "@/components/task-list";
 import ui from "@/components/ui.module.css";
 import { tryLoad } from "@/lib/api";
 import { currentSession } from "@/lib/session";
 import { notices } from "@/lib/storage";
 import { getSystemStatus, type SystemStatus } from "@/lib/system-status";
-import type { Document, Page, Storage } from "@/lib/types";
+import type { Document, MyTask, Page, Storage } from "@/lib/types";
 import styles from "./page.module.css";
 
 const messages: Record<SystemStatus, { title: string; detail: string }> = {
@@ -32,7 +33,10 @@ export default async function Home({ searchParams }: Props) {
     const { me } = session;
     const storage = me.permissions.includes("storage.view") ? await tryLoad<Storage>("/storage") : null;
     const news = storage ? notices(storage) : [];
-    const newest = await tryLoad<Page<"documents", Document>>("/documents?limit=5");
+    const [newest, work] = await Promise.all([
+      tryLoad<Page<"documents", Document>>("/documents?limit=5"),
+      tryLoad<Page<"tasks", MyTask>>("/workflow-tasks?limit=5"),
+    ]);
     return (
       <Shell me={me}>
         {status !== "ok" && <Status status={status} />}
@@ -42,6 +46,13 @@ export default async function Home({ searchParams }: Props) {
           <section className={`${ui.section} ${ui.notice}`} aria-label="Notices">
             {news.map((text) => <p key={text}>{text}</p>)}
             <Link href="/storage">Open storage</Link>
+          </section>
+        )}
+        {work !== null && work.tasks.length > 0 && (
+          <section className={ui.section}>
+            <h2>Waiting for you</h2>
+            <TaskList tasks={work.tasks} />
+            <Link className={ui.next} href="/tasks">All tasks</Link>
           </section>
         )}
         <OpenUploads />

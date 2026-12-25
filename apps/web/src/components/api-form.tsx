@@ -17,6 +17,15 @@ type Props = {
   children: ReactNode;
 };
 
+/** If something disappears after its work, the keyboard continues at the content, not at the top of the page. */
+function useFocusAfterwards() {
+  useEffect(() => () => {
+    if (document.activeElement === document.body) {
+      document.getElementById("content")?.focus({ preventScroll: true });
+    }
+  }, []);
+}
+
 /** A form whose fields are sent to the API. Afterwards the page shows the new state. */
 export function ApiForm({ method, path, fixed, submit, done, keep, inline, goTo, children }: Props) {
   const router = useRouter();
@@ -25,6 +34,7 @@ export function ApiForm({ method, path, fixed, submit, done, keep, inline, goTo,
   const [sending, setSending] = useState(false);
   const [refreshing, startRefresh] = useTransition();
   const busy = sending || refreshing;
+  useFocusAfterwards();
 
   async function onSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -78,13 +88,7 @@ export function ApiButton({ method, path, body, label, about, question, detail, 
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // If this button disappears with its row, the keyboard continues at the content, not at
-  // the top of the page.
-  useEffect(() => () => {
-    if (document.activeElement === document.body) {
-      document.getElementById("content")?.focus({ preventScroll: true });
-    }
-  }, []);
+  useFocusAfterwards();
 
   async function run() {
     if (busy) {

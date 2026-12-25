@@ -291,7 +291,8 @@ func (s *Service) instance(w http.ResponseWriter, r *http.Request) error {
 		Steps      []StepState          `json:"steps"`
 		Correction []Task               `json:"corrections"`
 		Events     []Event              `json:"events"`
-		Names      map[uuid.UUID]string `json:"names"` // of the people in the details of the events
+		Names      map[uuid.UUID]string `json:"names"`    // of the people in the details of the events
+		CanOpen    bool                 `json:"can_open"` // the document
 		CanCancel  bool                 `json:"can_cancel"`
 		CanManage  bool                 `json:"can_manage"`
 	}{Correction: []Task{}, Names: map[uuid.UUID]string{}}
@@ -300,6 +301,7 @@ func (s *Service) instance(w http.ResponseWriter, r *http.Request) error {
 		if out.Instance, d, out.CanManage, err = c.visible(id); err != nil {
 			return err
 		}
+		out.CanOpen = d != nil
 		out.CanCancel = out.EndedAt == nil && (out.CanManage || d != nil && d.CanManage)
 		if err := c.QueryRow(c, `SELECT definition FROM workflow_template_versions WHERE tenant_id = $1 AND template_id = $2 AND number = $3`, c.tenant, out.TemplateID, out.Version).Scan(&out.Workflow); err != nil {
 			return err
@@ -399,6 +401,14 @@ func (s *Service) myTasks(w http.ResponseWriter, r *http.Request) error {
 		}
 		last = &id
 	}
+	var about *uuid.UUID
+	if document := r.URL.Query().Get("document"); document != "" {
+		id, err := uuid.Parse(document)
+		if err != nil {
+			return httpapi.Invalid("document must be the ID of a document.")
+		}
+		about = &id
+	}
 	// Open ones begin with the oldest, finished ones with the newest.
 	condition, order := `k.state = 'open' AND ($3::uuid IS NULL OR k.id > $3)`, `ASC`
 	switch r.URL.Query().Get("show") {
@@ -425,7 +435,7 @@ func (s *Service) myTasks(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		args := []any{c.tenant, c.user, last, limit + 1}
+		args := []any{c.tenant, c.user, last, limit + 1, about}
 		visible := scope.Where(&args)
 		rows, err := c.Query(c, `SELECT k.id, k.kind, k.user_id, `+name+`, k.for_user_id, coalesce(nullif(f.display_name, ''), f.email), k.state, k.escalated, k.comment, k.created_at, k.ended_at,
 				k.instance_id, t.name, coalesce(s.name, ''), s.key, s.due_at, d.id, d.number, d.title, v.definition
@@ -436,7 +446,7 @@ func (s *Service) myTasks(w http.ResponseWriter, r *http.Request) error {
 			JOIN workflow_template_versions v ON v.tenant_id = i.tenant_id AND v.template_id = i.template_id AND v.number = i.template_version
 			JOIN documents d ON d.tenant_id = i.tenant_id AND d.id = i.document_id
 			LEFT JOIN workflow_steps s ON s.tenant_id = k.tenant_id AND s.id = k.step_id
-			WHERE k.tenant_id = $1 AND k.user_id = $2 AND `+visible+` AND `+condition+` ORDER BY k.id `+order+` LIMIT $4`, args...)
+			WHERE k.tenant_id = $1 AND k.user_id = $2 AND ($5::uuid IS NULL OR d.id = $5) AND `+visible+` AND `+condition+` ORDER BY k.id `+order+` LIMIT $4`, args...)
 		if err != nil {
 			return err
 		}
@@ -798,9 +808,17 @@ func (s *Service) absent(r *http.Request, f func(c call, id uuid.UUID) error) er
 
 func (s *Service) absence(w http.ResponseWriter, r *http.Request) error {
 	var a *Absence
+	var who person
 	if err := s.absent(r, func(c call, id uuid.UUID) error {
+		err := c.QueryRow(c, `SELECT u.id, `+name+` FROM users u WHERE u.tenant_id = $1 AND u.id = $2`, c.tenant, id).Scan(&who.ID, &who.Name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return httpapi.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
 		var found Absence
-		err := c.QueryRow(c, `SELECT a.deputy_id, `+name+`, a.first_day::text, a.last_day::text FROM absences a JOIN users u ON u.tenant_id = a.tenant_id AND u.id = a.deputy_id WHERE a.tenant_id = $1 AND a.user_id = $2`,
+		err = c.QueryRow(c, `SELECT a.deputy_id, `+name+`, a.first_day::text, a.last_day::text FROM absences a JOIN users u ON u.tenant_id = a.tenant_id AND u.id = a.deputy_id WHERE a.tenant_id = $1 AND a.user_id = $2`,
 			c.tenant, id).Scan(&found.Deputy.ID, &found.Deputy.Name, &found.FirstDay, &found.LastDay)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -810,7 +828,7 @@ func (s *Service) absence(w http.ResponseWriter, r *http.Request) error {
 	}); err != nil {
 		return err
 	}
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"absence": a})
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"user": who, "absence": a})
 	return nil
 }
 

@@ -6,6 +6,7 @@ const definition: Definition = {
   description: "Bills",
   classification: "confidential",
   tags: ["t1"],
+  workflow: "w1",
   fields: [
     { key: "kind", label: "Kind", type: "select", help: "", required: true, options: ["A", "B"], default: "A" },
     { key: "amount", label: "Amount", type: "currency", help: "Net", required: false, currency: "EUR", decimals: 0, min: "0", max: "", show_if: { field: "kind", is: ["B"] } },
@@ -13,7 +14,7 @@ const definition: Definition = {
     { key: "code", label: "Code", type: "text", help: "", required: false, max_length: 5, pattern: "[A-Z]+" },
   ],
 };
-const draft = (...fields: Partial<Editing>[]): Draft => ({ description: "", classification: "internal", tags: [], fields: fields.map((f, i) => ({ ...newField(i + 1), ...f })) });
+const draft = (...fields: Partial<Editing>[]): Draft => ({ description: "", classification: "internal", tags: [], workflow: "", fields: fields.map((f, i) => ({ ...newField(i + 1), ...f })) });
 
 it("keeps everything when nothing is changed", () => {
   expect(toDefinition(toDraft(definition, [{ id: "t1", name: "Bill" }]), {})).toEqual(definition);

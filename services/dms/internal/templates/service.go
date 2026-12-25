@@ -355,6 +355,9 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 			if err := c.checkTags(in.Draft.Tags); err != nil {
 				return err
 			}
+			if err := c.checkWorkflow(in.Draft.Workflow, id); err != nil {
+				return err
+			}
 			t.Draft = in.Draft
 			changes["draft"] = "changed"
 		}
@@ -380,6 +383,23 @@ func (c call) checkTags(ids []uuid.UUID) error {
 	}
 	if count != len(ids) {
 		return httpapi.Invalid("One of the tags does not exist.")
+	}
+	return nil
+}
+
+// checkWorkflow refuses a workflow that documents with this template could never start. One
+// that is switched off stays, because it can be switched on again.
+func (c call) checkWorkflow(id *uuid.UUID, template uuid.UUID) error {
+	if id == nil {
+		return nil
+	}
+	var fits bool
+	if err := c.QueryRow(c, `SELECT EXISTS (SELECT FROM workflow_templates w JOIN workflow_template_versions v ON v.tenant_id = w.tenant_id AND v.template_id = w.id AND v.number = w.current_version
+		WHERE w.tenant_id = $1 AND w.id = $2 AND coalesce(v.definition->>'template_id', $3) = $3)`, c.tenant, id, template.String()).Scan(&fits); err != nil {
+		return err
+	}
+	if !fits {
+		return httpapi.Invalid("The suggested workflow does not exist, is not published, or is for another kind of document.")
 	}
 	return nil
 }

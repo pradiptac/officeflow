@@ -401,7 +401,7 @@ by the values of fields follows in M7.
 **Consequence.** The names of all tags are visible to everybody in the tenant, also those of
 other departments. Do not put secrets into them.
 
-## ADR-023: Archives with a password — Proposed
+## ADR-023: Archives with a password — Accepted (owner, 2026-12-25)
 **Decision.** Extends ADR-017.
 - An archive with a password, or one that contains such an archive, is refused. The person is
   told why and can upload it again without the password. The refusal is in the audit log.
@@ -412,7 +412,7 @@ business, for example payslips, and refusing them would stop honest work.
 **Consequence.** What is inside a protected PDF or Office file is not checked either. The
 antivirus program on the computer of whoever opens it is the only protection.
 
-## ADR-024: Workflows — Proposed
+## ADR-024: Workflows — Accepted (owner, 2026-12-25)
 **Decision.**
 - *What a workflow is.* Steps, one after the other: approval, review, choice (one of several
   ways, by the values of fields, the department or the classification), parallel ways, and

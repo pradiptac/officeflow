@@ -171,6 +171,32 @@ func (p person) document2() (id, number string) {
 	return id, number
 }
 
+func TestSuggestedWorkflow(t *testing.T) {
+	s := start(t)
+	a, b := s.tenant("acme"), s.tenant("globex")
+	kind, other := a.admin.template("Contract", "", ``), a.admin.template("Bill", "", ``)
+	const steps = `[{"key": "ok", "name": "Approve", "type": "approval", "mode": "any", "people": ["$1"], "can_reject": true}]`
+	general, fitting, foreign := a.admin.workflow(steps, nil, a.admin), a.admin.workflow(steps, kind, a.admin), a.admin.workflow(steps, other, a.admin)
+	unpublished := a.admin.want("201", "POST", "/workflow-templates", obj{"name": "Later"})["id"]
+	suggest := func(want string, workflow any) {
+		t.Helper()
+		a.admin.want(want, "PATCH", "/document-templates/"+kind, obj{"revision": a.admin.revisionOf(kind), "draft": obj{"workflow": workflow, "fields": []any{}}})
+	}
+	for _, wrong := range []any{foreign, unpublished, uuid.NewV7(), b.admin.workflow(steps, nil, b.admin)} {
+		suggest("400", wrong)
+	}
+	suggest("204", general)
+	suggest("204", nil)
+	a.admin.want("204", "PATCH", "/workflow-templates/"+fitting, obj{"revision": 3, "active": false})
+	suggest("204", fitting) // it may be switched on again
+	a.admin.want("200", "POST", "/document-templates/"+kind+"/publish", obj{"revision": a.admin.revisionOf(kind)})
+	for _, one := range a.person("member").want("200", "GET", "/document-templates", nil)["templates"].([]any) {
+		if got := one.(obj)["definition"].(obj)["workflow"]; (one.(obj)["id"] == kind) != (got == fitting) {
+			t.Errorf("%v", one)
+		}
+	}
+}
+
 func TestApproval(t *testing.T) {
 	s := start(t)
 	a := s.tenant("acme")
@@ -185,6 +211,12 @@ func TestApproval(t *testing.T) {
 
 	instance := author.start(id, first)
 	author.want("409 IN_WORKFLOW", "POST", path+"/workflows", obj{"workflow_id": first})
+	for about, count := range map[string]int{id: 1, uuid.NewV7().String(): 0} {
+		if got := boss.want("200", "GET", "/workflow-tasks?document="+about, nil)["tasks"].([]any); len(got) != count {
+			t.Errorf("%d tasks, want %d", len(got), count)
+		}
+	}
+	boss.want("400", "GET", "/workflow-tasks?document=x", nil)
 	// A new version of the definition does not change what runs.
 	a.admin.draft(first, `[{"key": "x", "name": "X", "type": "wait", "days": 1}]`, nil)
 	a.admin.want("200", "POST", "/workflow-templates/"+first+"/publish", obj{"revision": 4})
@@ -593,6 +625,10 @@ func TestDeputies(t *testing.T) {
 	if got := p[0].want("200", "GET", path(p[0]), nil)["absence"].(obj); got["deputy"].(obj)["name"] != "deputy" || got["last_day"] != today {
 		t.Errorf("%v", got)
 	}
+	if got := a.admin.want("200", "GET", path(p[1]), nil); got["user"].(obj)["name"] != "deputy" || got["absence"] != nil {
+		t.Errorf("%v", got)
+	}
+	a.admin.want("404", "GET", path(s.tenant("globex").admin), nil)
 	w := a.admin.workflow(`[{"key": "a", "name": "A", "type": "approval", "mode": "all", "people": ["$1", "$3"], "can_reject": true}]`, nil, p...)
 	begin := func() string {
 		id, _ := p[3].document2()
@@ -660,6 +696,11 @@ func TestReassignAndCancel(t *testing.T) {
 		t.Errorf("%v", task)
 	}
 	// With workflows.manage also for others, without seeing the document.
+	for who, sees := range map[person]bool{p[3]: false, author: true} {
+		if got := who.want("200", "GET", "/workflow-instances/"+instance, nil); got["can_open"] != sees || got["can_manage"] == sees || got["can_cancel"] != true {
+			t.Errorf("%v", got)
+		}
+	}
 	p[3].want("204", "POST", "/workflow-tasks/"+p[2].tasks()[0]["id"].(string)+"/reassign", obj{"user_id": p[0].id})
 	p[0].answer("204", "return")
 	correct := "/workflow-tasks/" + author.tasks()[0]["id"].(string) + "/reassign"

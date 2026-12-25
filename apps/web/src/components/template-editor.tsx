@@ -5,12 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { defaults, typeNames, type Inputs } from "@/lib/fields";
 import { call, lines, unknownProblem } from "@/lib/form";
 import { hasDefault, newField, toDefinition, toDraft, type Draft, type Editing } from "@/lib/template";
-import type { Definition, FieldType, Template } from "@/lib/types";
+import type { Definition, FieldType, Named, Template } from "@/lib/types";
 import { FieldInputs, type Places } from "./field-inputs";
 import { TagField } from "./tag-field";
 import styles from "./ui.module.css";
 
-const empty: Definition = { description: "", classification: "internal", tags: [], fields: [] };
+const empty: Definition = { description: "", classification: "internal", tags: [], workflow: null, fields: [] };
 
 const start = (t: Template) => ({ name: t.name, code: t.code ?? "", draft: toDraft(t.draft ?? t.definition ?? empty, t.suggested_tags ?? []) });
 
@@ -18,7 +18,7 @@ const start = (t: Template) => ({ name: t.name, code: t.code ?? "", draft: toDra
  * Changes a template. The name, the code and whether it is offered count at once; the rest
  * is a draft until it is published.
  */
-export function TemplateEditor({ template: loaded, ...places }: Places & { template: Template }) {
+export function TemplateEditor({ template: loaded, workflows, ...places }: Places & { template: Template; workflows: Named[] }) {
   const router = useRouter();
   const [template, setTemplate] = useState(loaded); // as the server knows it
   const [form, setForm] = useState(() => start(loaded));
@@ -149,6 +149,17 @@ export function TemplateEditor({ template: loaded, ...places }: Places & { templ
             </select>
           </label>
           <TagField label="Suggested tags" tags={draft.tags} onChange={(tags) => editDraft({ tags })} />
+          {(workflows.length > 0 || draft.workflow) && (
+            <label className={styles.field}>
+              Suggested workflow
+              <select value={draft.workflow} onChange={(event) => editDraft({ workflow: event.target.value })}>
+                <option value="">None</option>
+                {draft.workflow && !workflows.some((w) => w.id === draft.workflow) && <option value={draft.workflow}>One that is switched off</option>}
+                {workflows.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </select>
+              <small className={styles.hint}>It is already chosen when somebody starts a workflow for a document with this template. It does not start by itself.</small>
+            </label>
+          )}
 
           <h2 className={styles.heading}>Fields</h2>
           {draft.fields.length === 0 && <p>No fields yet. Without fields a template only gives new documents a code, tags and a visibility.</p>}
@@ -221,7 +232,7 @@ function FieldSettings({ field: f, earlier, fixedType, focus, places, onChange }
   const other = possible.find((o) => o.uid === f.show_if?.uid);
   const answers = other?.type === "checkbox" ? ["true", "false"] : lines(other?.options ?? "");
   // A default is entered with the field itself. It must not be required there.
-  const [sample] = toDefinition({ description: "", classification: "internal", tags: [], fields: [{ ...f, show_if: null }] }, {}).fields;
+  const [sample] = toDefinition({ description: "", classification: "internal", tags: [], workflow: "", fields: [{ ...f, show_if: null }] }, {}).fields;
   return (
     <div className={styles.form}>
       {text("label", "Name of the field", { required: true, maxLength: 100, autoFocus: focus })}

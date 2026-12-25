@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Document } from "@/lib/types";
+import { mark } from "@/lib/workflow";
 import { LocalDate } from "./local-date";
 import { TagLinks } from "./tag-links";
 import styles from "./ui.module.css";
@@ -16,6 +17,7 @@ export function DocumentList({ documents, extra }: { documents: Document[]; extr
             <small>{d.number}{d.template && `, ${d.template.name}`}</small>
             <TagLinks tags={d.tags} />
           </span>
+          {mark(d.workflow, d.version.number) && <span className={styles.mark}>{mark(d.workflow, d.version.number)}</span>}
           {d.classification === "confidential" && <span className={styles.mark}>Confidential</span>}
           <span className={styles.aside}>{d.department?.name ?? "No department"}<small>{d.owner.name}</small></span>
           <span className={styles.when}><LocalDate value={d.deleted_at ?? d.updated_at} /></span>
