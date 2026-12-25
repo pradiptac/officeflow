@@ -10,8 +10,17 @@
 | Event POC works | Done | `poc/events`: delivery, crash, lost events, reconciliation |
 | Licence inventory | Done | `docs/licences/README.md`, including npm |
 | Tenant isolation analysis completed | Done | ADR-002; two-tenant live test on both drivers |
-| ADRs approved | ADR-001 to 011 accepted; 012 waiting | `docs/DECISIONS.md` |
+| Architecture and threat model | Done | `docs/ARCHITECTURE.md`, `docs/SECURITY.md` |
+| ADRs approved | Done; ADR-001 to 012 accepted | `docs/DECISIONS.md` |
 
-## Remaining work, in order
-1. Owner decision on ADR-012.
-2. Architecture and threat-model documents, then M1.
+**M0 is complete (2026-12-25).** Next: `docs/milestones/M01-developer-environment.md`.
+
+## Carried forward
+| Item | Due |
+|---|---|
+| Two upstream test packages (OpenSearch) could not run here | not needed, the DMS uses Solr |
+| Check against the real S3 provider | before production |
+| Large data sets, many tenants, upgrade between OpenCloud versions | M11 |
+| Backup lifetime, RPO and RTO | owner, before production |
+| Legal review of licences and retention | owner, before the first customer |
+| Release path for OpenCloud after April 2027 | owner, before April 2027 |

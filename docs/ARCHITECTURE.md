@@ -1,0 +1,141 @@
+# Architecture
+
+State: end of M0. Nothing here is built yet except the proofs in `poc/`. Reasons for
+each choice are in `docs/DECISIONS.md`; threats are in `docs/SECURITY.md`.
+
+## Overview
+
+```mermaid
+flowchart TB
+  user([Users and administrators]) -->|HTTPS| proxy[Reverse proxy]
+  proxy --> web[Next.js frontend]
+  proxy --> api[DMS API, Go]
+  proxy --> kc[Keycloak<br/>one realm per tenant]
+
+  subgraph dms[DMS, shared by all tenants]
+    api --> pg[(PostgreSQL)]
+    api --> valkey[(Valkey)]
+    api --> solr[(Solr)]
+    api --> staging[(Staging bucket)]
+    workers[Workers and scheduler] --> pg
+    workers --> solr
+    workers --> staging
+    pg -. outbox relay .-> nats[NATS for DMS events]
+    nats --> workers
+  end
+
+  api --> adapter[OpenCloud adapter]
+  workers --> adapter
+  adapter -->|service account| oca[OpenCloud, tenant A]
+  adapter -->|service account| ocb[OpenCloud, tenant B]
+  oca --> s3a[(Bucket A)]
+  ocb --> s3b[(Bucket B)]
+```
+
+Only the reverse proxy is reachable from outside. OpenCloud, databases, NATS and Solr
+are on private networks.
+
+## Who owns which data
+
+| System | Owns | If it is lost |
+|---|---|---|
+| PostgreSQL | documents, versions, checksums, permissions, workflow, retention, audit | restore from backup; nothing else can rebuild it |
+| OpenCloud and its bucket | file content and file metadata, one instance per tenant | restore both together, then reconcile |
+| Keycloak | logins, MFA, directory connections, one realm per tenant | restore from backup |
+| Solr | search index | rebuild from PostgreSQL and files |
+| Valkey | cache, rate limits, short locks | starts empty |
+| NATS (DMS) | events in transit | resend from the outbox |
+| Staging bucket | uploads not yet accepted | user uploads again |
+
+## Processes
+
+| Process | Task |
+|---|---|
+| `dms-api` | login, sessions, authorization, all business rules, file streaming |
+| `dms-worker-documents` | malware scan, text extraction, OCR, indexing |
+| `dms-worker-workflows` | workflow steps, timers, escalation |
+| `dms-worker-integrations` | notifications, reconciliation, tenant provisioning |
+| `dms-scheduler` | starts due jobs: retention, timers, reconciliation |
+
+One Go module with one package per domain. Packages use each other through services,
+not through each other's tables. The frontend holds no secrets and makes no security
+decisions.
+
+## A request
+
+1. The host name selects the tenant, and the tenant selects the Keycloak realm. The
+   issuer is never taken from a token.
+2. The API does the OIDC login (code flow with PKCE) and keeps the tokens. The browser
+   gets only a session cookie (Secure, HttpOnly, SameSite).
+3. Each request checks session, user status and tenant membership in PostgreSQL.
+4. Each database transaction sets the tenant. Queries filter by tenant, and Row Level
+   Security refuses rows of other tenants if a query forgets to. The application's
+   database role cannot bypass it.
+5. The policy check runs in the backend. Without a permission the answer is no, and an
+   explicit deny wins over any allow.
+
+## Storing a document version
+
+```mermaid
+sequenceDiagram
+  participant U as Browser
+  participant A as DMS API
+  participant S as Staging bucket
+  participant W as Worker
+  participant O as OpenCloud
+  participant P as PostgreSQL
+  U->>A: upload with idempotency key
+  A->>P: check permission and quota, create upload session
+  A->>S: stream file, compute SHA-256
+  W->>S: malware scan and type check
+  W->>O: store as a new file
+  loop until readable or timed out
+    W->>O: read back
+  end
+  W->>W: compare SHA-256
+  W->>P: version, number, audit entry and outbox event in one transaction
+  U->>A: ask for upload status
+  A->>P: read upload session
+  A-->>U: document is registered
+```
+
+- Every step is recorded in the upload session, so a restarted worker continues there.
+- "Stored" from OpenCloud is not trusted; only the matching checksum is (ADR-007).
+- Each version is its own file and is never overwritten (ADR-006).
+- An infected file stays in staging, blocked, and never reaches OpenCloud or search.
+
+## Failure behaviour
+
+| Failure | Behaviour | Basis |
+|---|---|---|
+| S3 down | reads fail; uploads stay pending and are finished later | proven, `poc/s3-storage` |
+| OpenCloud crashes | that tenant has no file access; accepted uploads survive | proven, `poc/s3-storage` |
+| OpenCloud answers with an error | retry, including 401; never treated as "file is gone" | proven, `poc/events` |
+| File missing, unknown or changed | reconciliation reports it by file ID | proven, `poc/events` |
+| Keycloak down | no new logins; how long sessions continue is decided in M2 | planned |
+| Solr down | search is unavailable; documents still work | planned |
+| Valkey down | slower; rate limits fail closed for login and public links | planned |
+| Restore from backup | reconcile files, then repeat later destructions (ADR-010) | restore proven, `poc/tenant-lifecycle` |
+
+## Repository boundaries
+
+| Path | Content |
+|---|---|
+| `services/dms/` | Go API, workers, migrations, OpenAPI |
+| `apps/web/` | Next.js frontend |
+| `deployments/` | Compose files, images, including the OpenCloud build without its web UI |
+| `ops/` | backup, monitoring, runbooks |
+| `poc/` | M0 proofs; never used in production |
+| `scripts/` | checks such as the licence policy |
+
+The OpenCloud source is not in this repository. The image build fetches the pinned
+commit (ADR-001, ADR-012). If a patch is ever needed, it goes into
+`docs/upstream-patches/`.
+
+## Known limits
+- One OpenCloud per tenant costs memory: 70 to 250 MiB in the proof. Hundreds of
+  tenants need several hosts; this and hundreds of Keycloak realms are not tested.
+- All file bytes pass through the DMS API, so it needs bandwidth and must stream.
+- OpenCloud 9.1 gets free production releases until April 2027. An upgrade or
+  subscription must be decided before then.
+- Desktop sync clients are not supported (ADR-004).

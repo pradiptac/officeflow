@@ -1,0 +1,74 @@
+# Security and threat model
+
+State: end of M0. **Proven** means tested in `poc/`. **Planned** means designed, not
+built; the milestone that must deliver and test it is given. A planned control
+protects nothing yet.
+
+Do not report or describe unpatched vulnerabilities in this public repository, neither
+in the DMS nor in upstream projects. Findings about upstream are tracked privately.
+
+## What we protect
+1. Document content and metadata of each tenant from every other tenant.
+2. Integrity of documents, approvals, retention and the audit log.
+3. Credentials: service accounts, S3 keys, signing keys, user sessions.
+4. Availability of documents, including after an incident.
+
+## Who might attack
+A user of another tenant; a user inside a tenant without the right; a tenant
+administrator going beyond the tenant; someone with a leaked link; the sender of a
+malicious file; someone who took over a worker or stole a credential; an operator of
+the platform.
+
+## Trust boundaries
+Internet to reverse proxy; browser to API; API to OpenCloud; workers to files from
+users; tenant to tenant inside shared PostgreSQL, Solr, Valkey and NATS; operators to
+production.
+
+## Threats and controls
+
+| # | Threat | Controls | State |
+|---|---|---|---|
+| 1 | **Tenant reads another tenant's data** in shared systems | tenant from host name and membership; tenant filter in every query; Row Level Security; tenant in cache keys, jobs, events and search filters; negative tests per resource | planned, M2 and every later milestone |
+| 2 | Tenant reads another tenant's **files** | own OpenCloud, bucket, S3 key and realm per tenant | proven: keys and tokens of tenant A are refused by B |
+| 3 | **Changing an ID in a URL** (IDOR) | permission check on the loaded object, not on the ID; same answer for "forbidden" and "not found" | planned, M2 to M4 |
+| 4 | User goes **around the DMS to OpenCloud** | private network; users have no OpenCloud role; login client has no OpenCloud audience | proven: 401, 403 and 404; network planned, M1 |
+| 5 | Token **stolen or forged** | tokens stay in the backend; signature, issuer, audience and expiry checked; short lifetime | checks proven in OpenCloud; DMS side planned, M2 |
+| 6 | **Disabled user** keeps access | DMS checks user status on each request; Keycloak back-channel logout | planned, M2. Proven need: an issued token stays valid until it expires |
+| 7 | **Session theft, CSRF, XSS** | HttpOnly SameSite cookie, CSRF token, Content Security Policy, strict CORS | planned, M2 |
+| 8 | **Malicious upload** | staging and scan before OpenCloud; type detection by content; size limits; processing in a container without network and with limits; files served from a separate origin as download | planned, M3 and M7 |
+| 9 | **Search shows** titles or snippets without permission | permission filter in the query, checked again against PostgreSQL before results are returned | planned, M7 |
+| 10 | **External link** leaks or is guessed | 256-bit random token stored only as a hash; expiry, password, OTP, revocation and access log; rate limit | planned, M8 |
+| 11 | **Retention or legal hold bypassed** | destruction only through one DMS service that checks holds in the same transaction; separate approval; OpenCloud's trash is not a safeguard | planned, M9 |
+| 12 | Destruction is **incomplete** | one file per version; certificate states when the last backup expires | file removal proven; certificate planned, M9 |
+| 13 | **Two approvals at once**, or a repeated click | row lock and expected version; unique constraint per decision; idempotency key | planned, M6 |
+| 14 | **File changed in storage** | SHA-256 in PostgreSQL, checked at registration and by a regular job | need proven: OpenCloud does not notice a same-size change; job planned, M3 |
+| 15 | **Worker taken over** | separate database role and credentials per worker; the processing worker gets one file, not storage access | planned, M3 and M7 |
+| 16 | **Service credentials stolen** | secret manager; rotation; daily account without rights to create spaces | rights proven; secret manager and rotation planned, M1 and M11 |
+| 17 | **Audit log changed** or incomplete | written in the same transaction as the action; application role can only insert; hash chain later | planned, M2; hash chain M9 or later |
+| 18 | **Operator misuse** | named accounts with MFA; support access to a tenant is time-limited, approved and visible to it | planned, M10 |
+| 19 | **Backup stolen or unusable** | encryption with separate keys; isolated copy; regular restore tests | restore proven; the rest planned, M11 |
+| 20 | **Vulnerable or hostile dependency** | pinned versions and image digests; vulnerability and licence scan in CI; SBOM per release | licence check exists; the rest planned, M1 |
+| 21 | **Overload** by one tenant | rate limits and quotas per tenant; bounded workers; file platform separate per tenant | planned, M3 and M11 |
+| 22 | Server fetches an **internal address** (SSRF) through import or connectors | allowlist, no private addresses, no redirects to them | planned, with the first connector |
+
+## Largest remaining risks
+1. **The DMS holds the keys to every tenant's files.** Separate OpenCloud instances do
+   not help if the DMS API itself is taken over. Controls: small public surface, secret
+   manager with access per tenant, alerts on unusual access, penetration test (M11).
+2. **PostgreSQL and Solr are shared.** One wrong query can cross tenants. That is why
+   Row Level Security and negative tests are required, not optional.
+3. **Upstream fixes arrive with delay.** We depend on OpenCloud releases for the pinned
+   line. The private network limits what outsiders can reach.
+4. **We patch the OpenCloud image ourselves** (ADR-012). CI must rebuild and scan it
+   regularly, not only when we change something.
+
+## Rules for every feature
+- Validate and authorize in the backend. Deny overrides allow.
+- Add the cross-tenant negative test together with the feature.
+- Write the audit entry in the same transaction as the sensitive action.
+- Never log file content, credentials, tokens or signed URLs.
+- Use constant-time comparison for secrets, and store only hashes of link tokens.
+
+## Before the first customer
+Penetration test, restore drill, secret rotation drill, legal review of licences and
+retention, and chosen values for RPO, RTO and backup lifetime.

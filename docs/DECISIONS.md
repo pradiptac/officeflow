@@ -35,7 +35,7 @@ monitoring and backup for each one.
 OpenCloud built-in IDP. DMS maps `issuer` + `subject`, never email.
 **Why.** MFA, federation with customer directories and tenant claims are needed
 in both systems. **Proof.** `poc/identity`, with one Keycloak realm per tenant.
-**Open.** Realm per tenant or shared realm is decided before M1 (ADR-009).
+One realm per tenant: ADR-009.
 
 ## ADR-004: Users never call OpenCloud directly — Accepted (owner, 2026-12-25)
 **Decision.** OpenCloud is on a private network. Browsers talk to the DMS API,
@@ -138,7 +138,7 @@ temporary, so the adapter retries it before treating credentials as invalid.
 **Later.** If events become useful, `poc/events` shows a working setup: one NATS
 account per tenant and a DMS user that can only read.
 
-## ADR-012: Licence policy, Valkey, and an OpenCloud image without the web UI — Proposed
+## ADR-012: Licence policy, Valkey, and an OpenCloud image without the web UI — Accepted (owner, 2026-12-25)
 **Decision.**
 1. DMS code may use permissive licences freely, and MPL, EPL and LGPL libraries
    unmodified. GPL, AGPL, SSPL and similar are not linked into DMS code. A GPL program

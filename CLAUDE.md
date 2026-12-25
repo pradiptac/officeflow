@@ -15,7 +15,7 @@ Do not start a milestone while the current one has failing acceptance criteria.
 - OpenCloud owns its file metadata and storage. Never write to its storage tree.
 - Next.js is the presentation layer; the backend enforces all security.
 - Solr is a search index, never the authorization source of truth.
-- Redis is cache/coordination, never the only store of workflow state.
+- Valkey (instead of Redis, ADR-012) is cache/coordination, never the only store of workflow state.
 
 ## Multi-tenancy
 - Every tenant-owned query requires tenant context.
