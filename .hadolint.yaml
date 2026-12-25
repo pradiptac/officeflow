@@ -1,0 +1,2 @@
+ignored:
+  - DL3018 # Alpine deletes old package versions, so pinned ones stop building

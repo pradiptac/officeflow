@@ -1,0 +1,73 @@
+// Package postgres gives access to the DMS database with enforced tenant context.
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"uuid"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// ErrNoTenant is returned when tenant data is requested without a tenant.
+var ErrNoTenant = errors.New("no tenant given")
+
+// ErrPrivilegedRole is returned when the database role could bypass Row Level Security.
+var ErrPrivilegedRole = errors.New("database role can bypass row level security")
+
+// DB does not expose the connection pool. Tenant data is reachable only through InTenant.
+type DB struct{ pool *pgxpool.Pool }
+
+// Open prepares a pool. It does not need the database to be up. Every new
+// connection is refused if its role could bypass Row Level Security.
+func Open(ctx context.Context, url string) (*DB, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, errors.New("database URL is not valid") // the original error can show parts of it
+	}
+	cfg.AfterConnect = refusePrivilegedRole
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("open database pool: %w", err)
+	}
+	return &DB{pool}, nil
+}
+
+// Close waits for running queries and closes all connections.
+func (db *DB) Close() { db.pool.Close() }
+
+// Ping checks that the database answers.
+func (db *DB) Ping(ctx context.Context) error { return db.pool.Ping(ctx) }
+
+// InTenant runs fn in a transaction that sees only the rows of one tenant.
+// The caller must have checked that the user belongs to that tenant.
+func (db *DB) InTenant(ctx context.Context, tenant uuid.UUID, fn func(pgx.Tx) error) error {
+	if tenant == (uuid.UUID{}) {
+		return ErrNoTenant
+	}
+	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		// The setting ends with the transaction, so it cannot leak through the pool.
+		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenant.String()); err != nil {
+			return fmt.Errorf("set tenant: %w", err)
+		}
+		return fn(tx)
+	})
+}
+
+func refusePrivilegedRole(ctx context.Context, conn *pgx.Conn) error {
+	var privileged bool
+	err := conn.QueryRow(ctx, `
+		SELECT r.rolsuper OR r.rolbypassrls OR EXISTS (
+			SELECT FROM pg_class c
+			WHERE c.relnamespace = 'public'::regnamespace AND pg_has_role(current_user, c.relowner, 'MEMBER'))
+		FROM pg_roles r WHERE r.rolname = current_user`).Scan(&privileged)
+	if err != nil {
+		return fmt.Errorf("check database role: %w", err)
+	}
+	if privileged {
+		return ErrPrivilegedRole
+	}
+	return nil
+}

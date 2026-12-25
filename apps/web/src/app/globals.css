@@ -1,0 +1,33 @@
+:root {
+  --background: #ffffff;
+  --text: #1a2230;
+  --muted: #4d5868;
+  --line: #d5dbe3;
+  --ok: #17733f;
+  --warning: #96590a;
+  --error: #b3261e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #12161d;
+    --text: #e8ecf2;
+    --muted: #a7b1c0;
+    --line: #323b49;
+    --ok: #5cc98a;
+    --warning: #e5ae55;
+    --error: #f28b82;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+body {
+  background: var(--background);
+  color: var(--text);
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}

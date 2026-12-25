@@ -153,3 +153,16 @@ without it passes the storage proof. Inventory: `docs/licences/README.md`.
 **Consequence.** We build, scan and patch that image ourselves for each release.
 Anyone who receives an image must be offered the source of its GPL system packages.
 A lawyer should confirm the policy before the product is handed to customers.
+
+## ADR-013: Tenant separation in PostgreSQL — Proposed
+**Decision.** Two database roles. `dms_owner` owns the schema and is used only by
+migrations. `dms_app` is used by the DMS, owns nothing and is subject to Row Level
+Security. Go code reaches tenant data only through `DB.InTenant`, which sets the tenant
+for one transaction. The DMS refuses every connection whose role could bypass this.
+Every table in the schema must have a policy; a test fails otherwise.
+**Why.** A forgotten filter in one query then returns nothing instead of another
+tenant's data. A setting per transaction cannot leak to the next request through the
+connection pool; tests cover this, and they fail when the protection is removed.
+**Consequence.** Every tenant query runs in a transaction. Platform functions that work
+across tenants, such as creating one, need their own narrow way in; designed in M2.
+Row Level Security is the second layer. Queries still filter by tenant themselves.

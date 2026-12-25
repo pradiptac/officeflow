@@ -1,0 +1,98 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+)
+
+var quiet = slog.New(slog.DiscardHandler)
+
+func TestRoutesMatchOpenAPI(t *testing.T) {
+	raw, err := os.ReadFile("../../api/openapi/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct{ Paths map[string]map[string]any }
+	if err := yaml.Unmarshal(raw, &spec); err != nil {
+		t.Fatal(err)
+	}
+	var documented, served []string
+	for path, methods := range spec.Paths {
+		for method := range methods {
+			documented = append(documented, strings.ToUpper(method)+" "+path)
+		}
+	}
+	for _, r := range publicRoutes(health.NewMonitor(quiet, time.Second)) {
+		served = append(served, r.Pattern)
+	}
+	slices.Sort(documented)
+	slices.Sort(served)
+	if !slices.Equal(documented, served) {
+		t.Fatalf("documented %v\nserved     %v", documented, served)
+	}
+}
+
+func get(t *testing.T, h http.Handler, path string) (int, map[string]any) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+	var body map[string]any
+	if w.Body.Len() > 0 {
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return w.Code, body
+}
+
+func TestStatusEndpoints(t *testing.T) {
+	broken := func(context.Context) error { return errors.New("down") }
+	works := func(context.Context) error { return nil }
+	for _, tc := range []struct {
+		db, cache func(context.Context) error
+		status    string
+		ready     int
+	}{
+		{works, works, "ok", 200},
+		{works, broken, "degraded", 200},
+		{broken, works, "unavailable", 503},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			m := health.NewMonitor(quiet, time.Second,
+				health.Check{Name: "postgres", Required: true, Run: tc.db}, health.Check{Name: "valkey", Run: tc.cache})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			go m.Run(ctx, time.Hour)
+			synctest.Wait()
+
+			code, body := get(t, httpapi.NewHandler(quiet, publicRoutes(m)), "/api/v1/system/status")
+			if code != 200 || len(body) != 1 || body["status"] != tc.status {
+				t.Errorf("public: %d %v, want only status %s", code, body, tc.status)
+			}
+			if code, _ := get(t, internalHandler(m), "/readyz"); code != tc.ready {
+				t.Errorf("readyz: %d, want %d", code, tc.ready)
+			}
+			if code, _ := get(t, internalHandler(m), "/healthz"); code != 204 {
+				t.Errorf("healthz: %d", code)
+			}
+			if code, _ := get(t, httpapi.NewHandler(quiet, publicRoutes(m)), "/readyz"); code != 404 {
+				t.Errorf("readyz is reachable on the public address: %d", code)
+			}
+		})
+	}
+}

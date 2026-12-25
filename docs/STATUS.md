@@ -1,28 +1,26 @@
 # Status
 
-**Current milestone:** M1, developer environment (`docs/milestones/M01-developer-environment.md`), waiting for go-ahead
+**Current milestone:** M1, developer environment (`docs/milestones/M01-developer-environment.md`)
 **Completed:** M0, technical proof
 **Last updated:** 2026-12-25
-**Application code:** none yet, by design.
 
-## Done
-- OpenCloud source audited; v9.1.2 pinned; clean build verified.
-- File semantics and tenant isolation tested on a live instance.
-- ADR-001 to ADR-012 accepted by the owner.
-- S3 storage proven, including outage and crash recovery (`poc/s3-storage`).
-- Identity proven with Keycloak, including service accounts (`poc/identity`).
-- Tenant create, backup, delete and restore proven (`poc/tenant-lifecycle`).
-- File events and reconciliation proven (`poc/events`).
-- Licence inventory done, with a repeatable check (`docs/licences`).
-- Architecture and threat model written (`docs/ARCHITECTURE.md`, `docs/SECURITY.md`).
+## Done in M1
+- Go API skeleton: settings, logs, health, standard errors, clean shutdown.
+- Migrations and tenant separation in PostgreSQL (ADR-013).
+- Website skeleton that shows the state of the system.
+- Development stack with one command: `make dev`, tested by `make smoke`.
+- OpenCloud image from the pinned source without web UI and login page.
+- CI with tests, linters and scans for vulnerabilities, secrets and licences.
 
 ## Blockers
-- None for M1. The backup
+- None. ADR-013 needs approval before M2. The backup
   lifetime (ADR-010) must be chosen before production use.
 
 ## Next smallest task
-M1 step 1: Go service skeleton in `services/dms`.
+M2 step 1: login through Keycloak and the session cookie.
 
 ## Environment notes
-- Build OpenCloud with `GOTOOLCHAIN=go1.26.12`.
+- `README.md` explains setup and daily work.
+- Behind a proxy with its own certificate, image builds need a private override that
+  replaces the base images (`additional_contexts`); do not add it to the repository.
 - The blueprint document itself is not in this repository.

@@ -1,7 +1,8 @@
 # Architecture
 
-State: end of M0. Nothing here is built yet except the proofs in `poc/`. Reasons for
-each choice are in `docs/DECISIONS.md`; threats are in `docs/SECURITY.md`.
+State: M1. Built so far: the API and website skeletons, tenant separation in the
+database, and the development stack. Workers follow when they have work to do.
+Reasons for each choice are in `docs/DECISIONS.md`; threats are in `docs/SECURITY.md`.
 
 ## Overview
 
@@ -123,7 +124,8 @@ sequenceDiagram
 |---|---|
 | `services/dms/` | Go API, workers, migrations, OpenAPI |
 | `apps/web/` | Next.js frontend |
-| `deployments/` | Compose files, images, including the OpenCloud build without its web UI |
+| `compose.yaml` | development stack |
+| `deployments/` | images, including the OpenCloud build without its web UI, and service settings |
 | `ops/` | backup, monitoring, runbooks |
 | `poc/` | M0 proofs; never used in production |
 | `scripts/` | checks such as the licence policy |

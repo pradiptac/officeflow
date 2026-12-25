@@ -71,6 +71,8 @@ def main():
     out, rows, failed = Path(sys.argv[1]), set(), 0
     for source in map(Path, sys.argv[2:]):
         for kind, name, version, licence in read(source):
+            if name.startswith("github.com/pradiptac/officeflow/"):  # our own code
+                continue
             licence = VERIFIED.get(name, {}).get("licence", licence)
             rows.add((source.name.split(".")[0], kind, name, version, licence, verdict(licence) if licence else "unknown"))
     with open(out, "w", newline="") as f:

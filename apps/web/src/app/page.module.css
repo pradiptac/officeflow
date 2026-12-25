@@ -1,0 +1,37 @@
+.page {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: clamp(2rem, 12vh, 8rem) 1.5rem 2rem;
+}
+
+.product {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 1.5rem;
+}
+
+.status {
+  border-top: 1px solid var(--line);
+  padding-top: 1.5rem;
+}
+
+.title {
+  font-size: 1.75rem;
+  line-height: 1.25;
+  text-wrap: balance;
+  color: var(--error);
+}
+
+.status[data-status="ok"] .title {
+  color: var(--ok);
+}
+
+.status[data-status="degraded"] .title {
+  color: var(--warning);
+}
+
+.detail {
+  margin-top: 0.5rem;
+  max-width: 34rem;
+}

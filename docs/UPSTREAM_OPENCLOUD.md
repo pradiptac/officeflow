@@ -58,6 +58,10 @@ type 8`). They are not verified either way. The DMS uses Solr, not this service.
 
 - With Go 1.27.5 `make generate` fails: the pinned mockery 3.7.4 cannot read
   Go 1.27 export data (`undefined: clamd` is a symptom, not the cause).
+- `make generate` is needed only for tests, the login page and the web UI. The server
+  for the DMS builds from the plain checkout with `go build` in about two minutes:
+  `deployments/docker/opencloud.Dockerfile`. It checks the commit and that the source
+  is unmodified. The image has no tools for the `posix` storage driver.
 - `make generate` leaves `.bingo/go-xgettext.mod` modified in the checkout.
 - An idle, nearly empty single-binary instance used 160 MB RSS (one sample).
 

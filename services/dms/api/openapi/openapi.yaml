@@ -1,0 +1,55 @@
+openapi: 3.1.0
+info:
+  title: Corporate DMS API
+  version: 0.1.0
+  description: Every endpoint is listed here. A test compares this file with the code.
+servers:
+  - url: /
+paths:
+  /api/v1/system/status:
+    get:
+      operationId: getSystemStatus
+      summary: Overall state of the system
+      description: Public. Answers 200 in every state, so the frontend can explain it.
+      security: []
+      responses:
+        "200":
+          description: Current state, at most a few seconds old
+          headers:
+            X-Request-ID: { $ref: "#/components/headers/RequestID" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemStatus" }
+        default: { $ref: "#/components/responses/Error" }
+components:
+  headers:
+    RequestID:
+      description: Identifies the request in the logs
+      schema: { type: string, format: uuid }
+  responses:
+    Error:
+      description: Any failure
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    SystemStatus:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded, unavailable]
+          description: "degraded: an optional service is down. unavailable: the DMS cannot work."
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code: { type: string, description: Stable and machine-readable, examples: [NOT_FOUND] }
+            message: { type: string }
+            request_id: { type: string, format: uuid }

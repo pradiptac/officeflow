@@ -1,0 +1,30 @@
+# Development only: plain HTTP on this computer. Production needs TLS and must not
+# publish the Keycloak administration.
+{
+	admin off
+	auto_https off
+}
+
+(headers) {
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+
+http://localhost:8080, http://*.localhost:8080 {
+	import headers
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+# Keycloak sets its own security headers.
+http://auth.localhost:8080 {
+	reverse_proxy keycloak:8080
+}

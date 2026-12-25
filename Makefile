@@ -1,0 +1,87 @@
+# Run "make" to see all targets.
+SHELL := /bin/sh
+# Versions: trivy 0.77.0, syft 1.58.0, gitleaks 8.30.1
+TRIVY := aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+SYFT := anchore/syft@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03
+GITLEAKS := zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+HADOLINT := hadolint/hadolint@sha256:4bddb3dfc0f5183dfd32ddd0d63b4371a472b1845dd967aef63bc2cd7a89a480
+GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
+OUT := .build
+IN_REPO := docker run --rm -v "$(CURDIR):/repo:ro" -w /repo
+WITH_DOCKER := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
+
+.PHONY: help dev stop reset smoke check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
+	vulnerabilities vulnerabilities-api vulnerabilities-web secrets scan-images licences
+
+help: ## Show this list
+	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-18s %s\n", $$1, $$2}'
+
+dev: ## Build and start everything, then open http://localhost:8080
+	@scripts/dev-env.sh
+	docker compose up --build --wait --wait-timeout 300
+	@echo "Running: http://localhost:8080"
+
+stop: ## Stop everything, keep the data
+	docker compose down
+
+reset: ## Stop everything and delete all development data, after a question
+	@printf 'This deletes all development data. Type "delete" to continue: '; read answer; [ "$$answer" = delete ]
+	docker compose down --volumes
+
+smoke: ## Test the running stack, including failures
+	scripts/smoke.py
+
+check: lint test vulnerabilities secrets ## Everything that needs no running stack
+
+install-web:
+	cd apps/web && pnpm install --frozen-lockfile
+
+test: test-api test-web test-scripts ## All tests
+
+test-api: ## Go tests with race detector and a real PostgreSQL
+	cd services/dms && ../../scripts/test-db.sh go test -race ./...
+
+test-web: ## Type check and tests of the website
+	cd apps/web && pnpm typecheck && pnpm test
+
+test-scripts:
+	cd scripts/licences && python3 -B test_check.py
+
+lint: lint-api lint-web lint-files ## All linters
+
+lint-api:
+	cd services/dms && golangci-lint run ./...
+
+lint-web:
+	cd apps/web && pnpm lint
+
+lint-files:
+	@scripts/dev-env.sh
+	docker compose config --quiet
+	$(IN_REPO) $(HADOLINT) hadolint deployments/docker/dms.Dockerfile deployments/docker/web.Dockerfile deployments/docker/opencloud.Dockerfile
+
+vulnerabilities: vulnerabilities-api vulnerabilities-web ## Known vulnerabilities in our dependencies
+
+vulnerabilities-api:
+	cd services/dms && go run $(GOVULNCHECK) ./...
+
+vulnerabilities-web:
+	cd apps/web && pnpm audit
+
+secrets: ## Secrets in the Git history
+	$(IN_REPO) $(GITLEAKS) git /repo --no-banner --redact
+
+# The libraries inside OpenCloud are tracked privately (docs/SECURITY.md), so only
+# its system packages are checked here.
+scan-images: ## Known vulnerabilities in our images; needs built images
+	@for image in dms:dev dms-web:dev "--pkg-types os dms-opencloud:9.1.2"; do \
+	  $(WITH_DOCKER) -v dms-trivy:/root/.cache/trivy $(TRIVY_ARGS) $(TRIVY) image --scanners vuln \
+	    --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress $$image || exit 1; done
+
+licences: ## Licences of everything we ship (ADR-012); needs built images
+	@mkdir -p $(OUT)
+	cd services/dms && go mod download
+	$(WITH_DOCKER) -v "$$(cd services/dms && go env GOMODCACHE):/mod:ro" -e SYFT_GOLANG_LOCAL_MOD_CACHE_DIR=/mod \
+	  -e SYFT_GOLANG_SEARCH_LOCAL_MOD_CACHE_LICENSES=true $(SYFT) scan docker:dms:dev -q -o syft-json > $(OUT)/dms.json
+	cd apps/web && pnpm licenses list --json > ../../$(OUT)/web.json
+	scripts/licences/check.py $(OUT)/licences.csv $(OUT)/dms.json $(OUT)/web.json

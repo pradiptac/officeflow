@@ -61,6 +61,8 @@
     "sha256:6c79faa15168885fb88a316ae0df18f486deafddefdc16826cdc56dfbd421e24": "github.com/prometheus/client_model/NOTICE",
     "sha256:600244c8052c8c1d307043fafacbc83b429c171dd8e08f5a537c0a54014585ee": "github.com/prometheus/common/NOTICE",
     "sha256:497fcdb9fae55924c12f55f05cbe83a096662e5c591d79b74e4a8f23bab5ffee": "github.com/prometheus/procfs/NOTICE",
-    "sha256:5dfbbf9598b14bcb6d1355e5df8e53882e3ef4cc6b576cb625ffeecbce6b118b": "github.com/prometheus/statsd_exporter/NOTICE"
+    "sha256:5dfbbf9598b14bcb6d1355e5df8e53882e3ef4cc6b576cb625ffeecbce6b118b": "github.com/prometheus/statsd_exporter/NOTICE",
+    "sha256:41824cdce292fe84e7130615e322aae144fdb9e1d147c00ce901b92694fae02c": "github.com/valkey-io/valkey-go/NOTICE",
+    "sha256:4b9071daf5f9975eb936c370200709bb7433862c5d4a32d21db65620133f4a8e": "github.com/jackc/pgx/v5/pgproto3/notice_response.go (source code, matched by its name)"
   }
 }

@@ -1,0 +1,184 @@
+# Development stack for one tenant called "dev". Start it with: make dev
+# Only the proxy is reachable, and only from this computer: http://localhost:8080
+name: dms
+
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  proxy:
+    <<: *hardened
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    cap_add: [NET_BIND_SERVICE] # the program file asks for it, although port 8080 does not need it
+    ports: ["127.0.0.1:8080:8080"]
+    networks: [edge, frontend]
+    volumes: ["./deployments/proxy/Caddyfile:/etc/caddy/Caddyfile:ro"]
+    tmpfs: [/data, /config]
+    depends_on: { api: { condition: service_started }, web: { condition: service_started } }
+    healthcheck: { test: [CMD, wget, -qO/dev/null, "http://localhost:8080/healthz"], interval: 5s, timeout: 3s, retries: 12 }
+
+  web:
+    <<: *hardened
+    image: dms-web:dev
+    build: { context: apps/web, dockerfile: ../../deployments/docker/web.Dockerfile }
+    environment: { DMS_API_URL: "http://api:8080" }
+    networks: [frontend]
+    tmpfs: [/app/.next/cache]
+    healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:3000/healthz"], interval: 5s, timeout: 3s, retries: 12 }
+
+  api:
+    <<: *hardened
+    image: dms:dev
+    build: { context: services/dms, dockerfile: ../../deployments/docker/dms.Dockerfile }
+    environment:
+      DMS_DATABASE_URL: postgres://dms_app:${DMS_APP_PASSWORD:?run make dev}@postgres:5432/dms?sslmode=disable
+      DMS_VALKEY_URL: redis://:${VALKEY_PASSWORD:?}@valkey:6379
+      DMS_NATS_URL: nats://${NATS_TOKEN:?}@nats:4222
+      DMS_SOLR_URL: http://solr:8983/solr
+    networks: [frontend, data, files]
+    stop_grace_period: 25s
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck: { test: [CMD, /api, healthcheck], interval: 5s, timeout: 3s, retries: 12 }
+
+  migrate:
+    <<: *hardened
+    image: dms:dev # built by the api service
+    pull_policy: never
+    restart: "no"
+    command: [/migrate]
+    environment:
+      DMS_MIGRATION_DATABASE_URL: postgres://dms_owner:${DMS_OWNER_PASSWORD:?}@postgres:5432/dms?sslmode=disable
+    networks: [data]
+    depends_on: { postgres: { condition: service_healthy } }
+
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      DMS_OWNER_PASSWORD: ${DMS_OWNER_PASSWORD:?}
+      DMS_APP_PASSWORD: ${DMS_APP_PASSWORD:?}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+    networks: [data]
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./deployments/postgres/init.sh:/docker-entrypoint-initdb.d/10-dms.sh:ro
+    healthcheck: { test: [CMD, pg_isready, -qh, 127.0.0.1], interval: 2s, timeout: 3s, retries: 30 }
+
+  valkey:
+    image: valkey/valkey:9-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
+    restart: unless-stopped
+    command: [sh, -c, 'exec valkey-server --requirepass "$$REDISCLI_AUTH" --save "" --appendonly no']
+    environment: { REDISCLI_AUTH: "${VALKEY_PASSWORD:?}" }
+    networks: [data]
+    healthcheck: { test: [CMD-SHELL, "valkey-cli ping | grep -q PONG"], interval: 5s, timeout: 3s, retries: 12 }
+
+  nats:
+    image: nats:2-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
+    restart: unless-stopped
+    command: [-c, /etc/nats/dms.conf]
+    environment: { NATS_TOKEN: "${NATS_TOKEN:?}" }
+    networks: [data]
+    volumes: ["nats:/data", "./deployments/nats/nats.conf:/etc/nats/dms.conf:ro"]
+    healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:8222/healthz"], interval: 5s, timeout: 3s, retries: 12 }
+
+  solr:
+    image: solr:9@sha256:c82dd310bec7c37a99455fbe2f289f5859a8f53c934e8ca885ed4418db27d815
+    restart: unless-stopped
+    command: [solr-precreate, documents]
+    environment: { SOLR_HEAP: 512m }
+    networks: [data]
+    volumes: ["solr:/var/solr"]
+    healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:8983/solr/admin/info/health"], interval: 5s, timeout: 3s, retries: 24 }
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    restart: unless-stopped
+    command: [start, --import-realm]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+      KC_HOSTNAME: http://auth.localhost:8080
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+      DMS_SERVICE_CLIENT_SECRET: ${DMS_SERVICE_CLIENT_SECRET:?}
+      DMS_PROVISIONER_CLIENT_SECRET: ${DMS_PROVISIONER_CLIENT_SECRET:?}
+    networks:
+      frontend:
+      data:
+      files: { aliases: [auth.localhost] } # OpenCloud must find the issuer under its public name
+    volumes: ["./deployments/keycloak/dev-realm.json:/opt/keycloak/data/import/dev-realm.json:ro"]
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck:
+      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+
+  s3:
+    image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+    restart: unless-stopped
+    entrypoint: [sh, -c, "mkdir -p /data/tenant-dev && exec versitygw --port :7070 --health /health posix /data"]
+    environment: { ROOT_ACCESS_KEY: tenant-dev, ROOT_SECRET_KEY: "${S3_SECRET_KEY:?}" }
+    networks: [files]
+    volumes: ["s3:/data"]
+    healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:7070/health"], interval: 5s, timeout: 3s, retries: 12 }
+
+  opencloud:
+    <<: *hardened
+    image: dms-opencloud:9.1.2
+    build: { context: deployments/opencloud, dockerfile: ../docker/opencloud.Dockerfile }
+    entrypoint: [/start.sh]
+    environment:
+      OC_URL: https://opencloud:9200
+      PROXY_HTTP_ADDR: 0.0.0.0:9200
+      OC_INSECURE: "true" # development certificate
+      OC_LOG_LEVEL: error
+      OC_EXCLUDE_RUN_SERVICES: web,idp,search,thumbnails,sse,ocm,ocs,webfinger,app-provider,app-registry,auth-app,activitylog,userlog,clientlog,eventhistory
+      OC_OIDC_ISSUER: http://auth.localhost:8080/realms/dev
+      PROXY_OIDC_ACCESS_TOKEN_VERIFY_METHOD: jwt
+      PROXY_OIDC_SKIP_USER_INFO: "true"
+      PROXY_OIDC_AUDIENCES: opencloud-dev
+      PROXY_USER_OIDC_CLAIM: sub
+      PROXY_USER_CS3_CLAIM: username
+      PROXY_AUTOPROVISION_ACCOUNTS: "true"
+      PROXY_AUTOPROVISION_CLAIM_USERNAME: sub
+      GRAPH_USERNAME_MATCH: none
+      PROXY_ROLE_ASSIGNMENT_DRIVER: oidc
+      PROXY_ROLE_ASSIGNMENT_OIDC_CLAIM: realm_access.roles
+      STORAGE_USERS_DRIVER: decomposeds3
+      STORAGE_USERS_DECOMPOSEDS3_ENDPOINT: http://s3:7070
+      STORAGE_USERS_DECOMPOSEDS3_REGION: us-east-1
+      STORAGE_USERS_DECOMPOSEDS3_BUCKET: tenant-dev
+      STORAGE_USERS_DECOMPOSEDS3_ACCESS_KEY: tenant-dev
+      STORAGE_USERS_DECOMPOSEDS3_SECRET_KEY: ${S3_SECRET_KEY:?}
+    networks: [files]
+    tmpfs: [/tmp]
+    volumes:
+      - opencloud-config:/etc/opencloud
+      - opencloud-data:/var/lib/opencloud
+      - ./deployments/opencloud/start.sh:/start.sh:ro
+    depends_on: { keycloak: { condition: service_healthy }, s3: { condition: service_healthy } }
+    healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:9205/readyz"], interval: 5s, timeout: 3s, retries: 24 }
+
+networks:
+  edge:
+  frontend: { internal: true }
+  data: { internal: true }
+  files: { internal: true }
+
+volumes:
+  postgres:
+  nats:
+  solr:
+  s3:
+  opencloud-config:
+  opencloud-data:

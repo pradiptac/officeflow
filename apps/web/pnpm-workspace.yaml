@@ -1,0 +1,6 @@
+# sharp brings LGPL libraries and is only needed for image optimisation, which is off.
+ignoredOptionalDependencies: [sharp]
+# No package may run scripts during installation.
+onlyBuiltDependencies: []
+# New releases must be a few days old, so that a hijacked one is likely found first.
+minimumReleaseAge: 4320

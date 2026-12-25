@@ -1,0 +1,126 @@
+// Package httpapi holds what all HTTP endpoints share: routing, request IDs,
+// access logs and the standard error format.
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"runtime/debug"
+	"time"
+	"uuid"
+)
+
+// Route is one endpoint. Pattern has the form "GET /api/v1/things/{id}".
+type Route struct {
+	Pattern string
+	Handler http.HandlerFunc
+}
+
+type ctxKey struct{}
+
+// RequestID returns the ID of the current request.
+func RequestID(ctx context.Context) string {
+	id, _ := ctx.Value(ctxKey{}).(string)
+	return id
+}
+
+// Error is the body of every failed request.
+type Error struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	RequestID string `json:"request_id"`
+}
+
+// WriteJSON writes v with the given status.
+func WriteJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v) // the client may have gone away
+}
+
+// WriteError writes the standard error body.
+func WriteError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
+	WriteJSON(w, status, map[string]Error{"error": {code, message, RequestID(r.Context())}})
+}
+
+// NewHandler serves the routes. Unknown paths and methods get the standard error body.
+func NewHandler(log *slog.Logger, routes []Route) http.Handler {
+	mux := http.NewServeMux()
+	for _, rt := range routes {
+		mux.HandleFunc(rt.Pattern, rt.Handler)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		// Always a new ID: one sent by the client could forge log entries.
+		id := uuid.NewV7().String()
+		r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, id))
+		w.Header().Set("X-Request-ID", id)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		rec := &recorder{ResponseWriter: w}
+		handler, pattern := mux.Handler(r)
+
+		defer func() { //nolint:contextcheck // r carries the context
+			if p := recover(); p != nil {
+				if err, ok := p.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+					panic(p)
+				}
+				log.ErrorContext(r.Context(), "panic", "request_id", id, "panic", p, "stack", string(debug.Stack()))
+				if rec.status == 0 {
+					WriteError(rec, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Something went wrong.")
+				}
+			}
+			// The pattern is logged, not the path: paths and queries can hold tokens.
+			log.InfoContext(r.Context(), "request", "request_id", id, "method", r.Method,
+				"route", pattern, "status", rec.status, "duration_ms", time.Since(start).Milliseconds())
+		}()
+
+		if pattern != "" {
+			mux.ServeHTTP(rec, r)
+			return
+		}
+		probe := &probe{header: http.Header{}}
+		handler.ServeHTTP(probe, r)
+		if probe.status == http.StatusMethodNotAllowed {
+			rec.Header().Set("Allow", probe.header.Get("Allow"))
+			WriteError(rec, r, probe.status, "METHOD_NOT_ALLOWED", "This method is not supported here.")
+			return
+		}
+		WriteError(rec, r, http.StatusNotFound, "NOT_FOUND", "There is nothing at this address.")
+	})
+}
+
+type recorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *recorder) WriteHeader(status int) {
+	if r.status == 0 {
+		r.status = status
+	}
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *recorder) Write(b []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	return r.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the real writer, for example to stream.
+func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// probe finds out why the router refused a request.
+type probe struct {
+	header http.Header
+	status int
+}
+
+func (p *probe) Header() http.Header         { return p.header }
+func (p *probe) Write(b []byte) (int, error) { return len(b), nil }
+func (p *probe) WriteHeader(status int)      { p.status = status }
