@@ -214,3 +214,58 @@ that could disagree with the first.
 **Consequence.** To invite people, the DMS has a service account in each tenant's realm
 that may manage users there and nothing else. If a tenant has no usable administrator,
 an operator repeats `tenantctl create` with the address of the new one.
+
+## ADR-016: File platforms and their credentials — Proposed
+**Decision.** Extends ADR-002 and ADR-008.
+- *Starting.* The deployment starts the OpenCloud of a tenant, with its own bucket and S3
+  key. An operator then runs `tenantctl connect SLUG ADDRESS`. The DMS itself never
+  starts servers and knows no S3 key of a tenant.
+- *Connecting.* The command creates one space for the documents, gives the daily account
+  access, and stores, reads and destroys a test file. Only then is the address saved. It
+  can be repeated, for example with a new address. If the tenant already has a space, it
+  never creates another one: an instance without the known space is refused.
+- *Credentials.* The daily account logs in with a signed statement. Its key comes from a
+  second setting, `DMS_FILES_SECRET`, so programs that handle files need not know
+  `DMS_SECRET`, which protects sessions. The operator account has a password that Keycloak
+  creates; `tenantctl` reads it when needed and nobody stores it.
+- *Addressing.* Files are found by their permanent ID, never by path. A name is used only
+  once, because OpenCloud overwrites an existing file without a warning.
+- *Quota.* The one of OpenCloud (1 GB by default) is switched off. The DMS counts itself.
+- *Encryption.* `https` is required unless the DMS itself runs on `http://localhost`.
+**Why.** A program that can start servers and create buckets would be the most dangerous
+one in the system. A real test file finds wrong settings before a user does.
+**Consequence.** Setting up a tenant has three steps: create, start, connect;
+`scripts/files.sh` does them in development. `DMS_FILES_SECRET` opens the files of all
+tenants, as risk 1 in `docs/SECURITY.md` says, and belongs in a secret manager. Each
+tenant has one file platform for now. Several, chosen by department or document type, need
+documents and policies first (M4, M5); then every file keeps the place where it was stored.
+Only S3 storage is supported. The `posix` driver of OpenCloud is not in our image.
+
+## ADR-017: Uploads and downloads — Proposed
+**Decision.** Refines the flow in `docs/ARCHITECTURE.md`. Not built yet.
+1. *Start.* The browser asks for an upload with name, size and its own unique key. The DMS
+   checks permission and size and reserves the space in the quota. The same key again
+   returns the same upload, never a second one.
+2. *Transfer.* The file streams through the API into a private staging bucket, while the
+   DMS counts the bytes and computes SHA-256. After an interruption it starts again.
+3. *Check.* A separate worker scans it for malware (ClamAV) and detects its real type. If
+   the scanner is down, files wait. They are never let through unchecked.
+4. *Store.* The worker stores it in OpenCloud under a new random name, reads it back and
+   compares SHA-256 (ADR-007). Only then is it registered, in one transaction, and
+   removed from staging. A failed attempt is repeated with another name and the leftover
+   is moved to the trash; one that cannot be removed goes on a list for the operator.
+5. *Result.* The person sees "being checked", then "stored" or a clear reason for failure.
+- *Infected files* stay locked in staging for 30 days, then they are deleted. Administrators
+  are told. They never reach OpenCloud.
+- *Unfinished uploads* end after 24 hours and give their space back.
+- *Jobs* are rows in PostgreSQL that a worker leases for a limited time. The worker has its
+  own database role. Events over NATS start with their first consumer, the search (M7).
+- *Downloads* stream through the API, always as an attachment and never as a page of our
+  website. Until documents exist (M4), only the person who uploaded a file can load it.
+- *Reconciliation* compares the files known to the DMS with OpenCloud every day, and
+  re-reads a part of them to compare SHA-256. It reports and never deletes (ADR-011).
+**Why.** OpenCloud answers "created" before a file is safely stored, and in one of our tests
+a file stayed unfinished for good and could be neither read nor deleted. The own staging area
+keeps the only copy until the checksum proves that the file has arrived.
+**Consequence.** A file exists twice for some seconds. All bytes pass through the DMS.
+ClamAV needs about 1 GB of memory and regular signature updates.

@@ -126,7 +126,7 @@ sequenceDiagram
 | `services/dms/` | Go API, workers, migrations, OpenAPI |
 | `apps/web/` | Next.js frontend |
 | `compose.yaml` | development stack |
-| `deployments/` | images, including the OpenCloud build without its web UI, and service settings |
+| `deployments/` | images, including the OpenCloud build without its web UI, service settings, and the file platform of one tenant (`opencloud/compose.yaml`) |
 | `ops/` | backup, monitoring, runbooks |
 | `poc/` | M0 proofs; never used in production |
 | `scripts/` | checks such as the licence policy |

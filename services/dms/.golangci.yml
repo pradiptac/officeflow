@@ -1,4 +1,6 @@
 version: "2"
+run:
+  build-tags: [contract]
 linters:
   default: standard
   enable: [bodyclose, contextcheck, errorlint, gosec, misspell, noctx, revive, rowserrcheck, sqlclosecheck, unconvert, unparam]

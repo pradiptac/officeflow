@@ -1,0 +1,123 @@
+// Package opencloudtest imitates the parts of OpenCloud that the DMS uses. Tests can make
+// it fail in ways that are hard to cause in the real one. That the real one behaves like
+// this is tested by contract_test.go in the package opencloud.
+package opencloudtest
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"uuid"
+)
+
+// Object is a JSON object.
+type Object = map[string]any
+
+// Server is an imitated OpenCloud. Fields may be changed between requests.
+type Server struct {
+	URL      string
+	Operator string // the token that may create spaces and destroy files
+
+	mu      sync.Mutex
+	Spaces  []Object
+	Editors []string          // spaces that were shared
+	Files   map[string]string // content by ID
+	Trash   map[string]string
+	Fail    func(r *http.Request) int // answers with this status unless it is 0
+}
+
+// New starts a server for the time of the test.
+func New(t *testing.T, operator string) *Server {
+	s := &Server{Operator: operator, Files: map[string]string{}, Trash: map[string]string{}}
+	server := httptest.NewServer(s)
+	t.Cleanup(server.Close)
+	s.URL = server.URL
+	return s
+}
+
+// ServeHTTP answers like OpenCloud.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	reply := func(status int, body any) {
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(body)
+	}
+	if s.Fail != nil {
+		if status := s.Fail(r); status != 0 {
+			reply(status, Object{})
+			return
+		}
+	}
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if token == "" {
+		reply(401, Object{})
+		return
+	}
+	operator := token == s.Operator
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		return
+	}
+	path := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	id := path[len(path)-1]
+	switch {
+	case r.URL.Path == "/graph/v1.0/me":
+		reply(200, Object{"id": "account of " + token})
+	case r.URL.Path == "/graph/v1.0/me/drives":
+		reply(200, Object{"value": s.Spaces})
+	case r.URL.Path == "/graph/v1.0/drives":
+		if !operator {
+			reply(403, Object{})
+			return
+		}
+		var space Object
+		_ = json.Unmarshal(raw, &space)
+		space["id"] = "storage$" + uuid.NewV4().String()
+		s.Spaces = append(s.Spaces, space)
+		reply(201, space)
+	case strings.HasSuffix(r.URL.Path, "/root/invite"):
+		for _, space := range s.Spaces {
+			if space["id"] == path[3] {
+				s.Editors = append(s.Editors, path[3])
+				reply(200, Object{})
+				return
+			}
+		}
+		reply(404, Object{})
+	case strings.Contains(r.URL.Path, "/trash-bin/"):
+		file := path[3] + "!" + path[4]
+		if _, ok := s.Trash[file]; !ok {
+			reply(404, Object{})
+		} else if !operator {
+			reply(403, Object{})
+		} else {
+			delete(s.Trash, file)
+			w.WriteHeader(204)
+		}
+	case r.Method == "MKCOL":
+		w.WriteHeader(201)
+	case r.Method == http.MethodPut:
+		file := path[2] + "!" + uuid.NewV4().String()
+		s.Files[file] = string(raw)
+		w.Header().Set("OC-FileId", file)
+		w.WriteHeader(201)
+	default:
+		content, ok := s.Files[id]
+		if !ok {
+			reply(404, Object{})
+			return
+		}
+		if r.Method == http.MethodDelete {
+			delete(s.Files, id)
+			s.Trash[id] = content
+			w.WriteHeader(204)
+			return
+		}
+		_, _ = io.WriteString(w, content)
+	}
+}

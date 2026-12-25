@@ -121,6 +121,10 @@ S3 products are not tested.
   listings, but the content returns 425 until it is stored.
 - After S3 returns, such an upload did not complete by itself within 10 s, nor with
   `uploads sessions --resume`; `--restart` completed it. A client retry also works.
+- After an outage of 4 s with 12 parallel writers, 163 of 2522 uploads were not ready 3 s
+  after the last upload; 5 s later all of them were.
+- In an earlier run, an upload made just before S3 stopped stayed at 425 for good. It could
+  be neither trashed (425) nor purged (409). Seen once; the cause is not known.
 - An upload accepted during the outage survived a hard kill of OpenCloud and
   completed after restart.
 - Same-size tampering in the bucket is not detected (ADR-007).
@@ -199,6 +203,23 @@ account per tenant.
   this usually did not occur, but one of the runs showed failed listings.
 - The built-in NATS has no authentication. It listens on loopback by default; opened
   to a network it accepted an anonymous connection.
+
+## Files through WebDAV and Graph
+
+Tested 2026-12-25 on `decomposeds3`. `services/dms/internal/opencloud/contract_test.go`
+repeats most of it against the running stack: `make contract`.
+
+- `/dav/spaces/{file id}` reads (also ranges), lists and trashes a file by its ID, without
+  a path. The upload returns the ID in `OC-FileId`.
+- An upload to an existing name overwrites it, also with `If-None-Match: *`.
+- An interrupted upload leaves no visible file, and its name can be used again.
+- Uploading into a missing folder gives 409; creating an existing folder gives 405.
+- Listing with `Depth: infinity` is refused with 400.
+- **A new space gets a quota of 1 GB**, unless it is created with `quota.total` 0, which
+  means none. Space names must not contain `/ \ . : ? * " > < |`.
+- Inviting an account that already has access gives 409.
+- With `PROXY_TLS=false` an instance serves plain HTTP. The development stack uses this
+  inside its private network.
 
 ## Other observations for the adapter
 

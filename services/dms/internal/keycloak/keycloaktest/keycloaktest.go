@@ -6,6 +6,7 @@ package keycloaktest
 import (
 	"crypto/rand"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -50,17 +51,20 @@ func (k *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(body)
 	}
 	if strings.HasSuffix(r.URL.Path, "/token") {
-		reply(200, Object{"access_token": "t", "expires_in": 60})
+		token := "t"
+		if name, ok := strings.CutPrefix(r.PostFormValue("client_secret"), "secret of "); ok {
+			token = name
+		}
+		reply(200, Object{"access_token": token, "expires_in": 60})
 		return
 	}
 	if r.Header.Get("Authorization") != "Bearer t" || (k.Fail != "" && strings.Contains(r.URL.Path, k.Fail)) {
 		reply(500, Object{})
 		return
 	}
+	raw, _ := io.ReadAll(r.Body)
 	var in Object
-	if r.Method == "POST" {
-		_ = json.NewDecoder(r.Body).Decode(&in) // lists, which are not needed, are skipped
-	}
+	_ = json.Unmarshal(raw, &in)                                                 // fails for lists
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/admin/realms"), "/") // "", realm, kind, id
 	switch {
 	case len(parts) == 1:
@@ -72,14 +76,24 @@ func (k *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		k.Realms[name] = in
 		reply(201, Object{})
 	case len(parts) == 2:
-		_ = json.NewDecoder(r.Body).Decode(&in)
 		k.Realms[parts[1]] = in
 		reply(204, nil)
 	case strings.HasSuffix(r.URL.Path, "/users/profile"):
 		if r.Method == "PUT" {
-			_ = json.NewDecoder(r.Body).Decode(&k.Profile)
+			k.Profile = in
 		}
 		reply(200, Object{"attributes": []Object{{"name": "username"}, {"name": "email", "permissions": Object{"edit": []string{"admin", "user"}}}}})
+	case parts[2] == "roles" && r.Method == "POST":
+		reply(201, nil)
+	case parts[2] == "roles":
+		reply(200, Object{"id": "r", "name": parts[3]})
+	case strings.HasSuffix(r.URL.Path, "/role-mappings/realm"):
+		var roles []Object
+		_ = json.Unmarshal(raw, &roles)
+		k.Rights = append(k.Rights, parts[3]+" "+roles[0]["name"].(string))
+		reply(204, nil)
+	case strings.HasSuffix(r.URL.Path, "/client-secret"):
+		reply(200, Object{"value": "secret of " + parts[3]})
 	case strings.HasSuffix(r.URL.Path, "/roles/manage-users"):
 		reply(200, Object{"id": "r", "name": "manage-users"})
 	case parts[2] == "client-scopes":
@@ -99,9 +113,6 @@ func (k *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(200, found)
 	case parts[2] == "clients":
-		if r.Method == "PUT" {
-			_ = json.NewDecoder(r.Body).Decode(&in)
-		}
 		k.Clients[parts[1]+"/"+in["clientId"].(string)] = in
 		reply(204, nil)
 	case strings.HasSuffix(r.URL.Path, "/execute-actions-email"):

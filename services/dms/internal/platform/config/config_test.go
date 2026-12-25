@@ -65,6 +65,26 @@ func TestErrorsNameTheSettingButNotTheSecret(t *testing.T) {
 	}
 }
 
+func TestToolNeedsItsOwnFileSecret(t *testing.T) {
+	valid(t)
+	t.Setenv("DMS_MIGRATION_DATABASE_URL", "postgres://dms_owner:pw@db/dms")
+	t.Setenv("DMS_KEYCLOAK_CLIENT", "tenantctl")
+	t.Setenv("DMS_KEYCLOAK_SECRET", "pw")
+	t.Setenv("DMS_SMTP_HOST", "mail")
+	t.Setenv("DMS_SMTP_FROM", "dms@dms.example")
+	if _, err := LoadTenantctl(); err == nil || !strings.Contains(err.Error(), "DMS_FILES_SECRET") {
+		t.Errorf("without a secret for files: %v", err)
+	}
+	t.Setenv("DMS_FILES_SECRET", os.Getenv("DMS_SECRET"))
+	if _, err := LoadTenantctl(); err == nil {
+		t.Error("the same secret was accepted for both purposes")
+	}
+	t.Setenv("DMS_FILES_SECRET", strings.Repeat("f", 32))
+	if _, err := LoadTenantctl(); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestInsecureAddressOnlyOnLocalhost(t *testing.T) {
 	for address, ok := range map[string]bool{
 		"https://dms.example": true, "http://localhost:8080": true,

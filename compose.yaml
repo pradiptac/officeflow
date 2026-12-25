@@ -1,6 +1,6 @@
 # Development stack. Start it with: make dev
 # Only the proxy is reachable, and only from this computer: http://localhost:8080
-# OpenCloud belongs to the tenant "dev"; other tenants get their own in M3.
+# Every tenant has its own OpenCloud, started by scripts/files.sh.
 name: dms
 
 x-login: &login
@@ -71,6 +71,7 @@ services:
     entrypoint: [/tenantctl]
     environment:
       <<: *login
+      DMS_FILES_SECRET: ${DMS_FILES_SECRET:?}
       DMS_MIGRATION_DATABASE_URL: postgres://dms_owner:${DMS_OWNER_PASSWORD:?}@postgres:5432/dms?sslmode=disable
       DMS_KEYCLOAK_CLIENT: tenantctl
       DMS_KEYCLOAK_SECRET: ${KEYCLOAK_TENANTCTL_SECRET:?}
@@ -132,7 +133,7 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
     restart: unless-stopped
-    command: [start, --import-realm]
+    command: [start]
     environment:
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
@@ -146,14 +147,11 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
       KC_BOOTSTRAP_ADMIN_CLIENT_ID: tenantctl
       KC_BOOTSTRAP_ADMIN_CLIENT_SECRET: ${KEYCLOAK_TENANTCTL_SECRET:?}
-      DMS_SERVICE_CLIENT_SECRET: ${DMS_SERVICE_CLIENT_SECRET:?}
-      DMS_PROVISIONER_CLIENT_SECRET: ${DMS_PROVISIONER_CLIENT_SECRET:?}
     networks:
       frontend:
       data:
       mail:
       files: { aliases: [auth.localhost] } # the API and OpenCloud must find the issuer under its public name
-    volumes: ["./deployments/keycloak/dev-realm.json:/opt/keycloak/data/import/dev-realm.json:ro"]
     depends_on: { postgres: { condition: service_healthy } }
     healthcheck:
       test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && read -r line <&3 && [[ $$line == *' 200 '* ]]"]
@@ -164,48 +162,17 @@ services:
   s3:
     image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
     restart: unless-stopped
-    entrypoint: [sh, -c, "mkdir -p /data/tenant-dev && exec versitygw --port :7070 --health /health posix /data"]
-    environment: { ROOT_ACCESS_KEY: tenant-dev, ROOT_SECRET_KEY: "${S3_SECRET_KEY:?}" }
+    entrypoint: [sh, -c, "mkdir -p /data/users /data/buckets && exec versitygw --port :7070 --health /health --iam-dir /data/users posix /data/buckets"]
+    environment: { ROOT_ACCESS_KEY: root, ROOT_SECRET_KEY: "${S3_ROOT_SECRET_KEY:?}" }
     networks: [files]
     volumes: ["s3:/data"]
     healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:7070/health"], interval: 5s, timeout: 3s, retries: 12 }
 
-  opencloud:
-    <<: *hardened
+  # Only builds the image. Each tenant has its own OpenCloud: deployments/opencloud/compose.yaml
+  opencloud-image:
     image: dms-opencloud:9.1.2
     build: { context: deployments/opencloud, dockerfile: ../docker/opencloud.Dockerfile }
-    entrypoint: [/start.sh]
-    environment:
-      OC_URL: https://opencloud:9200
-      PROXY_HTTP_ADDR: 0.0.0.0:9200
-      OC_INSECURE: "true" # development certificate
-      OC_LOG_LEVEL: error
-      OC_EXCLUDE_RUN_SERVICES: web,idp,search,thumbnails,sse,ocm,ocs,webfinger,app-provider,app-registry,auth-app,activitylog,userlog,clientlog,eventhistory
-      OC_OIDC_ISSUER: http://auth.localhost:8080/realms/dev
-      PROXY_OIDC_ACCESS_TOKEN_VERIFY_METHOD: jwt
-      PROXY_OIDC_SKIP_USER_INFO: "true"
-      PROXY_OIDC_AUDIENCES: opencloud-dev
-      PROXY_USER_OIDC_CLAIM: sub
-      PROXY_USER_CS3_CLAIM: username
-      PROXY_AUTOPROVISION_ACCOUNTS: "true"
-      PROXY_AUTOPROVISION_CLAIM_USERNAME: sub
-      GRAPH_USERNAME_MATCH: none
-      PROXY_ROLE_ASSIGNMENT_DRIVER: oidc
-      PROXY_ROLE_ASSIGNMENT_OIDC_CLAIM: realm_access.roles
-      STORAGE_USERS_DRIVER: decomposeds3
-      STORAGE_USERS_DECOMPOSEDS3_ENDPOINT: http://s3:7070
-      STORAGE_USERS_DECOMPOSEDS3_REGION: us-east-1
-      STORAGE_USERS_DECOMPOSEDS3_BUCKET: tenant-dev
-      STORAGE_USERS_DECOMPOSEDS3_ACCESS_KEY: tenant-dev
-      STORAGE_USERS_DECOMPOSEDS3_SECRET_KEY: ${S3_SECRET_KEY:?}
-    networks: [files]
-    tmpfs: [/tmp]
-    volumes:
-      - opencloud-config:/etc/opencloud
-      - opencloud-data:/var/lib/opencloud
-      - ./deployments/opencloud/start.sh:/start.sh:ro
-    depends_on: { keycloak: { condition: service_healthy }, s3: { condition: service_healthy } }
-    healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:9205/readyz"], interval: 5s, timeout: 3s, retries: 24 }
+    profiles: [images]
 
 networks:
   edge:
@@ -219,5 +186,3 @@ volumes:
   nats:
   solr:
   s3:
-  opencloud-config:
-  opencloud-data:

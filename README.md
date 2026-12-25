@@ -15,8 +15,8 @@ make dev
 
 Then open http://mail.localhost:8080, choose the invitation for `admin@dev.example`, set
 a password and sign in at http://dev.localhost:8080. The first start takes several minutes, because
-OpenCloud is compiled from source. Random passwords are written to `.env`, which stays
-on your computer.
+OpenCloud is compiled from source. Random passwords are written to `.env` and
+`.tenants/`, which stay on your computer.
 
 | Address | What |
 |---|---|
@@ -61,6 +61,15 @@ cd apps/web && pnpm install && DMS_API_URL=http://localhost:8080 pnpm dev
 
 This shows pages without a login only, because Keycloak sends people back to port 8080.
 To see changes behind the login, rebuild with `docker compose up -d --build web`.
+
+Every tenant has its own OpenCloud. This creates another tenant with its files:
+
+```bash
+scripts/files.sh add acme "Acme" admin@acme.example
+```
+
+`make contract` tests whether OpenCloud behaves as the DMS expects. Run it after changing
+its version.
 
 Tenants are managed with a tool; run it without arguments to see what it can do:
 

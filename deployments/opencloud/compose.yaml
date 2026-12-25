@@ -1,0 +1,49 @@
+# The file platform of one tenant (ADR-002). Started by scripts/files.sh, one project per
+# tenant, next to the stack in compose.yaml.
+services:
+  opencloud:
+    image: dms-opencloud:9.1.2 # built with the main stack
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: [/start.sh]
+    environment:
+      OC_URL: https://opencloud-${TENANT:?}:9200
+      PROXY_HTTP_ADDR: 0.0.0.0:9200
+      PROXY_TLS: "false" # development only; in production the DMS insists on https
+      OC_INSECURE: "true" # the services inside this container use their own certificate
+      OC_LOG_LEVEL: error
+      OC_EXCLUDE_RUN_SERVICES: web,idp,search,thumbnails,sse,ocm,ocs,webfinger,app-provider,app-registry,auth-app,activitylog,userlog,clientlog,eventhistory
+      OC_OIDC_ISSUER: http://auth.localhost:8080/realms/${TENANT}
+      PROXY_OIDC_ACCESS_TOKEN_VERIFY_METHOD: jwt
+      PROXY_OIDC_SKIP_USER_INFO: "true"
+      PROXY_OIDC_AUDIENCES: opencloud-${TENANT}
+      PROXY_USER_OIDC_CLAIM: sub
+      PROXY_USER_CS3_CLAIM: username
+      PROXY_AUTOPROVISION_ACCOUNTS: "true"
+      PROXY_AUTOPROVISION_CLAIM_USERNAME: sub
+      GRAPH_USERNAME_MATCH: none
+      PROXY_ROLE_ASSIGNMENT_DRIVER: oidc
+      PROXY_ROLE_ASSIGNMENT_OIDC_CLAIM: realm_access.roles
+      STORAGE_USERS_DRIVER: decomposeds3
+      STORAGE_USERS_DECOMPOSEDS3_ENDPOINT: http://s3:7070
+      STORAGE_USERS_DECOMPOSEDS3_REGION: us-east-1
+      STORAGE_USERS_DECOMPOSEDS3_BUCKET: tenant-${TENANT}
+      STORAGE_USERS_DECOMPOSEDS3_ACCESS_KEY: tenant-${TENANT}
+      STORAGE_USERS_DECOMPOSEDS3_SECRET_KEY: ${S3_SECRET_KEY:?}
+    networks: { files: { aliases: ["opencloud-${TENANT}"] } }
+    tmpfs: [/tmp]
+    volumes:
+      - config:/etc/opencloud
+      - data:/var/lib/opencloud
+      - ./start.sh:/start.sh:ro
+    healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:9205/readyz"], interval: 2s, timeout: 3s, retries: 45 }
+
+networks:
+  files: { name: dms_files, external: true }
+
+volumes:
+  config:
+  data:

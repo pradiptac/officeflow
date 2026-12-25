@@ -10,7 +10,7 @@ OUT := .build
 IN_REPO := docker run --rm -v "$(CURDIR):/repo:ro" -w /repo
 WITH_DOCKER := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
 
-.PHONY: help dev tenants stop reset smoke e2e check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
+.PHONY: help dev tenants stop reset smoke contract e2e check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
 	vulnerabilities vulnerabilities-api vulnerabilities-web secrets scan-images licences
 
 help: ## Show this list
@@ -18,20 +18,28 @@ help: ## Show this list
 
 dev: ## Build and start everything with the tenants dev and demo
 	@scripts/dev-env.sh
-	docker compose up --build --wait --wait-timeout 300
-	docker compose run --rm tenantctl create dev "Development" admin@dev.example
-	docker compose run --rm tenantctl create demo "Demo Company" admin@demo.example
+	docker compose --profile images build
+	docker compose up --remove-orphans --wait --wait-timeout 300
+	scripts/files.sh start
+	scripts/files.sh add dev "Development" admin@dev.example
+	scripts/files.sh add demo "Demo Company" admin@demo.example
 	@echo "Mail with the links to set a password: http://mail.localhost:8080"
 
 tenants: ## List the tenants
 	@docker compose run --rm tenantctl list
 
 stop: ## Stop everything, keep the data
+	scripts/files.sh stop
 	docker compose down
 
 reset: ## Stop everything and delete all development data, after a question
 	@printf 'This deletes all development data. Type "delete" to continue: '; read answer; [ "$$answer" = delete ]
+	scripts/files.sh delete
 	docker compose down --volumes
+
+contract: ## Test the running OpenCloud of the tenants dev and demo against what the DMS expects
+	cd services/dms && CGO_ENABLED=0 go test -c -tags contract -o ../../$(OUT)/contract ./internal/opencloud
+	docker compose run --rm -T -v "$(CURDIR)/$(OUT)/contract:/contract:ro" --entrypoint /contract tenantctl -test.v -test.timeout 5m
 
 smoke: ## Test the running stack, including failures
 	scripts/smoke.py

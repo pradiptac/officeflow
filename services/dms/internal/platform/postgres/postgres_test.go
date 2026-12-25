@@ -293,6 +293,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`INSERT INTO roles (id, tenant_id, name) VALUES ($2, $1, 'r')`,
 		`INSERT INTO role_permissions (tenant_id, role_id, permission) VALUES ($1, $2, 'p')`,
 		`INSERT INTO role_grants (id, tenant_id, role_id, user_id) VALUES ($2, $1, $2, $2)`,
+		`INSERT INTO file_platforms (id, tenant_id, endpoint, space_id) VALUES ($2, $1, 'http://files', 's')`,
 	} {
 		d.Exec(t, insert, b.String(), user.String())
 	}

@@ -31,6 +31,7 @@ type Service struct {
 	Base      *url.URL
 	RealmsURL string
 	Keys      *secret.Keys
+	FileKeys  *secret.Keys // for the service account that works with files
 	SMTP      map[string]string
 }
 
@@ -171,18 +172,18 @@ func (s *Service) change(ctx context.Context, slug, to, from string) error {
 }
 
 // Tenant is one line of the tenant list.
-type Tenant struct{ Slug, Name, Status string }
+type Tenant struct{ Slug, Name, Status, Files string }
 
 // List returns all tenants.
 func (s *Service) List(ctx context.Context) ([]Tenant, error) {
-	rows, err := s.DB.Query(ctx, `SELECT slug, name, status FROM tenants ORDER BY slug`)
+	rows, err := s.DB.Query(ctx, `SELECT t.slug, t.name, t.status, coalesce(f.endpoint, 'no files') FROM tenants t LEFT JOIN file_platforms f ON f.tenant_id = t.id ORDER BY t.slug`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Tenant])
 }
 
-// Sync brings the realms of all tenants up to date, for example after DMS_SECRET changed.
+// Sync brings the realms of all tenants up to date, for example after a secret changed.
 func (s *Service) Sync(ctx context.Context) error {
 	tenants, err := s.List(ctx)
 	if err != nil {
@@ -237,5 +238,48 @@ func (s *Service) syncRealm(ctx context.Context, slug, name string) error {
 		"redirectUris": []string{tenancy.URL(s.Base, slug, identity.CallbackPath), tenancy.URL(s.Base, slug, "/")},
 		"webOrigins":   []string{},
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	return s.syncFileAccounts(ctx, slug)
+}
+
+// syncFileAccounts prepares the two service accounts for OpenCloud (ADR-008, ADR-016).
+func (s *Service) syncFileAccounts(ctx context.Context, slug string) error {
+	jwks, err := keycloak.PublicJWKS(s.FileKeys)
+	if err != nil {
+		return err
+	}
+	signed := map[string]any{"clientAuthenticatorType": "client-jwt", "attributes": map[string]string{
+		"use.jwks.string": "true", "jwks.string": strings.TrimSpace(jwks), "use.jwks.url": "false", "token.endpoint.auth.signing.alg": "EdDSA"}}
+	// Keycloak makes this password. Only an operator can read it, and nobody stores it.
+	password := map[string]any{"clientAuthenticatorType": "client-secret"}
+	for _, account := range []struct {
+		client, role string
+		login        map[string]any
+	}{
+		{keycloak.FilesClient, "opencloudUser", signed},
+		{keycloak.SpacesClient, "opencloudSpaceAdmin", password},
+	} {
+		settings := map[string]any{
+			"name": "DMS files", "enabled": true, "protocol": "openid-connect", "publicClient": false,
+			"standardFlowEnabled": false, "implicitFlowEnabled": false, "directAccessGrantsEnabled": false, "serviceAccountsEnabled": true,
+			"fullScopeAllowed": true, // the token must name the role below
+			"protocolMappers": []any{
+				map[string]any{"name": "audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+					"config": map[string]string{"included.custom.audience": "opencloud-" + slug, "access.token.claim": "true"}},
+				map[string]any{"name": "name", "protocol": "openid-connect", "protocolMapper": "oidc-hardcoded-claim-mapper",
+					"config": map[string]string{"claim.name": "name", "claim.value": account.client, "jsonType.label": "String", "access.token.claim": "true"}},
+			},
+		}
+		maps.Copy(settings, account.login)
+		id, err := s.Keycloak.EnsureClient(ctx, slug, account.client, settings)
+		if err != nil {
+			return err
+		}
+		if err := s.Keycloak.GiveRealmRole(ctx, slug, id, account.role); err != nil {
+			return err
+		}
+	}
+	return nil
 }

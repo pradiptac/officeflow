@@ -32,7 +32,11 @@ func setup(t *testing.T) (testdb.DB, *keycloaktest.Server, *provisioning.Service
 	}
 	base, _ := url.Parse("https://dms.example")
 	realms := k.RealmsURL()
-	return d, k, &provisioning.Service{DB: db, Keycloak: keycloak.NewAdmin(realms, "tenantctl", "x"), Base: base, RealmsURL: realms, Keys: keys}
+	files, err := secret.New(strings.Repeat("f", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d, k, &provisioning.Service{DB: db, Keycloak: keycloak.NewAdmin(realms, "tenantctl", "x"), Base: base, RealmsURL: realms, Keys: keys, FileKeys: files}
 }
 
 func TestCreateContinuesAfterAFailure(t *testing.T) {

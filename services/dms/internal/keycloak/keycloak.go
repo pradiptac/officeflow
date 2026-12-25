@@ -18,38 +18,35 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 )
 
-// Admin acts with a service account. It must not be used by several goroutines.
+// Admin acts with a service account.
 type Admin struct {
-	base        string
-	issuer      string // where the service account logs in
-	credentials func(url.Values) error
-	http        *http.Client
-	token       string
-	renew       time.Time
+	base   string
+	tokens *Tokens
+	http   *http.Client
 }
 
-// AccountsClient is the service account in the realm of a tenant with which the DMS
-// manages the accounts of this tenant, and nothing else.
-const AccountsClient = "dms-accounts"
+// Service accounts in the realm of each tenant.
+const (
+	// AccountsClient manages the accounts of this tenant, and nothing else.
+	AccountsClient = "dms-accounts"
+	// FilesClient does the daily work with files in the OpenCloud of this tenant.
+	FilesClient = "dms-service"
+	// SpacesClient creates the space for documents. Only operators can use it.
+	SpacesClient = "dms-provisioner"
+)
 
 // NewAdmin returns an operator that may create realms. realmsURL ends in /realms.
 func NewAdmin(realmsURL, client, password string) *Admin {
-	return newAdmin(realmsURL, "master", 30*time.Second, func(form url.Values) error {
-		form.Set("client_id", client)
-		form.Set("client_secret", password)
-		return nil
-	})
+	return newAdmin(realmsURL, NewPasswordTokens(realmsURL, "master", client, password), 30*time.Second)
 }
 
 // NewAccounts returns access to the accounts of one tenant.
 func NewAccounts(realmsURL, realm string, keys *secret.Keys) *Admin {
-	return newAdmin(realmsURL, realm, 10*time.Second, func(form url.Values) error {
-		return SignRequest(form, keys, AccountsClient, realmsURL+"/"+realm)
-	})
+	return newAdmin(realmsURL, NewSignedTokens(realmsURL, realm, AccountsClient, keys), 10*time.Second)
 }
 
-func newAdmin(realmsURL, realm string, timeout time.Duration, credentials func(url.Values) error) *Admin {
-	return &Admin{base: strings.TrimSuffix(realmsURL, "/realms"), issuer: realmsURL + "/" + realm, credentials: credentials, http: &http.Client{Timeout: timeout}}
+func newAdmin(realmsURL string, tokens *Tokens, timeout time.Duration) *Admin {
+	return &Admin{strings.TrimSuffix(realmsURL, "/realms"), tokens, &http.Client{Timeout: timeout}}
 }
 
 // StatusError is an unexpected answer of Keycloak.
@@ -68,53 +65,9 @@ func hasStatus(err error, status int) bool {
 	return errors.As(err, &s) && s.Status == status
 }
 
-func (a *Admin) login(ctx context.Context) error {
-	if time.Now().Before(a.renew) {
-		return nil
-	}
-	form := url.Values{"grant_type": {"client_credentials"}}
-	if err := a.credentials(form); err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.issuer+"/protocol/openid-connect/token", strings.NewReader(form.Encode()))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	var t struct {
-		Token   string `json:"access_token"`
-		Seconds int    `json:"expires_in"`
-	}
-	if err := a.send(req, &t); err != nil {
-		return fmt.Errorf("keycloak login: %w", err)
-	}
-	a.token, a.renew = t.Token, time.Now().Add(time.Duration(t.Seconds)*time.Second/2)
-	return nil
-}
-
-func (a *Admin) send(req *http.Request, out any) error {
-	resp, err := a.http.Do(req) //nolint:gosec // the address comes from the settings
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode/100 != 2 {
-		return &StatusError{resp.StatusCode, req.Method + " " + req.URL.Path, string(body[:min(len(body), 300)])}
-	}
-	if out != nil {
-		if err := json.Unmarshal(body, out); err != nil {
-			return fmt.Errorf("unreadable answer for %s: %w", req.URL.Path, err)
-		}
-	}
-	return nil
-}
-
 func (a *Admin) call(ctx context.Context, method, path string, query url.Values, in, out any) error {
-	if err := a.login(ctx); err != nil {
+	token, err := a.tokens.Token(ctx)
+	if err != nil {
 		return err
 	}
 	var body io.Reader
@@ -130,9 +83,9 @@ func (a *Admin) call(ctx context.Context, method, path string, query url.Values,
 		return err
 	}
 	req.URL.RawQuery = query.Encode()
-	req.Header.Set("Authorization", "Bearer "+a.token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
-	return a.send(req, out)
+	return send(a.http, req, out)
 }
 
 // EnsureRealm creates the realm, or brings the settings given here up to date in an
@@ -225,6 +178,38 @@ func (a *Admin) AllowAccounts(ctx context.Context, realm, client string) error {
 		}
 	}
 	return errors.New("the realm has no client scope " + adminScope)
+}
+
+// GiveRealmRole creates the role if needed and gives it to the service account of a client.
+func (a *Admin) GiveRealmRole(ctx context.Context, realm, client, role string) error {
+	path := "/" + url.PathEscape(realm)
+	err := a.call(ctx, http.MethodPost, path+"/roles", nil, map[string]any{"name": role}, nil)
+	if err != nil && !hasStatus(err, http.StatusConflict) {
+		return err
+	}
+	var found map[string]any
+	if err := a.call(ctx, http.MethodGet, path+"/roles/"+url.PathEscape(role), nil, nil, &found); err != nil {
+		return err
+	}
+	var account struct{ ID string }
+	if err := a.call(ctx, http.MethodGet, path+"/clients/"+url.PathEscape(client)+"/service-account-user", nil, nil, &account); err != nil {
+		return err
+	}
+	return a.call(ctx, http.MethodPost, path+"/users/"+url.PathEscape(account.ID)+"/role-mappings/realm", nil, []any{found}, nil)
+}
+
+// ClientPassword reads the password that Keycloak made for a client.
+func (a *Admin) ClientPassword(ctx context.Context, realm, clientID string) (string, error) {
+	id, err := a.clientID(ctx, realm, clientID)
+	if err != nil {
+		return "", err
+	}
+	if id == "" {
+		return "", fmt.Errorf("realm %s has no client %s", realm, clientID)
+	}
+	var password struct{ Value string }
+	err = a.call(ctx, http.MethodGet, "/"+url.PathEscape(realm)+"/clients/"+url.PathEscape(id)+"/client-secret", nil, nil, &password)
+	return password.Value, err
 }
 
 const adminScope = "kc-admin-api"

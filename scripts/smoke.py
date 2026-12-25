@@ -11,38 +11,27 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BASE, HOST, AUTH = "http://127.0.0.1:8080", "localhost:8080", "auth.localhost:8080"
 MAIL = "mail.localhost:8080"
-SERVICES = {"api", "web", "proxy", "postgres", "valkey", "nats", "solr", "keycloak", "s3", "opencloud", "mail"}
+SERVICES = {"api", "web", "proxy", "postgres", "valkey", "nats", "solr", "keycloak", "s3", "mail"}
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 failed = 0
 
-# Runs in the web image, inside the private file network. Tokens come from stdin.
-FILE_CHECK = r"""
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // development certificate
-const { token } = JSON.parse(await new Response(process.stdin).text());
-const oc = "https://opencloud:9200", out = {};
-const call = (path, init = {}, t = token) =>
-  fetch(oc + path, { ...init, headers: { ...init.headers, ...(t ? { Authorization: `Bearer ${t}` } : {}) } });
-out.anonymous = (await call("/graph/v1.0/me", {}, null)).status;
-out.invalid = (await call("/graph/v1.0/me", {}, "x.y.z")).status;
-out.webui = (await (await call("/", {}, null)).text()).includes("<html");
-for (let i = 0; i < 40 && out.me !== 200; i++) {
-  out.me = (await call("/graph/v1.0/me")).status;
-  if (out.me !== 200) await new Promise((r) => setTimeout(r, 500));
+# Runs in the web image, inside the private file network. Keys come from stdin.
+S3_CHECK = r"""
+import { createHash, createHmac } from "node:crypto";
+const { keys } = JSON.parse(await new Response(process.stdin).text());
+const hash = (v) => createHash("sha256").update(v).digest("hex"), mac = (k, v) => createHmac("sha256", k).update(v).digest();
+async function call(user, bucket, name = "", method = "GET", body = "") { // AWS signature, version 4
+  const time = new Date().toISOString().replace(/[-:]|\.\d+/g, ""), day = time.slice(0, 8), scope = `${day}/us-east-1/s3/aws4_request`;
+  const head = { host: "s3:7070", "x-amz-content-sha256": hash(body), "x-amz-date": time }, names = Object.keys(head).join(";");
+  const request = [method, `/${bucket}/${name}`, "", ...Object.entries(head).map((h) => h.join(":")), "", names, hash(body)].join("\n");
+  const key = [day, "us-east-1", "s3", "aws4_request"].reduce(mac, "AWS4" + keys[user]);
+  const signature = mac(key, ["AWS4-HMAC-SHA256", time, scope, hash(request)].join("\n")).toString("hex");
+  const r = await fetch(`http://s3:7070/${bucket}/${name}`, { method, body: body || undefined, headers: { ...head,
+    Authorization: `AWS4-HMAC-SHA256 Credential=${user}/${scope}, SignedHeaders=${names}, Signature=${signature}` } });
+  return r.status;
 }
-const drives = (await (await call("/graph/v1.0/me/drives")).json()).value ?? [];
-const space = drives.find((d) => d.driveType === "personal")?.id;
-const file = `/dav/spaces/${encodeURIComponent(space)}/smoke-${Date.now()}.txt`, text = "smoke " + Math.random();
-for (let i = 0; i < 40 && out.put !== 201; i++) {
-  out.put = (await call(file, { method: "PUT", body: text })).status;
-  if (out.put !== 201) await new Promise((r) => setTimeout(r, 500));
-}
-for (let i = 0; i < 40 && !out.same; i++) { // stored asynchronously, see ADR-007
-  const r = await call(file);
-  out.same = r.status === 200 && (await r.text()) === text;
-  if (!out.same) await new Promise((r) => setTimeout(r, 250));
-}
-out.deleted = (await call(file, { method: "DELETE" })).status;
-console.log(JSON.stringify(out));
+const [a, b] = Object.keys(keys);
+console.log(JSON.stringify({ own: await call(a, a), other: await call(a, b), write: await call(a, b, "smoke", "PUT", "x") }));
 """
 
 
@@ -158,6 +147,8 @@ check(set(running) == SERVICES, "all services run", SERVICES ^ set(running))
 check(all(c["Health"] == "healthy" for c in running.values()), "all services are healthy",
       {k: c["Health"] for k, c in running.items() if c["Health"] != "healthy"})
 published = {(s, p["URL"]) for s, c in running.items() for p in c["Publishers"] or [] if p["PublishedPort"]}
+files = [json.loads(subprocess.run(["docker", "compose", "-p", f"dms-files-{t}", "ps", "--format", "json"], check=True, capture_output=True, text=True, cwd="/").stdout) for t in ("dev", "demo")]
+check(all(f["Health"] == "healthy" and not any(p["PublishedPort"] for p in f["Publishers"] or []) for f in files), "dev and demo have their own OpenCloud, which is not published", [f["State"] for f in files])
 check(published == {("proxy", "127.0.0.1")}, "only the proxy is published, and only on this computer", published)
 
 print("\n## API and website")
@@ -177,7 +168,7 @@ probe = "const net=require('net');const s=net.connect({0},{1!r});s.setTimeout(20
         "for(const e of ['error','timeout'])s.on(e,()=>{{console.log('closed');process.exit()}})"
 reach = lambda host, port: compose("exec", "-T", "web", "node", "-e", probe.format(port, host)).strip()
 check(reach("api", 8080) == "open", "the website reaches the API")
-for host, port in (("postgres", 5432), ("opencloud", 9200), ("s3", 7070), ("solr", 8983)):
+for host, port in (("postgres", 5432), ("opencloud-dev", 9200), ("s3", 7070), ("solr", 8983)):
     check(reach(host, port) == "closed", f"the website does not reach {host}")
 
 print("\n## Sign-in and tenants")
@@ -245,22 +236,12 @@ check(b.me("smoke-b")[0] == 404, "a suspended tenant is locked at once")
 tenantctl("activate", "smoke-b")
 check(b.me("smoke-b")[0] == 401, "after the suspension everybody logs in again")
 
-print("\n## Identity and files")
-code, body, _ = http("/realms/dev/.well-known/openid-configuration", AUTH)
-check(code == 200 and json.loads(body)["issuer"] == f"http://{AUTH}/realms/dev", "Keycloak serves the realm", code)
-code, body, _ = http("/realms/dev/protocol/openid-connect/token", AUTH, {
-    "grant_type": "client_credentials", "client_id": "dms-service", "client_secret": env["DMS_SERVICE_CLIENT_SECRET"]})
-check(code == 200, "the DMS service account can log in", code)
-if code == 200:
-    r = subprocess.run(["docker", "run", "--rm", "-i", "--network", "dms_files", "dms-web:dev", "node", "--input-type=module", "-e", FILE_CHECK],
-                       input=json.dumps({"token": json.loads(body)["access_token"]}), capture_output=True, text=True, timeout=90)
-    try:
-        got = json.loads(r.stdout)
-    except ValueError:
-        got = {}
-    check((got.get("anonymous"), got.get("invalid")) == (401, 401), "OpenCloud refuses missing and invalid tokens", got or r.stderr[-400:])
-    check(got.get("webui") is False, "OpenCloud serves no web UI", got)
-    check((got.get("put"), got.get("same"), got.get("deleted")) == (201, True, 204), "a file is stored, read back and deleted", got)
+print("\n## Files")
+keys = {f"tenant-{f.stem}": f.read_text().strip().partition("=")[2] for f in sorted((ROOT / ".tenants").glob("*.env"))}
+r = subprocess.run(["docker", "run", "--rm", "-i", "--network", "dms_files", "dms-web:dev", "node", "--input-type=module", "-e", S3_CHECK],
+                   input=json.dumps({"keys": keys}), capture_output=True, text=True, timeout=60)
+got = json.loads(r.stdout or "{}")
+check(got == {"own": 200, "other": 403, "write": 403}, "the S3 key of a tenant opens only its own bucket", got or r.stderr[-400:])
 
 print("\n## Failures")
 for service, want, text in (("valkey", "degraded", "Running with limits"), ("nats", "degraded", "Running with limits"),
@@ -285,7 +266,7 @@ for tenant in ("smoke-a", "smoke-b"):
 
 print("\n## Logs")
 logs = compose("logs", "--no-log-prefix", "api", "web", "migrate")
-secrets = [*env.values(), PASSWORD, *(v for p in (*people.values(), thief) for jar in p.cookies.values() for v in jar.values())]
+secrets = [*env.values(), *keys.values(), PASSWORD, *(v for p in (*people.values(), thief) for jar in p.cookies.values() for v in jar.values())]
 check(not [s for s in secrets if s in logs], "no password or session appears in the logs of our services")
 
 print(f"\n{failed} failed")

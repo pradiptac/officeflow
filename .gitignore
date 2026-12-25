@@ -1,4 +1,5 @@
 .env
+/.tenants/
 .env.*
 !.env.example
 /upstream/

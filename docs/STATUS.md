@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** none in progress; M3 is next
+**Current milestone:** M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`)
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`)
 **Last updated:** 2026-12-25
@@ -20,12 +20,18 @@ M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organiza
 - API for users, departments, groups, roles and permissions (ADR-015).
 - Pages for people, departments, groups and roles; `make e2e` tests them in a real browser.
 
+## Done in M3, part A
+- Every tenant has its own OpenCloud, bucket and S3 key, also in development.
+- `tenantctl connect` prepares an instance and proves with a test file that it works.
+- Adapter `internal/opencloud`, with contract tests against the real one: `make contract`.
+
 ## Blockers
-- None. The backup lifetime (ADR-010) must be chosen
+- Part B needs a decision by the owner on ADR-016 and ADR-017 (proposed).
+- The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-After approval by the owner: plan M3.
+After approval: part B of M3, starting with the staging bucket and the upload endpoints.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

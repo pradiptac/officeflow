@@ -60,6 +60,7 @@ func LoadMigrationURL() (string, error) {
 type Tenantctl struct {
 	Login
 	DatabaseURL    string // the schema owner
+	FileKeys       *secret.Keys
 	KeycloakClient string
 	KeycloakSecret string
 	SMTP           map[string]string // in the format of Keycloak
@@ -71,6 +72,7 @@ func LoadTenantctl() (Tenantctl, error) {
 	c := Tenantctl{
 		Login:          r.login(),
 		DatabaseURL:    r.url("DMS_MIGRATION_DATABASE_URL", "postgres", "postgresql"),
+		FileKeys:       r.keys("DMS_FILES_SECRET"),
 		KeycloakClient: r.required("DMS_KEYCLOAK_CLIENT"),
 		KeycloakSecret: r.required("DMS_KEYCLOAK_SECRET"),
 		SMTP: map[string]string{
@@ -80,6 +82,10 @@ func LoadTenantctl() (Tenantctl, error) {
 	}
 	if user := r.value("DMS_SMTP_USER"); user != "" {
 		c.SMTP["auth"], c.SMTP["user"], c.SMTP["password"] = "true", user, r.required("DMS_SMTP_PASSWORD")
+	}
+	// A stolen copy of the one must not be enough for the other.
+	if r.value("DMS_FILES_SECRET") == r.value("DMS_SECRET") {
+		r.fail("DMS_FILES_SECRET and DMS_SECRET must be different")
 	}
 	return c, errors.Join(r.errs...)
 }
@@ -106,11 +112,16 @@ func (r *reader) login() Login {
 			r.fail("DMS_BASE_URL must use https, except on localhost")
 		}
 	}
-	var err error
-	if l.Keys, err = secret.New(r.required("DMS_SECRET")); err != nil {
-		r.fail("DMS_SECRET: %w", err)
-	}
+	l.Keys = r.keys("DMS_SECRET")
 	return l
+}
+
+func (r *reader) keys(name string) *secret.Keys {
+	keys, err := secret.New(r.required(name))
+	if err != nil {
+		r.fail("%s: %w", name, err)
+	}
+	return keys
 }
 
 func (r *reader) fail(format string, args ...any) {

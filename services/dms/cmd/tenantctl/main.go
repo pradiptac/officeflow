@@ -19,10 +19,11 @@ import (
 
 const usage = `usage:
   tenantctl create SLUG NAME ADMIN_EMAIL   set up a tenant and invite its first administrator; can be repeated
+  tenantctl connect SLUG ADDRESS           use the OpenCloud at this address for its files; can be repeated
   tenantctl list
   tenantctl suspend SLUG                   lock everybody out, keep all data
   tenantctl activate SLUG                  end a suspension
-  tenantctl sync                           bring all realms up to date, for example after DMS_SECRET changed`
+  tenantctl sync                           bring all realms up to date, for example after a secret changed`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -32,7 +33,7 @@ func main() {
 }
 
 func run(args []string) error {
-	want := map[string]int{"create": 3, "list": 0, "suspend": 1, "activate": 1, "sync": 0}
+	want := map[string]int{"create": 3, "connect": 2, "list": 0, "suspend": 1, "activate": 1, "sync": 0}
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -51,7 +52,7 @@ func run(args []string) error {
 	}
 	defer func() { _ = db.Close(context.WithoutCancel(ctx)) }()
 	s := provisioning.Service{DB: db, Keycloak: keycloak.NewAdmin(cfg.RealmsURL, cfg.KeycloakClient, cfg.KeycloakSecret),
-		Base: cfg.BaseURL, RealmsURL: cfg.RealmsURL, Keys: cfg.Keys, SMTP: cfg.SMTP}
+		Base: cfg.BaseURL, RealmsURL: cfg.RealmsURL, Keys: cfg.Keys, FileKeys: cfg.FileKeys, SMTP: cfg.SMTP}
 
 	switch args[0] {
 	case "create":
@@ -59,13 +60,18 @@ func run(args []string) error {
 			return err
 		}
 		fmt.Println("Ready:", tenancy.URL(cfg.BaseURL, args[1], "/"))
+	case "connect":
+		if err := s.ConnectFiles(ctx, args[1], args[2]); err != nil {
+			return err
+		}
+		fmt.Println("Files are ready:", args[1])
 	case "list":
 		tenants, err := s.List(ctx)
 		if err != nil {
 			return err
 		}
 		for _, t := range tenants {
-			fmt.Printf("%-20s %-13s %s\n", t.Slug, t.Status, t.Name)
+			fmt.Printf("%-20s %-13s %-40s %s\n", t.Slug, t.Status, t.Files, t.Name)
 		}
 	case "suspend":
 		return s.Suspend(ctx, args[1])
