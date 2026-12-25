@@ -141,6 +141,12 @@
   font-weight: 600;
 }
 
+.field > label:not([for]) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
 .field input,
 .field select,
 .field textarea {
@@ -617,4 +623,162 @@
 
 .parts dd {
   margin: 0;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: 400;
+}
+
+.hint:empty {
+  display: none;
+}
+
+.heading {
+  margin-top: 1.5rem;
+  font-size: 1.125rem;
+}
+
+.chosen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+/* Tags look like the labels on a folder, with a cut corner on the left. */
+.tags,
+.offers,
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.5rem;
+}
+
+.tags {
+  list-style: none;
+  padding: 0;
+  margin: 0.375rem 0;
+}
+
+.tags li {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  padding-left: 0.875rem;
+  background: var(--tab);
+  clip-path: polygon(0.5rem 0, 100% 0, 100% 100%, 0.5rem 100%, 0 50%);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.tags a {
+  padding: 0.125rem 0.625rem 0.125rem 0;
+  color: var(--text);
+}
+
+.tags button {
+  min-width: 2rem;
+  min-height: 2rem;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 1.125rem;
+  cursor: pointer;
+}
+
+/* The cut corner would hide a line around it. */
+.tags a:focus-visible,
+.tags button:focus-visible {
+  outline-offset: -3px;
+}
+
+.offers {
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: 400;
+}
+
+.offer {
+  min-height: 2rem;
+  padding: 0.125rem 0.625rem;
+  border: 1px dashed var(--field);
+  border-radius: 0.25rem;
+  background: none;
+  color: var(--action);
+  font: inherit;
+  cursor: pointer;
+}
+
+.status {
+  margin-top: 0.75rem;
+}
+
+.fields {
+  width: 100%;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.fields > li {
+  border-bottom: 1px solid var(--line);
+}
+
+.fields summary {
+  padding: 0.75rem 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.fields summary span {
+  font-weight: 600;
+  color: var(--action);
+}
+
+.fields summary small {
+  margin-left: 0.5rem;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+.fields details[open] {
+  padding-bottom: 1.25rem;
+}
+
+.preview {
+  align-self: start;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  background: var(--desk);
+}
+
+@media (width >= 52rem) {
+  .preview {
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+  }
+}
+
+.preview > h2 {
+  margin-bottom: 0.75rem;
+  font-size: 1.125rem;
+}
+
+.facts div[data-long] {
+  display: block;
+}
+
+.facts div[data-long] dd {
+  text-align: left;
+  white-space: pre-wrap;
 }

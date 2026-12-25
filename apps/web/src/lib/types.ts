@@ -58,8 +58,73 @@ export type Document = {
   deleted_at: string | null;
   revision: number;
   version: Version;
+  template: { id: string; name: string; version: number; latest: number; fields?: Field[] } | null;
+  tags: Named[];
+  fields?: Values; // these two only for a single document
+  references?: Record<string, string>; // names by ID
   can_edit: boolean;
   can_manage: boolean;
+};
+
+export type Named = { id: string; name: string };
+
+export type FieldType =
+  | "text" | "textarea" | "number" | "decimal" | "currency" | "date" | "datetime"
+  | "select" | "multi_select" | "checkbox" | "user" | "department" | "group" | "document";
+
+export type Field = {
+  key: string;
+  label: string;
+  type: FieldType;
+  help?: string;
+  required?: boolean;
+  options?: string[];
+  max_length?: number;
+  pattern?: string;
+  min?: string;
+  max?: string;
+  decimals?: number;
+  currency?: string;
+  default?: Value;
+  show_if?: { field: string; is: string[] };
+};
+
+export type Value = string | number | boolean | string[] | null;
+export type Values = Record<string, Value>;
+
+export type Definition = {
+  description: string;
+  classification: Document["classification"];
+  tags: string[];
+  fields: Field[];
+};
+
+export type Template = {
+  id: string;
+  name: string;
+  code: string | null;
+  active: boolean;
+  version: number | null; // null: never published
+  has_draft: boolean;
+  revision: number;
+  updated_at: string;
+  definition: Definition | null; // the published version
+  // Only for a single template, and for people who manage them.
+  draft?: Definition;
+  versions?: { number: number; published_at: string; published_by: string }[];
+  suggested_tags?: Named[];
+  keys?: Record<string, FieldType>;
+};
+
+export type Tag = {
+  id: string;
+  name: string;
+  synonyms: string[];
+  department: Named | null;
+  restricted: boolean;
+  active: boolean;
+  can_manage: boolean;
+  documents: number | null; // null: only people who manage it know
 };
 
 export type Share = {

@@ -63,6 +63,16 @@ type Template struct {
 	// Only for people who manage templates.
 	Draft    *Definition `json:"draft,omitempty"`
 	Versions []Version   `json:"versions,omitempty"`
+	// Suggested are the tags of the draft, or without one of the published version, as they
+	// are today: a merged one is replaced, a deleted one is missing.
+	Suggested []Tag             `json:"suggested_tags,omitempty"`
+	Keys      map[string]string `json:"keys,omitempty"` // the type of every key that was ever published
+}
+
+// Tag is a suggested tag.
+type Tag struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
 }
 
 // Version says when a definition was published.
@@ -186,7 +196,29 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		t.Versions, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Version])
+		if t.Versions, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Version]); err != nil {
+			return err
+		}
+		older, err := c.published(id)
+		if err != nil {
+			return err
+		}
+		t.Keys = map[string]string{}
+		for _, d := range older {
+			for _, f := range d.Fields {
+				t.Keys[f.Key] = f.Type
+			}
+		}
+		shown := t.Draft
+		if shown == nil {
+			shown = t.Definition
+		}
+		rows, err = c.Query(c, `SELECT DISTINCT n.tag_id, n.name FROM tags t JOIN tag_names n ON n.tenant_id = t.tenant_id AND n.tag_id = coalesce(t.merged_into, t.id) AND n.main
+			WHERE t.tenant_id = $1 AND t.id = ANY ($2) ORDER BY n.name`, c.tenant, shown.Tags)
+		if err != nil {
+			return err
+		}
+		t.Suggested, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Tag])
 		return err
 	})
 	if err != nil {
@@ -352,6 +384,15 @@ func (c call) checkTags(ids []uuid.UUID) error {
 	return nil
 }
 
+// published returns all versions of a template.
+func (c call) published(id uuid.UUID) ([]Definition, error) {
+	rows, err := c.Query(c, `SELECT definition FROM document_template_versions WHERE tenant_id = $1 AND template_id = $2`, c.tenant, id)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[Definition])
+}
+
 // publish makes a version of the draft. From then on new documents use it.
 func (s *Service) publish(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r, "id")
@@ -374,11 +415,7 @@ func (s *Service) publish(w http.ResponseWriter, r *http.Request) error {
 		if t.Draft == nil {
 			return errNoDraft
 		}
-		rows, err := c.Query(c, `SELECT definition FROM document_template_versions WHERE tenant_id = $1 AND template_id = $2`, c.tenant, id)
-		if err != nil {
-			return err
-		}
-		older, err := pgx.CollectRows(rows, pgx.RowTo[Definition])
+		older, err := c.published(id)
 		if err != nil {
 			return err
 		}

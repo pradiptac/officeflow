@@ -3,10 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { ApiButton, ApiForm } from "@/components/api-form";
+import { DocumentFields, DocumentTags } from "@/components/document-fields";
+import { FieldValue } from "@/components/field-value";
 import { LocalDate } from "@/components/local-date";
 import { PersonField } from "@/components/person-field";
 import { Preview } from "@/components/preview";
 import { ShareFields } from "@/components/share-fields";
+import { TagLinks } from "@/components/tag-links";
 import styles from "@/components/ui.module.css";
 import { VersionForm } from "@/components/uploads";
 import { load, loadAll } from "@/lib/api";
@@ -14,7 +17,7 @@ import { classifications, listPath } from "@/lib/documents";
 import { signedIn } from "@/lib/me";
 import { size } from "@/lib/storage";
 import { inTreeOrder } from "@/lib/tree";
-import type { Department, Document, Group, Share, Version } from "@/lib/types";
+import type { Department, Document, Group, Share, Template, Version } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Document" };
 
@@ -48,11 +51,19 @@ export default async function DocumentPage({ params, searchParams }: Props) {
       </>
     );
   }
-  const [{ shares }, groups] = document.can_manage
-    ? await Promise.all([load<{ shares: Share[] }>(`${path}/shares`), loadAll<"groups", Group>("/groups", "groups")])
-    : [{ shares: [] }, []];
+  const [{ shares }, groups, { templates }] = await Promise.all([
+    document.can_manage ? load<{ shares: Share[] }>(`${path}/shares`) : { shares: [] },
+    document.can_manage || document.can_edit ? loadAll<"groups", Group>("/groups", "groups") : [],
+    document.can_edit ? load<{ templates: Template[] }>("/document-templates") : { templates: [] },
+  ]);
   const tree = inTreeOrder(departments);
   const old = shown.number !== document.version.number;
+  const paths = tree.map(({ id, path }) => ({ id, path }));
+  const { template, tags } = document;
+  const filled = (template?.fields ?? []).flatMap((field) => {
+    const value = document.fields?.[field.key];
+    return value === undefined || value === null ? [] : [{ field, value }];
+  });
   const places = tree.filter((d) => d.can_create || d.id === department?.id);
   return (
     <>
@@ -77,6 +88,25 @@ export default async function DocumentPage({ params, searchParams }: Props) {
             <div><dt>File</dt><dd>{shown.name} ({size(shown.size)})</dd></div>
           </dl>
           {document.description && <p className={styles.text}>{document.description}</p>}
+          <TagLinks tags={tags} />
+          {template && (
+            <>
+              <h2 className={styles.heading}>{template.name}</h2>
+              {filled.length === 0 ? (
+                <p className={styles.empty}>Nothing is filled in.</p>
+              ) : (
+                <dl className={`${styles.facts} ${styles.first}`}>
+                  {filled.map(({ field, value }) => (
+                    <div key={field.key} data-long={field.type === "textarea" || undefined}>
+                      <dt>{field.label}</dt>
+                      <dd><FieldValue field={field} value={value} references={document.references ?? {}} /></dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {document.can_edit && template.version < template.latest && <p className={styles.hint}>Made with version {template.version} of the template. Version {template.latest} is the newest; you can change to it below under Fields.</p>}
+            </>
+          )}
         </section>
       </div>
 
@@ -121,7 +151,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
           )}
           <Fold title="Share this document">
             <ApiForm method="POST" path={`${path}/shares`} submit="Share" done="Shared.">
-              <ShareFields groups={groups} departments={tree.map(({ id, path }) => ({ id, path }))} />
+              <ShareFields groups={groups} departments={paths} />
               <p>They can also download it. Nobody gets an email yet, so tell them yourself.</p>
             </ApiForm>
           </Fold>
@@ -146,6 +176,8 @@ export default async function DocumentPage({ params, searchParams }: Props) {
                   </label>
                 </ApiForm>
               </Fold>
+              {(template || templates.length > 0) && <Fold title="Fields"><DocumentFields document={document} templates={templates} departments={paths} groups={groups} /></Fold>}
+              <Fold title="Tags"><DocumentTags key={tags.map((t) => t.id).join()} document={document} /></Fold>
             </>
           )}
           {document.can_manage && (

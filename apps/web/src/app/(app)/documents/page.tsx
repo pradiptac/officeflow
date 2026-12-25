@@ -9,11 +9,11 @@ import { load } from "@/lib/api";
 import { listPath, mayUpload } from "@/lib/documents";
 import { signedIn } from "@/lib/me";
 import { inTreeOrder } from "@/lib/tree";
-import type { Department, Document, Page } from "@/lib/types";
+import type { Department, Document, Page, Template } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Documents" };
 
-type Props = { searchParams: Promise<Partial<Record<"place" | "q" | "cursor", string | string[]>>> };
+type Props = { searchParams: Promise<Partial<Record<"place" | "q" | "template" | "tag" | "cursor", string | string[]>>> };
 
 const fixed: Record<string, { name: string; query: Record<string, string>; empty: string }> = {
   "": { name: "All documents", query: {}, empty: "There are no documents yet that you can see." },
@@ -26,7 +26,12 @@ const fixed: Record<string, { name: string; query: Record<string, string>; empty
 export default async function Documents({ searchParams }: Props) {
   const params = await searchParams;
   const [place, q, cursor] = [String(params.place ?? ""), String(params.q ?? "").trim(), String(params.cursor ?? "")];
-  const [{ may }, { departments }] = await Promise.all([signedIn(), load<{ departments: Department[] }>("/departments")]);
+  const [template, tag] = [String(params.template ?? ""), String(params.tag ?? "")];
+  const [{ may }, { departments }, { templates }] = await Promise.all([
+    signedIn(),
+    load<{ departments: Department[] }>("/departments"),
+    load<{ templates: Template[] }>("/document-templates"),
+  ]);
   const nodes = inTreeOrder(departments);
   const department = nodes.find((d) => d.id === place);
   const where = department
@@ -35,7 +40,9 @@ export default async function Documents({ searchParams }: Props) {
   if (!where) {
     notFound();
   }
-  const { documents, next_cursor } = await load<Page<"documents", Document>>(`/documents?${new URLSearchParams({ ...where.query, q, cursor })}`);
+  const { documents, next_cursor } = await load<Page<"documents", Document>>(`/documents?${new URLSearchParams({ ...where.query, q, template, tag, cursor })}`);
+  const tagName = documents[0]?.tags.find((t) => t.id === tag)?.name;
+  const filtered = q || template || tag;
   const upload = mayUpload(may, departments);
   return (
     <>
@@ -47,23 +54,39 @@ export default async function Documents({ searchParams }: Props) {
         <Places departments={nodes.map(({ id, name, depth }) => ({ id, name, depth }))} current={place} />
         <section aria-labelledby="place">
           <h2 id="place" className={styles.place}>{where.name}</h2>
+          {tag && (
+            <p className={styles.place}>
+              {tagName ? <>With the tag <strong>{tagName}</strong></> : "With one tag"}. <Link href={listPath({ place, q, template })}>Show all tags</Link>
+            </p>
+          )}
           <form className={styles.inlineForm} role="search">
+            {tag && <input type="hidden" name="tag" value={tag} />}
             {place && <input type="hidden" name="place" value={place} />}
             <label className={styles.field}>
               Title or number
               <input key={`${place} ${q}`} type="search" name="q" defaultValue={q} />
             </label>
+            {(templates.length > 0 || template) && (
+              <label className={styles.field}>
+                Template
+                <select key={template} name="template" defaultValue={template}>
+                  <option value="">Any or none</option>
+                  {template && !templates.some((t) => t.id === template) && <option value={template}>{documents[0]?.template?.name ?? "One that is switched off"}</option>}
+                  {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </label>
+            )}
             <button className={styles.quiet}>Search here</button>
           </form>
           {documents.length === 0 ? (
-            <p className={styles.empty}>{q ? <>Nothing here matches “{q}”. <Link href={listPath({ place })}>Show everything here</Link></> : where.empty}</p>
+            <p className={styles.empty}>{filtered ? <>Nothing here matches{q ? ` “${q}”` : " this choice"}. <Link href={listPath({ place })}>Show everything here</Link></> : where.empty}</p>
           ) : (
             <DocumentList
               documents={documents}
               extra={place === "trash" ? (d) => <ApiButton method="POST" path={`/documents/${d.id}/restore`} label="Restore" about={d.title} /> : undefined}
             />
           )}
-          {next_cursor && <Link className={styles.next} href={listPath({ place, q, cursor: next_cursor })}>Next page</Link>}
+          {next_cursor && <Link className={styles.next} href={listPath({ place, q, template, tag, cursor: next_cursor })}>Next page</Link>}
         </section>
       </div>
     </>

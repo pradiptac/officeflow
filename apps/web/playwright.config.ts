@@ -7,7 +7,7 @@ export default defineConfig({
   testDir: "e2e",
   outputDir: "../../.build/e2e",
   timeout: 60_000,
-  workers: 1,
+  workers: 2,
   reporter: "list",
   use: {
     ...(executablePath ? { launchOptions: { executablePath } } : { channel: "chrome" }),

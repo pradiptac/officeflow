@@ -33,6 +33,7 @@ func (s *Service) Routes() []httpapi.Route {
 		{Pattern: "GET /api/v1/tags", Handler: s.list},
 		{Pattern: "POST /api/v1/tags", Handler: s.create},
 		{Pattern: "GET /api/v1/tags/suggestions", Handler: s.suggest},
+		{Pattern: "GET /api/v1/tags/{id}", Handler: s.get},
 		{Pattern: "PATCH /api/v1/tags/{id}", Handler: s.change},
 		{Pattern: "DELETE /api/v1/tags/{id}", Handler: s.delete},
 		{Pattern: "POST /api/v1/tags/{id}/merge", Handler: s.merge},
@@ -93,55 +94,100 @@ func (c call) mayManage(department *uuid.UUID) error {
 	return err
 }
 
+// places says where the user may manage tags: for the whole tenant, and in which departments.
+type places struct {
+	Everywhere  bool        `json:"everywhere"`
+	Departments []uuid.UUID `json:"departments"`
+}
+
+func (c call) places() (p places, err error) {
+	if p.Everywhere, err = access.Can(c, c.Tx, c.tenant, c.user, access.ManageTags, nil); err != nil {
+		return p, err
+	}
+	mine, err := access.Departments(c, c.Tx, c.tenant, c.user, access.ManageTags)
+	p.Departments = []uuid.UUID{}
+	for id, may := range mine {
+		if may {
+			p.Departments = append(p.Departments, id)
+		}
+	}
+	return p, err
+}
+
+// find returns tags in the order of their names. $1 is the tenant.
+func (c call) find(where places, filter string, args ...any) ([]Tag, error) {
+	rows, err := c.Query(c, `
+		SELECT t.id, n.name, ARRAY(SELECT name FROM tag_names s WHERE s.tenant_id = $1 AND s.tag_id = t.id AND NOT main ORDER BY lower(name)),
+			t.department_id, d.name, t.restricted, t.active,
+			(SELECT count(*) FROM document_tags x JOIN documents o ON o.tenant_id = x.tenant_id AND o.id = x.document_id WHERE x.tenant_id = $1 AND x.tag_id = t.id AND o.deleted_at IS NULL)
+		FROM tags t JOIN tag_names n ON n.tenant_id = t.tenant_id AND n.tag_id = t.id AND n.main
+		LEFT JOIN departments d ON d.tenant_id = t.tenant_id AND d.id = t.department_id
+		WHERE t.tenant_id = $1 AND `+filter, append([]any{c.tenant}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (t Tag, err error) {
+		var dep *uuid.UUID
+		var name *string
+		var count int
+		err = row.Scan(&t.ID, &t.Name, &t.Synonyms, &dep, &name, &t.Restricted, &t.Active, &count)
+		t.CanManage = where.Everywhere
+		if dep != nil {
+			t.Department = &department{*dep, *name}
+			t.CanManage = slices.Contains(where.Departments, *dep)
+		}
+		if t.CanManage {
+			t.Documents = &count
+		}
+		return t, err
+	})
+}
+
 func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 	limit, after, err := httpapi.Page(r)
 	if err != nil {
 		return err
 	}
 	var found []Tag
+	var where places
 	err = s.in(r, func(c call) error {
-		everywhere, err := access.Can(c, c.Tx, c.tenant, c.user, access.ManageTags, nil)
-		if err != nil {
+		if where, err = c.places(); err != nil {
 			return err
 		}
-		mine, err := access.Departments(c, c.Tx, c.tenant, c.user, access.ManageTags)
-		if err != nil {
-			return err
-		}
-		rows, err := c.Query(c, `
-			SELECT t.id, n.name, ARRAY(SELECT name FROM tag_names s WHERE s.tenant_id = $1 AND s.tag_id = t.id AND NOT main ORDER BY lower(name)),
-				t.department_id, d.name, t.restricted, t.active,
-				(SELECT count(*) FROM document_tags x JOIN documents o ON o.tenant_id = x.tenant_id AND o.id = x.document_id WHERE x.tenant_id = $1 AND x.tag_id = t.id AND o.deleted_at IS NULL)
-			FROM tags t JOIN tag_names n ON n.tenant_id = t.tenant_id AND n.tag_id = t.id AND n.main
-			LEFT JOIN departments d ON d.tenant_id = t.tenant_id AND d.id = t.department_id
-			WHERE t.tenant_id = $1 AND lower(n.name) > $2
-				AND ($3 = '' OR EXISTS (SELECT FROM tag_names s WHERE s.tenant_id = $1 AND s.tag_id = t.id AND strpos(lower(s.name), lower($3)) > 0))
-			ORDER BY lower(n.name) LIMIT $4`, c.tenant, after, strings.TrimSpace(r.URL.Query().Get("q")), limit+1)
-		if err != nil {
-			return err
-		}
-		found, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (t Tag, err error) {
-			var dep *uuid.UUID
-			var name *string
-			var count int
-			err = row.Scan(&t.ID, &t.Name, &t.Synonyms, &dep, &name, &t.Restricted, &t.Active, &count)
-			t.CanManage = everywhere
-			if dep != nil {
-				t.Department = &department{*dep, *name}
-				t.CanManage = mine[*dep]
-			}
-			if t.CanManage {
-				t.Documents = &count
-			}
-			return t, err
-		})
+		found, err = c.find(where, `lower(n.name) > $2
+			AND ($3 = '' OR EXISTS (SELECT FROM tag_names s WHERE s.tenant_id = $1 AND s.tag_id = t.id AND strpos(lower(s.name), lower($3)) > 0))
+			ORDER BY lower(n.name) LIMIT $4`, after, strings.TrimSpace(r.URL.Query().Get("q")), limit+1)
 		return err
 	})
 	if err != nil {
 		return err
 	}
 	found, next := httpapi.Cut(found, limit, func(t Tag) string { return strings.ToLower(t.Name) })
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"tags": found, "next_cursor": next})
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"tags": found, "next_cursor": next, "can_create": where})
+	return nil
+}
+
+func (s *Service) get(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r, "id")
+	if err != nil {
+		return err
+	}
+	var found []Tag
+	err = s.in(r, func(c call) error {
+		where, err := c.places()
+		if err != nil {
+			return err
+		}
+		found, err = c.find(where, `t.id = $2`, id)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if len(found) == 0 { // or merged: then it has no name of its own
+		return httpapi.ErrNotFound
+	}
+	httpapi.WriteJSON(w, http.StatusOK, found[0])
 	return nil
 }
 
@@ -435,19 +481,11 @@ const usable = `t.active AND t.merged_into IS NULL AND (NOT t.restricted OR t.id
 
 // restrictedTags returns those that the user may add and remove.
 func (c call) restrictedTags() ([]uuid.UUID, error) {
-	everywhere, err := access.Can(c, c.Tx, c.tenant, c.user, access.ManageTags, nil)
+	where, err := c.places()
 	if err != nil {
 		return nil, err
 	}
-	mine, err := access.Departments(c, c.Tx, c.tenant, c.user, access.ManageTags)
-	if err != nil {
-		return nil, err
-	}
-	places := []uuid.UUID{}
-	for id := range mine {
-		places = append(places, id)
-	}
-	rows, err := c.Query(c, `SELECT id FROM tags WHERE tenant_id = $1 AND restricted AND ($2 AND department_id IS NULL OR department_id = ANY ($3))`, c.tenant, everywhere, places)
+	rows, err := c.Query(c, `SELECT id FROM tags WHERE tenant_id = $1 AND restricted AND ($2 AND department_id IS NULL OR department_id = ANY ($3))`, c.tenant, where.Everywhere, where.Departments)
 	if err != nil {
 		return nil, err
 	}

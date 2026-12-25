@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Document } from "@/lib/types";
 import { LocalDate } from "./local-date";
+import { TagLinks } from "./tag-links";
 import styles from "./ui.module.css";
 
 /** Documents as rows. extra adds something at the end of each row. */
@@ -12,7 +13,8 @@ export function DocumentList({ documents, extra }: { documents: Document[]; extr
         <li key={d.id} className={styles.row}>
           <span className={styles.what}>
             <Link href={`/documents/${d.id}`}>{d.title}</Link>
-            <small>{d.number}</small>
+            <small>{d.number}{d.template && `, ${d.template.name}`}</small>
+            <TagLinks tags={d.tags} />
           </span>
           {d.classification === "confidential" && <span className={styles.mark}>Confidential</span>}
           <span className={styles.aside}>{d.department?.name ?? "No department"}<small>{d.owner.name}</small></span>

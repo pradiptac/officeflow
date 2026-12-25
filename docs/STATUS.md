@@ -62,13 +62,16 @@ M4, document registry and file explorer (`docs/milestones/M04-documents.md`)
   (ADR-022). Lists by template and by tag.
 - New permissions `templates.manage` and `tags.manage`. API only.
 
+## Done in M5, part B
+- Pages for templates (builder with live preview, publishing, old versions) and for tags.
+- Fields and tags when uploading, on every document and in lists; filters by template and tag.
+
 ## Blockers
-- ADR-021 and ADR-022 wait for the approval of the owner.
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-M5, part B: pages for templates, fields and tags, after the approval of ADR-021 and ADR-022.
+M6: workflows. Begin with the design and its ADR.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

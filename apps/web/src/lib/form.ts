@@ -1,7 +1,8 @@
 /**
  * Turns form fields into a request body: "name[]" becomes a list, a checkbox true or
  * false, a date the end of that day, and an empty field null. With data-as="text" an empty
- * field stays an empty text, which clears the old one; data-as="number" makes a number.
+ * field stays an empty text, which clears the old one; data-as="number" makes a number, and
+ * data-as="lines" a list of all lines with something in them.
  */
 export function toBody(form: HTMLFormElement): Record<string, unknown> {
   const body: Record<string, unknown> = {};
@@ -19,6 +20,8 @@ export function toBody(form: HTMLFormElement): Record<string, unknown> {
       body[field.name] = (field as HTMLInputElement).checked;
     } else if (field.type === "date" && value) {
       body[field.name] = new Date(`${value}T23:59:59`).toISOString();
+    } else if (field.dataset.as === "lines") {
+      body[field.name] = lines(value);
     } else if (field.dataset.as === "number") {
       body[field.name] = Number(value);
     } else {
@@ -27,6 +30,8 @@ export function toBody(form: HTMLFormElement): Record<string, unknown> {
   }
   return body;
 }
+
+export const lines = (text: string) => text.split("\n").map((line) => line.trim()).filter(Boolean);
 
 export type Answer<T> = { data: T; problem?: undefined; code?: undefined } | { data?: undefined; problem: string; code?: string };
 

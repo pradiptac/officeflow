@@ -3,8 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { carry, defaults, toValues, type Inputs } from "@/lib/fields";
 import { size } from "@/lib/storage";
+import type { Named, Template } from "@/lib/types";
 import { follow, sendFile, type Progress, type Target } from "@/lib/upload";
+import { FieldInputs, type Places } from "./field-inputs";
+import { TagField } from "./tag-field";
 import styles from "./ui.module.css";
 
 type Item = { id: number; file: File; key: string; target: Target; progress: Progress };
@@ -131,23 +135,51 @@ function State({ item: { file, progress } }: { item: Item }) {
   }
 }
 
-type FormProps = { departments: { id: string; path: string }[]; selected: string };
+type FormProps = { departments: { id: string; path: string }[]; selected: string; templates: Template[]; places: Places };
 
 /** Makes documents of files. */
-export function UploadForm({ departments, selected }: FormProps) {
+export function UploadForm({ departments, selected, templates, places }: FormProps) {
   const { items, add, again } = useUploads();
   const [files, setFiles] = useState<File[]>([]);
   const [department, setDepartment] = useState(selected);
   const [over, setOver] = useState(false);
+  const [template, setTemplate] = useState<Template>();
+  const [inputs, setInputs] = useState<Inputs>({});
+  const [tags, setTags] = useState<Named[]>([]);
+  const [sent, setSent] = useState<number | null>(null); // where the last files begin in items
+  const kind = template?.definition;
   const input = useRef<HTMLInputElement>(null);
+
+  function chooseTemplate(id: string) {
+    const next = templates.find((t) => t.id === id);
+    setInputs(carry(kind?.fields ?? [], next?.definition?.fields ?? [], inputs));
+    setTemplate(next);
+  }
+
+  /** The next files are other documents. What was entered only stays if it was refused. */
+  function chooseFiles(chosen: File[]) {
+    setFiles(chosen);
+    if (sent !== null && !items.slice(sent).some(({ progress }) => progress.state === "failed")) {
+      setInputs(defaults(kind?.fields ?? []));
+      setTags([]);
+    }
+    setSent(null);
+  }
 
   function onSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     add(files, {
       path: "/documents",
-      body: { title: String(fields.get("title") ?? "").trim(), department_id: department || null, classification: fields.get("classification") ?? "internal" },
+      body: {
+        title: String(fields.get("title") ?? "").trim(),
+        department_id: department || null,
+        classification: fields.get("classification") ?? kind?.classification ?? "internal",
+        tags: tags.map((t) => t.id),
+        ...(template && { template_id: template.id, fields: toValues(kind?.fields ?? [], inputs) }),
+      },
     });
+    setSent(items.length);
     setFiles([]);
     if (input.current) {
       input.current.value = "";
@@ -160,7 +192,7 @@ export function UploadForm({ departments, selected }: FormProps) {
     setOver(false);
     if (input.current && event.dataTransfer.files.length > 0) {
       input.current.files = event.dataTransfer.files;
-      setFiles([...event.dataTransfer.files]);
+      chooseFiles([...event.dataTransfer.files]);
     }
   }
 
@@ -170,7 +202,7 @@ export function UploadForm({ departments, selected }: FormProps) {
         <div className={styles.drop} data-over={over || undefined} onDragOver={(event) => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={onDrop}>
           <label className={styles.field}>
             Files
-            <input ref={input} type="file" multiple required onChange={(event) => setFiles([...(event.target.files ?? [])])} />
+            <input ref={input} type="file" multiple required onChange={(event) => chooseFiles([...(event.target.files ?? [])])} />
           </label>
           <p>Or drop them here.</p>
         </div>
@@ -188,14 +220,27 @@ export function UploadForm({ departments, selected }: FormProps) {
           </select>
         </label>
         {department ? (
-          <fieldset className={styles.choices}>
+          <fieldset key={template?.id} className={styles.choices}>
             <legend>Who can see them</legend>
-            <label className={styles.check}><input type="radio" name="classification" value="internal" defaultChecked /> Everyone in the department</label>
-            <label className={styles.check}><input type="radio" name="classification" value="confidential" /> Confidential: only you, the managers, and people with a role for it</label>
+            <label className={styles.check}><input type="radio" name="classification" value="internal" defaultChecked={kind?.classification !== "confidential"} /> Everyone in the department</label>
+            <label className={styles.check}><input type="radio" name="classification" value="confidential" defaultChecked={kind?.classification === "confidential"} /> Confidential: only you, the managers, and people with a role for it</label>
           </fieldset>
         ) : (
           <p className={styles.intro}>Only you see them, and people whose role covers the whole organization, such as administrators.</p>
         )}
+        {templates.length > 0 && (
+          <label className={styles.field}>
+            Template
+            <select value={template?.id ?? ""} onChange={(event) => chooseTemplate(event.target.value)}>
+              <option value="">None</option>
+              {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+            {kind?.description && <small className={styles.hint}>{kind.description}</small>}
+          </label>
+        )}
+        {kind && <FieldInputs key={`${template?.id} ${sent === null}`} fields={kind.fields} inputs={inputs} onChange={(key, input) => setInputs((all) => ({ ...all, [key]: input }))} {...places} />}
+        <TagField tags={tags} onChange={setTags} department={department} template={template?.id} text={files.map((f) => f.name).join(" ")} />
+        {files.length > 1 && <p>These choices count for all {files.length} files.</p>}
         <button className={styles.primary}>Upload</button>
       </form>
       <UploadList items={items} again={again} />

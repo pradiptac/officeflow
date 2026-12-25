@@ -74,6 +74,22 @@ func TestTagLibrary(t *testing.T) {
 		t.Errorf("for the manager: %v", list)
 	}
 
+	if one := manager.want("200", "GET", "/tags/"+offer, nil); one["name"] != "Offer" || one["can_manage"] != true || one["documents"] != 1.0 {
+		t.Errorf("one tag: %v", one)
+	}
+	other.admin.want("404", "GET", "/tags/"+offer, nil)
+	for _, test := range []struct {
+		p    person
+		want string
+	}{{member, `{"departments":[],"everywhere":false}`}, {manager, `{"departments":["` + sales.String() + `"],"everywhere":false}`}} {
+		if got := test.p.want("200", "GET", "/tags", nil)["can_create"]; !same(got, test.want) {
+			t.Errorf("where to make tags: %v, want %s", got, test.want)
+		}
+	}
+	if a.admin.want("200", "GET", "/tags", nil)["can_create"].(obj)["everywhere"] != true {
+		t.Error("administrators cannot make tags")
+	}
+
 	a.admin.want("204", "PATCH", "/tags/"+urgent, obj{"name": "Very urgent"})
 	if list := member.want("200", "GET", "/tags?q=very", nil)["tags"].([]any); !same(list[0].(obj)["synonyms"], `["ASAP","Important"]`) {
 		t.Errorf("a new name took the synonyms: %v", list)
@@ -166,6 +182,10 @@ func TestMergingTags(t *testing.T) {
 	a.admin.want("204", "POST", "/tags/"+forSales+"/merge", obj{"into": bill})
 	a.admin.want("204", "POST", "/tags/"+bill+"/merge", obj{"into": invoice})
 	a.admin.want("404", "POST", "/tags/"+bill+"/merge", obj{"into": invoice})
+	a.admin.want("404", "GET", "/tags/"+bill, nil)
+	if got := a.admin.want("200", "GET", "/document-templates/"+kind, nil)["suggested_tags"]; !same(got, `[{"id":"`+invoice+`","name":"Invoice"}]`) {
+		t.Errorf("tags of the template: %v", got)
+	}
 	if err := a.admin.stored(waiting, "w.pdf"); err != nil {
 		t.Fatal(err)
 	}

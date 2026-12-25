@@ -353,7 +353,7 @@ downloads and changes cannot disagree about them.
 shared with it. Deleting a group or department ends its shares. Links for people outside the
 organization, comments and view without download follow in M8.
 
-## ADR-021: Templates and their fields — Proposed
+## ADR-021: Templates and their fields — Accepted (owner, 2026-12-25)
 **Decision.** Extends ADR-019.
 - *Template.* It has a name, an optional code for document numbers (`{template}`, without a
   template or code `DOC`), a description, a suggested classification, suggested tags and up to
@@ -381,7 +381,7 @@ JSON in the row of the document avoid a table per template; the definition is th
 Default workflows and retention rules join the definition when they exist (M6, M9). Searching
 by the values of fields follows in M7.
 
-## ADR-022: Tags — Proposed
+## ADR-022: Tags — Accepted (owner, 2026-12-25)
 **Decision.**
 - *One common list.* Only people with the new permission `tags.manage` make tags. Managers of
   a department have it for their department. Everybody can read the list.

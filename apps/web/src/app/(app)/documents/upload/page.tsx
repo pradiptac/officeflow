@@ -6,14 +6,21 @@ import styles from "@/components/ui.module.css";
 import { load } from "@/lib/api";
 import { mayUpload } from "@/lib/documents";
 import { signedIn } from "@/lib/me";
+import { loadPlaces } from "@/lib/places";
 import { inTreeOrder } from "@/lib/tree";
-import type { Department } from "@/lib/types";
+import type { Department, Template } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Upload documents" };
 
 export default async function UploadPage({ searchParams }: { searchParams: Promise<{ department?: string | string[] }> }) {
-  const [{ may }, { departments }, params] = await Promise.all([signedIn(), load<{ departments: Department[] }>("/departments"), searchParams]);
+  const [{ may }, { departments }, { templates }, params] = await Promise.all([
+    signedIn(),
+    load<{ departments: Department[] }>("/departments"),
+    load<{ templates: Template[] }>("/document-templates"),
+    searchParams,
+  ]);
   const places = inTreeOrder(departments).filter((d) => d.can_create);
+  const all = templates.length > 0 ? await loadPlaces() : { departments: [], groups: [] };
   return (
     <>
       <Link href="/documents" className={styles.back}>All documents</Link>
@@ -21,7 +28,7 @@ export default async function UploadPage({ searchParams }: { searchParams: Promi
       {mayUpload(may, departments) ? (
         <>
           <p className={styles.intro}>Every file becomes a document with its own number. It is checked for malware first.</p>
-          <UploadForm departments={places.map(({ id, path }) => ({ id, path }))} selected={places.find((d) => d.id === params.department)?.id ?? ""} />
+          <UploadForm places={all} templates={templates} departments={places.map(({ id, path }) => ({ id, path }))} selected={places.find((d) => d.id === params.department)?.id ?? ""} />
         </>
       ) : (
         <p className={styles.intro}>You do not have permission to upload documents. Ask an administrator if you need it.</p>

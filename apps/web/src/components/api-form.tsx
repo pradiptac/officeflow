@@ -13,11 +13,12 @@ type Props = {
   done: string; // what to say afterwards
   keep?: boolean; // keep the entered values
   inline?: boolean;
+  goTo?: string; // where to continue if this page is gone
   children: ReactNode;
 };
 
 /** A form whose fields are sent to the API. Afterwards the page shows the new state. */
-export function ApiForm({ method, path, fixed, submit, done, keep, inline, children }: Props) {
+export function ApiForm({ method, path, fixed, submit, done, keep, inline, goTo, children }: Props) {
   const router = useRouter();
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [round, setRound] = useState(0);
@@ -40,7 +41,12 @@ export function ApiForm({ method, path, fixed, submit, done, keep, inline, child
       if (!keep) {
         setRound((n) => n + 1);
       }
-      startRefresh(() => router.refresh());
+      startRefresh(() => {
+        if (goTo) {
+          router.replace(goTo);
+        }
+        router.refresh();
+      });
     }
   }
 

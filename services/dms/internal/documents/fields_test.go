@@ -115,6 +115,9 @@ func TestTemplates(t *testing.T) {
 	if first(got["definition"]) != "Total" || got["draft"] != nil || len(got["versions"].([]any)) != 2 || got["versions"].([]any)[1].(obj)["published_by"] != "editor" {
 		t.Errorf("second version: %v", got)
 	}
+	if !same(got["keys"], `{"amount":"decimal"}`) || member.want("200", "GET", path, nil)["keys"] != nil {
+		t.Errorf("keys: %v", got["keys"])
+	}
 	if first(member.want("200", "GET", path+"/versions/1", nil)) != "Amount" {
 		t.Error("the first version has changed")
 	}

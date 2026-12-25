@@ -11,6 +11,7 @@ export const metadata: Metadata = { title: "Settings" };
 const parts = [
   ["{company}", "the company code"],
   ["{department}", "the code of the department, or of the one above it. GEN if there is none"],
+  ["{template}", "the code of the template. DOC without a template or code"],
   ["{year}", "the year, such as 2026"],
   ["{financial_year}", "the financial year, such as 2026-27"],
   ["{sequence}", "the running number. It is required"],

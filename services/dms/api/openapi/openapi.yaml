@@ -710,8 +710,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [tags, next_cursor]
+                required: [tags, next_cursor, can_create]
                 properties:
+                  can_create:
+                    type: object
+                    description: Where the user may make tags
+                    required: [everywhere, departments]
+                    properties: { everywhere: { type: boolean }, departments: { type: array, items: { type: string, format: uuid } } }
                   tags: { type: array, items: { $ref: "#/components/schemas/Tag" } }
                   next_cursor: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Error" }
@@ -757,6 +762,12 @@ paths:
   /api/v1/tags/{id}:
     parameters:
       - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: getTag
+      summary: One tag
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Tag" } } } }
+        default: { $ref: "#/components/responses/Error" }
     patch:
       operationId: changeTag
       summary: Change a tag
@@ -1064,6 +1075,11 @@ components:
         updated_at: { type: string, format: date-time }
         definition: { oneOf: [{ $ref: "#/components/schemas/Definition" }, { type: "null" }], description: The published version }
         draft: { $ref: "#/components/schemas/Definition", description: Only for people who manage templates }
+        suggested_tags:
+          type: array
+          description: Only for people who manage templates. The tags of the draft, or without one of the published version, as they are today. A merged tag is replaced, a deleted one is missing
+          items: { $ref: "#/components/schemas/Reference" }
+        keys: { type: object, description: "Only for people who manage templates. The type of every key that was ever published", additionalProperties: { type: string } }
         versions:
           type: array
           description: Only for people who manage templates
