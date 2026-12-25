@@ -7,17 +7,18 @@
 ## Done
 - OpenCloud source audited; pin proposed; clean build verified.
 - File semantics and tenant isolation tested on a live instance.
-- ADR-001 to ADR-009 accepted by the owner.
+- ADR-001 to ADR-010 accepted by the owner.
 - S3 storage proven, including outage and crash recovery (`poc/s3-storage`).
 - Identity proven with Keycloak, including service accounts (`poc/identity`).
 - Tenant create, backup, delete and restore proven (`poc/tenant-lifecycle`).
+- File events and reconciliation proven (`poc/events`).
 
 ## Blockers
-- None. ADR-010 needs approval, including a backup lifetime, before production use.
+- None. ADR-011 needs approval before the storage adapter (M3). The backup
+  lifetime (ADR-010) must be chosen before production use.
 
 ## Next smallest task
-Event proof (item 2 in the milestone file): consume file events from NATS outside
-OpenCloud and reconcile after missed events.
+SBOM and licence report including npm packages (item 2 in the milestone file).
 
 ## Environment notes
 - Build OpenCloud with `GOTOOLCHAIN=go1.26.12`.

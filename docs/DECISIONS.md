@@ -104,7 +104,7 @@ from another tenant's realm is refused (tested).
 issuer from the tenant, never from the token. Behaviour with hundreds of realms is
 not tested.
 
-## ADR-010: Backup order and what deletion means — Proposed
+## ADR-010: Backup order and what deletion means — Accepted (owner, 2026-12-25)
 **Decision.** Back up one tenant in this order: DMS database, OpenCloud config and
 metadata, S3 objects. The Keycloak realm export belongs to the same backup set.
 Backups are encrypted, have a fixed lifetime, and are never edited. A destruction
@@ -119,3 +119,21 @@ its database was copied first.
 and repeats destructions that happened after the backup. The backup set holds secrets,
 password hashes and signing keys, so it is as sensitive as the live system.
 **Open.** Backup lifetime and schedule: a business decision for the owner.
+
+## ADR-011: OpenCloud events are not used in the MVP — Proposed
+**Decision.** The DMS does not consume OpenCloud's events. Each OpenCloud instance
+keeps its built-in NATS, reachable only inside its own container. The DMS runs a
+separate NATS for its own events, fed by the transactional outbox. The DMS learns
+that an upload is complete by reading it back (ADR-007) and finds every other
+difference with a scheduled reconciliation job.
+**Why.** Tested in `poc/events`. Consuming events from outside works, but they are not
+reliable enough to depend on: OpenCloud sends them after the change, and a crash at
+that moment loses the event for good. Reconciliation is therefore needed anyway, and
+the DMS is the only writer (ADR-004, ADR-008), so events would tell it little new.
+The built-in NATS has no login, so it must not be opened to a network. A shared NATS
+would make one outage stop file access for every tenant.
+**Consequence.** Reconciliation compares by file ID and only reports; repairs follow
+DMS policy. An error response never counts as "the file is gone". 401 can be
+temporary, so the adapter retries it before treating credentials as invalid.
+**Later.** If events become useful, `poc/events` shows a working setup: one NATS
+account per tenant and a DMS user that can only read.

@@ -172,6 +172,30 @@ versitygw, and the official image `opencloudeu/opencloud:9.1.2`
 Not covered: backup encryption, a secret manager, upgrades between OpenCloud
 versions, and point-in-time recovery.
 
+## Events and NATS
+
+Tested 2026-12-25 with `poc/events/proof.py`, NATS 2.15.4 outside OpenCloud, one
+account per tenant.
+
+- OpenCloud runs fully on an external NATS (`OC_EVENTS_*`, `OC_CACHE_*`,
+  `OC_PERSISTENT_STORE_*`, `MICRO_REGISTRY_*`, with `nats` excluded).
+- Events go to the JetStream stream `main-queue` and are kept for 7 days. A durable
+  consumer gets events sent while it was down, and gets unacknowledged ones again
+  with the same event ID.
+- `UploadReady`, `ItemTrashed` and `ItemPurged` carry the file ID. `ItemMoved` carries
+  only the old and new path.
+- **Events can be lost.** They are published after the change, and a failure is only
+  logged. With NATS down, a delete and a rename succeeded (after 10 s) and their events
+  arrived later; when OpenCloud was killed in that window, the event never came.
+- Gaps, such as events past the 7 days, show in the stream sequence numbers.
+- **NATS is a hard dependency.** While it is down, reads take about 5 s and uploads
+  return 500, although such an upload was stored and became readable afterwards.
+- **After an outage of about 40 s, valid credentials got 401 for another 26 s.**
+  Services register in NATS every 25 s with a 30 s lifetime. After a 10 s outage
+  this usually did not occur, but one of the runs showed failed listings.
+- The built-in NATS has no authentication. It listens on loopback by default; opened
+  to a network it accepted an anonymous connection.
+
 ## Other observations for the adapter
 
 - Uploads are asynchronous. A download returns 425 until post-processing ends;
