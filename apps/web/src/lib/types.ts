@@ -122,17 +122,43 @@ export type Step = {
   key: string;
   name: string;
   type: "approval" | "review" | "choice" | "parallel" | "wait";
+  people?: Rule[];
   mode?: "any" | "all" | "in_order" | "quorum";
   quorum?: number;
-  branches?: { name: string; steps: Step[] }[];
+  allow_author?: boolean;
+  due_days?: number;
+  escalate_to?: Rule[];
+  can_reject?: boolean;
+  send_back?: string; // "author" or the key of an earlier step
+  branches?: { name: string; if?: Condition[]; steps: Step[] }[];
+  days?: number;
+  until?: string; // key of a field with a date
 };
+
+/** Finds people when a step begins. */
+export type Rule = { type: "user" | "group" | "manager" | "owner" | "field"; id?: string; up?: number; field?: string };
+
+export type Condition = {
+  about: "field" | "department" | "classification";
+  field?: string;
+  is: "one_of" | "none_of" | "at_least" | "more_than" | "at_most" | "less_than" | "filled" | "empty";
+  values?: string[];
+};
+
+export type WorkflowDefinition = { description: string; template_id: string | null; steps: Step[] };
 
 export type Workflow = {
   id: string;
   name: string;
   active: boolean;
   version: number | null; // null: never published
-  definition: { description: string; template_id: string | null; steps: Step[] } | null;
+  has_draft: boolean;
+  revision: number;
+  definition: WorkflowDefinition | null; // the published version
+  // Only for a single workflow, and for people who manage them.
+  draft?: WorkflowDefinition;
+  versions?: { number: number; published_at: string; published_by: string }[];
+  names?: Record<string, string>; // of the people in it
 };
 
 export type WorkflowState = "running" | "returned" | "approved" | "completed" | "rejected" | "cancelled";
@@ -183,7 +209,7 @@ export type StepRecord = {
 export type WorkflowEvent = { at: string; actor: Named | null; kind: string; step: string; details: Record<string, unknown> };
 
 export type InstanceDetails = Instance & {
-  workflow: NonNullable<Workflow["definition"]>;
+  workflow: WorkflowDefinition;
   steps: StepRecord[];
   corrections: Task[];
   events: WorkflowEvent[];

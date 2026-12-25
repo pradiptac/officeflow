@@ -51,7 +51,7 @@ it("tells the history in sentences", () => {
 });
 
 it("offers only workflows that fit the document", () => {
-  const one = (id: string, template_id: string | null): Workflow => ({ id, name: id, active: true, version: 1, definition: { description: "", template_id, steps: [] } });
+  const one = (id: string, template_id: string | null): Workflow => ({ id, name: id, active: true, version: 1, has_draft: false, revision: 1, definition: { description: "", template_id, steps: [] } });
   const all = [one("any", null), one("bills", "t1"), one("other", "t2"), { ...one("draft", null), definition: null }];
   expect(usableFor(all, "t1")).toEqual([{ id: "any", name: "any", description: "" }, { id: "bills", name: "bills", description: "" }]);
   expect(usableFor(all, undefined).map((w) => w.id)).toEqual(["any"]);

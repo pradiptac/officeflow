@@ -80,12 +80,17 @@ M5, templates and tags (`docs/milestones/M05-templates-and-tags.md`)
 - Absence with a deputy, for oneself and with `workflows.manage` for others.
 - A template can suggest a workflow. It is chosen in advance, not started by itself.
 
+## Done in M6, part C
+- Pages to build workflows for people with `workflows.manage`. The plan is drawn as it runs, with
+  its ways side by side; a click on a step opens its settings. Unfinished steps are marked.
+- Drafts, publishing, switching off and old versions work as for templates and share their code.
+
 ## Blockers
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-M6, part C: pages to build a workflow.
+M6, part D: messages about tasks, in the DMS and by email.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

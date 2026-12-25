@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.10.0
+  version: 0.11.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -1398,6 +1398,7 @@ components:
             type: object
             required: [number, published_at, published_by]
             properties: { number: { type: integer }, published_at: { type: string, format: date-time }, published_by: { type: string } }
+        names: { type: object, additionalProperties: { type: string }, description: Only for people who manage workflows. Of the people in the draft and in all versions }
     WorkflowDefinition:
       type: object
       properties:

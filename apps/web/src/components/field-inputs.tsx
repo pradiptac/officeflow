@@ -105,8 +105,8 @@ const Labelled = ({ label, hint, children }: { label: string; hint: React.ReactN
 );
 
 /** Shows the saved person or document until somebody wants another one. */
-function Reference({ type, label, input, required = false, hint, help, name, onChange }: {
-  type: "user" | "document"; label: string; input: string; required?: boolean; hint: React.ReactNode; help?: string; name?: string; onChange: (input: string) => void;
+export function Reference({ type, label, input, required = false, hint, help, name, onChange }: {
+  type: "user" | "document"; label: string; input: string; required?: boolean; hint: React.ReactNode; help?: string; name?: string; onChange: (input: string, name?: string) => void;
 }) {
   const [saved, setSaved] = useState(input);
   if (saved) {

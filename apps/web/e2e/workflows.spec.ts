@@ -32,18 +32,71 @@ test("a document on its way through a workflow", async ({ browser }) => {
     await expect(row(admin, one)).toBeVisible();
   }
   const [lawyer, boss] = [await accept(browser, tenant, bob, "Bob"), await accept(browser, tenant, cleo, "Cleo")];
-  const id = async (page: Page) => (await api(page, "GET", "/me")).user.id as string;
+  const [plan, settings] = [admin.getByRole("region", { name: "Plan" }), admin.locator("section[aria-labelledby=settings]")];
 
   await test.step("a workflow and the template that suggests it", async () => {
     const kind = (await api(admin, "POST", "/document-templates", { name: contract })).id;
     await api(admin, "POST", `/document-templates/${kind}/publish`, { revision: 1 });
-    const flow = (await api(admin, "POST", "/workflow-templates", { name: release })).id;
-    const steps = [
-      { key: "law", name: "Legal check", type: "approval", mode: "any", people: [{ type: "user", id: await id(lawyer) }], send_back: "author", due_days: 3 },
-      { key: "size", name: "Visibility", type: "choice", branches: [{ name: "Confidential", if: [{ about: "classification", is: "one_of", values: ["confidential"] }], steps: [{ key: "boss", name: "Signature", type: "approval", mode: "any", people: [{ type: "user", id: await id(boss) }], can_reject: true }] }, { name: "Otherwise", steps: [] }] },
-    ];
-    await api(admin, "PATCH", `/workflow-templates/${flow}`, { revision: 1, draft: { description: "For everything we sign", template_id: kind, steps } });
-    await api(admin, "POST", `/workflow-templates/${flow}/publish`, { revision: 2 });
+    await openTab(admin, "Workflows");
+    await open(admin, admin.getByRole("link", { name: "Build workflows" }), "Build workflows");
+    await admin.getByLabel("Name").fill(release);
+    await admin.getByRole("button", { name: "Add workflow" }).click();
+    await openItem(admin, release);
+    await admin.getByLabel("Description (optional)").fill("For everything we sign");
+    await admin.getByLabel("For which documents").selectOption({ label: `Only with the template ${contract}` });
+
+    // Each new step opens its settings with the name ready to be typed.
+    await plan.getByRole("button", { name: "Add a step", exact: true }).click();
+    await expect(settings.getByLabel("Name of the step")).toBeFocused();
+    await admin.keyboard.type("Legal check");
+    await choose(admin, bob);
+    await settings.getByRole("checkbox", { name: /reject/ }).uncheck();
+    await settings.getByLabel("Days to answer (optional)").fill("3");
+    const law = plan.getByRole("button", { name: /^Legal check/ });
+    await expect(law).toContainText(`Asks Bob Test${run}`);
+    await expect(law).toContainText("Can be sent back to the author");
+
+    await plan.getByRole("button", { name: "Add a step", exact: true }).click();
+    await admin.keyboard.type("Visibility");
+    await settings.getByLabel("What happens").selectOption({ label: "Choice: depends on the document" });
+    const first = settings.getByRole("group", { name: "Way 1" });
+    await first.getByLabel("Name of way 1").fill("Confidential");
+    await admin.getByRole("button", { name: "Save draft" }).click(); // the condition is missing
+    await expect(admin.getByText("“Visibility” is not finished: Complete the conditions of “Confidential”.")).toBeVisible();
+    await first.getByLabel("What counts").selectOption({ label: "Who can see the document" });
+
+    const secret = plan.getByRole("group", { name: "Confidential" });
+    await expect(secret).toContainText("The document is confidential");
+    await secret.getByRole("button", { name: "Add a step" }).click();
+    await admin.keyboard.type("Signature");
+    await expect(plan.getByRole("button", { name: /^Signature/ })).toContainText("Not finished");
+    await choose(admin, cleo);
+    await settings.getByLabel("Send it back to").selectOption({ label: "The step “Legal check”" });
+    await expect(plan.getByText("Not finished")).toHaveCount(0);
+    await admin.getByRole("button", { name: "Save draft" }).click();
+    await expect(admin.getByText("Draft saved.")).toBeVisible();
+    await expect(settings.getByLabel("Name of the step")).toHaveValue("Signature"); // it stays open
+
+    // A step that is moved can no longer be a place to send back to.
+    await law.click();
+    await expect(settings.getByRole("heading", { name: "Legal check" })).toBeFocused();
+    await settings.getByRole("button", { name: "Move down" }).click();
+    await expect(plan.getByRole("button", { name: /^Signature/ })).toContainText("Not finished");
+    await settings.getByRole("button", { name: "Move up" }).click();
+    await expect(plan.getByText("Not finished")).toHaveCount(0);
+    await settings.getByRole("button", { name: "Close" }).click();
+    await expect(law).toBeFocused();
+    await admin.setViewportSize({ width: 390, height: 800 });
+    expect(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await admin.setViewportSize({ width: 1280, height: 720 });
+
+    await admin.getByRole("button", { name: "Publish" }).click();
+    await admin.getByRole("dialog").getByRole("button", { name: "Publish" }).click();
+    await expect(admin.getByText("Published.", { exact: true })).toBeVisible();
+    await open(admin, admin.getByRole("link", { name: "Version 1" }), `${release}, version 1`);
+    await expect(admin.getByRole("main")).toContainText(`Asks Cleo Test${run}`);
+    await expect(admin.getByRole("main")).toContainText("Can be sent back to “Legal check” or rejected");
+    await expect(admin.getByRole("button", { name: /^Add a step/ })).toHaveCount(0);
     await openTab(admin, "Templates");
     await openItem(admin, contract);
     await admin.getByLabel("Suggested workflow").selectOption({ label: release });
@@ -172,6 +225,8 @@ test("a document on its way through a workflow", async ({ browser }) => {
     await expect(admin.getByText("Started by mistake")).toBeVisible();
     await expect(admin.getByRole("heading", { name: "Step in" })).toHaveCount(0);
     await lawyer.goto(`${address(tenant)}/workflows`);
+    await expect(lawyer.getByText("You do not have permission to look after workflows.")).toBeVisible();
+    await lawyer.goto(`${address(tenant)}/workflows/build`); // leads back
     await expect(lawyer.getByText("You do not have permission to look after workflows.")).toBeVisible();
   });
 

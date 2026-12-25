@@ -60,9 +60,9 @@ export function progress({ workflow, steps, state }: Pick<InstanceDetails, "work
   return walk(workflow.steps);
 }
 
-function what({ type, mode, quorum }: Step): string {
-  const who = { any: "one person decides", all: "everybody has to agree", in_order: "everybody has to agree, one after the other", quorum: `${quorum} have to agree` }[mode ?? "any"];
-  const review = { any: "one person looks at it", all: "everybody looks at it", in_order: "everybody looks at it, one after the other", quorum: `${quorum} look at it` }[mode ?? "any"];
+export function what({ type, mode, quorum }: Step): string {
+  const who = { any: "one person decides", all: "everybody has to agree", in_order: "everybody has to agree, one after the other", quorum: quorum === 1 ? "one person has to agree" : `${quorum} have to agree` }[mode ?? "any"];
+  const review = { any: "one person looks at it", all: "everybody looks at it", in_order: "everybody looks at it, one after the other", quorum: quorum === 1 ? "one person looks at it" : `${quorum} look at it` }[mode ?? "any"];
   return { approval: `Approval, ${who}`, review: `Review, ${review}`, choice: "Depends on the document", parallel: "At the same time", wait: "Waiting time" }[type];
 }
 

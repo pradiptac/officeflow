@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ApiButton } from "@/components/api-form";
 import { LocalDate } from "@/components/local-date";
+import { PublishedVersions } from "@/components/published-versions";
 import { FormPreview, TemplateEditor } from "@/components/template-editor";
 import styles from "@/components/ui.module.css";
 import { load } from "@/lib/api";
@@ -48,20 +49,7 @@ export default async function TemplatePage({ params, searchParams }: Props) {
       <h1>{template.name}</h1>
       <TemplateEditor key={id} template={template} workflows={usableFor(workflows, id)} {...places} />
       {versions.length > 0 ? (
-        <section className={styles.section}>
-          <h2>Published versions</h2>
-          <ul className={styles.list}>
-            {versions.map((v) => (
-              <li key={v.number} className={styles.row}>
-                <span className={styles.what}>
-                  <Link href={`/templates/${id}?version=${v.number}`}>Version {v.number}</Link>
-                  <small>{v.published_by}, <LocalDate value={v.published_at} /></small>
-                </span>
-                {v.number === template.version && <span className={styles.mark}>In use</span>}
-              </li>
-            ))}
-          </ul>
-        </section>
+        <PublishedVersions path={`/templates/${id}`} versions={versions} current={template.version} />
       ) : (
         <section className={styles.section}>
           <h2>Delete</h2>

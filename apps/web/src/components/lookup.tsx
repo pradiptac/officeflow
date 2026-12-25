@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import styles from "./ui.module.css";
 
 export type Choice = { id: string; value: string; name: string };
@@ -13,7 +13,7 @@ type Props = {
   problem: string; // what to do if the text matches nothing
   hint?: string; // ID of an explanation
   find: (text: string) => Promise<Choice[] | undefined>; // defined outside of components
-  onChoose?: (id: string) => void;
+  onChoose?: (id: string, name: string) => void; // when it changes
 };
 
 /**
@@ -41,8 +41,14 @@ export function Lookup({ label, name, required, placeholder, problem, hint, find
     };
   }, [wanted, find]);
 
-  const report = useEffectEvent((id: string) => onChoose?.(id));
-  useEffect(() => report(chosen), [chosen]);
+  const told = useRef("");
+  const report = useEffectEvent((id: string) => onChoose?.(id, choices.find((c) => c.id === id)?.name ?? ""));
+  useEffect(() => {
+    if (told.current !== chosen) {
+      told.current = chosen;
+      report(chosen);
+    }
+  }, [chosen]);
 
   return (
     <div className={styles.field}>

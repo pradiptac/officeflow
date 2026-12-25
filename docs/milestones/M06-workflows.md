@@ -15,12 +15,14 @@ somebody can do something or a timer runs, and at the end nothing is left open.
 |---|---|---|
 | A | Engine, versions, rules for people, timers, deputies, API; archives with a password (ADR-023) | Done, ADR-024 |
 | B | Pages: my tasks, starting, progress and history on the document, absence; a suggested workflow for a document template | Done, `make e2e` |
-| C | Pages to build a workflow | Open |
+| C | Pages to build a workflow: the plan is drawn as it runs, a click on a step opens its settings; versions | Done, `make e2e` |
 | D | Messages in the DMS and by email | Open |
 
 ## Limits
 - There are no messages yet: people find their tasks on the start page and under Tasks.
-- Workflows can only be built through the API until part C.
+- Steps are moved with buttons, not by dragging, and only within their row.
+- The builder offers the fields of the version of a template that is in use. The API also knows
+  fields of older versions.
 - The suggested workflow of a template is chosen in advance, but somebody has to start it.
 - Times are counted in calendar days, without holidays or weekends.
 - A step can have up to 200 people. If its groups have more, nobody gets it, and it is listed

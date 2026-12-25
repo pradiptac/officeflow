@@ -148,10 +148,10 @@ func TestWorkflowTemplates(t *testing.T) {
 	editor.want("409 WORKFLOW_PUBLISHED", "DELETE", path, nil)
 	editor.draft(id, `[]`, nil)
 	got := member.want("200", "GET", path, nil)
-	if got["version"] != 1.0 || got["draft"] != nil || got["versions"] != nil || len(got["definition"].(obj)["steps"].([]any)) != 1 {
+	if got["version"] != 1.0 || got["draft"] != nil || got["versions"] != nil || got["names"] != nil || len(got["definition"].(obj)["steps"].([]any)) != 1 {
 		t.Errorf("a member sees: %v", got)
 	}
-	if got := editor.want("200", "GET", path, nil); got["draft"] == nil || len(got["versions"].([]any)) != 1 {
+	if got := editor.want("200", "GET", path, nil); got["draft"] == nil || len(got["versions"].([]any)) != 1 || got["names"].(obj)[member.id.String()] != "member" {
 		t.Errorf("an editor sees: %v", got)
 	}
 	member.want("200", "GET", path+"/versions/1", nil)

@@ -4,7 +4,7 @@ import { call } from "@/lib/form";
 import type { Page, User } from "@/lib/types";
 import { Lookup } from "./lookup";
 
-type Props = { label?: string; name?: string; required?: boolean; hint?: string; onChoose?: (id: string) => void };
+type Props = { label?: string; name?: string; required?: boolean; hint?: string; onChoose?: (id: string, name: string) => void };
 
 /** Chooses a person by name or email address. */
 export function PersonField({ label = "Person", name = "user_id", required = true, hint, onChoose }: Props) {

@@ -106,8 +106,9 @@ function toField(f: Editing, keys: Map<number, string>): Field {
   return field;
 }
 
-function newKey(label: string, used: Set<string>): string {
-  const word = label.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^[^a-z]+|_+$/g, "").slice(0, 35).replace(/_+$/, "") || "field";
+/** A readable key that is not used yet. */
+export function newKey(label: string, used: Set<string>, empty = "field"): string {
+  const word = label.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^[^a-z]+|_+$/g, "").slice(0, 35).replace(/_+$/, "") || empty;
   let key = word;
   for (let n = 2; used.has(key); n++) {
     key = `${word}_${n}`;

@@ -80,8 +80,9 @@ type Template struct {
 	UpdatedAt  time.Time   `json:"updated_at"`
 	Definition *Definition `json:"definition"` // of the published version
 	// Only for people who manage workflows.
-	Draft    *Definition `json:"draft,omitempty"`
-	Versions []Version   `json:"versions,omitempty"`
+	Draft    *Definition          `json:"draft,omitempty"`
+	Versions []Version            `json:"versions,omitempty"`
+	Names    map[uuid.UUID]string `json:"names,omitempty"` // of all people in the draft and the versions
 }
 
 // Version says when a definition was published.
@@ -208,7 +209,19 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		t.Versions, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Version])
+		if t.Versions, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Version]); err != nil {
+			return err
+		}
+		rows, err = c.Query(c, `SELECT u.id, `+name+` FROM users u WHERE u.tenant_id = $1 AND u.id::text IN (
+			SELECT jsonb_path_query(definition, 'strict $.** ? (@.type() == "string")') #>> '{}' FROM (
+				SELECT definition FROM workflow_template_versions WHERE tenant_id = $1 AND template_id = $2
+				UNION ALL SELECT draft FROM workflow_templates WHERE tenant_id = $1 AND id = $2 AND draft IS NOT NULL) d)`, c.tenant, id)
+		if err != nil {
+			return err
+		}
+		t.Names = map[uuid.UUID]string{}
+		var p person
+		_, err = pgx.ForEachRow(rows, []any{&p.ID, &p.Name}, func() error { t.Names[p.ID] = p.Name; return nil })
 		return err
 	}); err != nil {
 		return err

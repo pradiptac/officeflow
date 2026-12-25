@@ -23,7 +23,8 @@ export default async function Workflows({ searchParams }: Props) {
   const view = views.find((v) => v.show === params.show) ?? views[0];
   const path = `/workflow-instances?${new URLSearchParams({ show: view.show, cursor: String(params.cursor ?? "") })}`;
   // Without the permission for everything it may still be there for a department.
-  const found = (await signedIn()).may("workflows.manage") ? await load<Page<"instances", Instance>>(path) : await tryLoad<Page<"instances", Instance>>(path);
+  const manager = (await signedIn()).may("workflows.manage");
+  const found = manager ? await load<Page<"instances", Instance>>(path) : await tryLoad<Page<"instances", Instance>>(path);
   if (!found) {
     return (
       <>
@@ -34,7 +35,10 @@ export default async function Workflows({ searchParams }: Props) {
   }
   return (
     <>
-      <h1>Workflows</h1>
+      <div className={styles.head}>
+        <h1>Workflows</h1>
+        {manager && <Link href="/workflows/build" className={styles.quiet}>Build workflows</Link>}
+      </div>
       <p className={styles.intro}>Workflows that you look after. A workflow is started on the page of a document.</p>
       <nav aria-label="Which workflows" className={styles.views}>
         {views.map((v) => <Link key={v.show} href={`/workflows?show=${v.show}`} aria-current={v === view ? "page" : undefined}>{v.name}</Link>)}

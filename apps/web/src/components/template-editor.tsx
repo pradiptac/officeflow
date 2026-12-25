@@ -1,11 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { defaults, typeNames, type Inputs } from "@/lib/fields";
-import { call, lines, unknownProblem } from "@/lib/form";
+import { lines } from "@/lib/form";
 import { hasDefault, newField, toDefinition, toDraft, type Draft, type Editing } from "@/lib/template";
 import type { Definition, FieldType, Named, Template } from "@/lib/types";
+import { DraftActions, DraftStatus, reportAll, useDraft } from "./draft-editor";
 import { FieldInputs, type Places } from "./field-inputs";
 import { TagField } from "./tag-field";
 import styles from "./ui.module.css";
@@ -19,46 +19,16 @@ const start = (t: Template) => ({ name: t.name, code: t.code ?? "", draft: toDra
  * is a draft until it is published.
  */
 export function TemplateEditor({ template: loaded, workflows, ...places }: Places & { template: Template; workflows: Named[] }) {
-  const router = useRouter();
-  const [template, setTemplate] = useState(loaded); // as the server knows it
-  const [form, setForm] = useState(() => start(loaded));
-  const [dirty, setDirty] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const path = `/document-templates/${loaded.id}`;
+  const editor = useDraft(loaded, path, start);
+  const { item: template, form, edit } = editor;
   const [opened, setOpened] = useState(0); // the field that was just added
   const uid = useRef(1000);
   const element = useRef<HTMLFormElement>(null);
-  const publishing = useRef<HTMLDialogElement>(null);
   const { draft } = form;
   const keys = template.keys ?? {};
-  const path = `/document-templates/${template.id}`;
 
-  useEffect(() => {
-    if (!dirty) {
-      return;
-    }
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
-    const askLink = (event: MouseEvent) => {
-      const link = (event.target as Element).closest?.("a[href]");
-      if (link && !window.confirm("Leave without saving your changes?")) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    };
-    window.addEventListener("beforeunload", ask);
-    document.addEventListener("click", askLink, true);
-    return () => {
-      window.removeEventListener("beforeunload", ask);
-      document.removeEventListener("click", askLink, true);
-    };
-  }, [dirty]);
-
-  function edit(change: Partial<typeof form>) {
-    setForm((all) => ({ ...all, ...change }));
-    setDirty(true);
-    setResult(null);
-  }
-  const editDraft = (change: Partial<Draft>) => edit({ draft: { ...draft, ...change } });
+  const editDraft = (change: Partial<Draft>) => edit((all) => ({ draft: { ...all.draft, ...change } }));
   const editField = (id: number, change: Partial<Editing>) => editDraft({ fields: draft.fields.map((f) => (f.uid === id ? { ...f, ...change } : f)) });
 
   function add() {
@@ -79,62 +49,25 @@ export function TemplateEditor({ template: loaded, workflows, ...places }: Place
     editDraft({ fields: draft.fields.filter((f) => f.uid !== id).map((f) => (f.show_if?.uid === id ? { ...f, show_if: null } : f)) });
   }
 
-  /** Does the steps one after the other and then shows what the server has made of them. */
-  async function run(done: string, ...steps: ((revision: number) => [method: string, path: string, body: object])[]) {
-    if (busy) {
-      return;
-    }
-    setBusy(true);
-    setResult(null);
-    let problem: string | undefined;
-    let worked = 0;
-    while (worked < steps.length && (problem = (await call(...steps[worked]!(template.revision + worked))).problem) === undefined) {
-      worked++;
-    }
-    const now = await call<Template>("GET", path);
-    if (now.data && worked > 0) { // otherwise what was entered must not get lost
-      setTemplate(now.data);
-      setForm(start(now.data));
-      setDirty(false);
-    }
-    setBusy(false);
-    setResult(problem === undefined && now.data ? { ok: true, text: done } : { ok: false, text: problem ?? now.problem ?? unknownProblem });
-    router.refresh();
-  }
-
   const save = (revision: number): [string, string, object] => ["PATCH", path, { revision, name: form.name, code: form.code.trim().toUpperCase() || null, draft: toDefinition(draft, keys) }];
-  const publish = (revision: number): [string, string, object] => ["POST", `${path}/publish`, { revision }];
 
   function onSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
-    void run("Draft saved.", save);
+    void editor.run("Draft saved.", save);
   }
 
-  function askToPublish() {
-    // A closed field cannot tell what is wrong with it.
-    element.current?.querySelectorAll("details").forEach((d) => (d.open ||= d.querySelector(":invalid") !== null));
-    if (element.current?.reportValidity()) {
-      publishing.current?.showModal();
-    }
-  }
-
-  const open = template.has_draft || dirty;
   return (
     <>
-      <div className={styles.status}>
-        {template.version === null ? <span className={styles.mark}>Not published yet</span> : <span className={styles.mark}>Version {template.version} is in use</span>}
-        {template.version !== null && open && <span className={styles.mark}>Has unpublished changes</span>}
-        {!template.active && <span className={styles.mark} data-tone="bad">Switched off</span>}
-      </div>
+      <DraftStatus editor={editor} />
       <div className={styles.sheets}>
         <form ref={element} onSubmit={onSubmit} className={styles.form} onInvalidCapture={(event) => (event.target as Element).closest("details")?.setAttribute("open", "")}>
           <label className={styles.field}>
             Name
-            <input value={form.name} onChange={(event) => edit({ name: event.target.value })} required maxLength={200} autoComplete="off" />
+            <input value={form.name} onChange={(event) => edit(() => ({ name: event.target.value }))} required maxLength={200} autoComplete="off" />
           </label>
           <label className={styles.field}>
             Code in document numbers (optional)
-            <input value={form.code} onChange={(event) => edit({ code: event.target.value })} maxLength={10} pattern="[A-Za-z0-9]+" title="Letters and digits" autoComplete="off" />
+            <input value={form.code} onChange={(event) => edit(() => ({ code: event.target.value }))} maxLength={10} pattern="[A-Za-z0-9]+" title="Letters and digits" autoComplete="off" />
             <small className={styles.hint}>Used where the format in the settings says {"{template}"}. Name and code count as soon as you save.</small>
           </label>
           <label className={styles.field}>
@@ -183,39 +116,19 @@ export function TemplateEditor({ template: loaded, workflows, ...places }: Place
           </ol>
           <button type="button" className={styles.quiet} onClick={add}>Add a field</button>
 
-          <div className={styles.actions}>
-            <button className={styles.primary} aria-disabled={busy}>Save draft</button>
-            {open && <button type="button" className={styles.quiet} aria-disabled={busy} onClick={askToPublish}>Publish</button>}
-            {template.version !== null && !dirty && (
-              <button type="button" className={styles.quiet} aria-disabled={busy} onClick={() => void run(template.active ? "Switched off. Nobody can choose it for new documents." : "Switched on.", (revision) => ["PATCH", path, { revision, active: !template.active }])}>
-                {template.active ? "Switch off" : "Switch on"}
-              </button>
-            )}
-          </div>
-          <p role="status" className={result?.ok === false ? styles.problem : styles.done}>{result?.text}</p>
+          <DraftActions
+            editor={editor}
+            save={save}
+            check={() => reportAll(element)}
+            effect="New documents use it from now on. Documents that exist already keep their version."
+            off="Switched off. Nobody can choose it for new documents."
+          />
         </form>
         <section aria-labelledby="preview" className={styles.preview}>
           <h2 id="preview">What people fill in</h2>
           <FormPreview key={template.revision} definition={toDefinition(draft, keys)} {...places} />
         </section>
       </div>
-      <dialog ref={publishing} className={styles.dialog} aria-label="Publish this version?">
-        <h2>Publish this version?</h2>
-        <p>New documents use it from now on. Documents that exist already keep their version. A published version can never be changed, only followed by another one.</p>
-        <div className={styles.actions}>
-          <button
-            type="button"
-            className={styles.primary}
-            onClick={() => {
-              publishing.current?.close();
-              void run("Published.", ...(dirty ? [save, publish] : [publish]));
-            }}
-          >
-            Publish
-          </button>
-          <button type="button" className={styles.quiet} onClick={() => publishing.current?.close()}>Cancel</button>
-        </div>
-      </dialog>
     </>
   );
 }
