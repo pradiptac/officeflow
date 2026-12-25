@@ -25,6 +25,8 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/staging"
+	"github.com/pradiptac/officeflow/services/dms/internal/tags"
+	"github.com/pradiptac/officeflow/services/dms/internal/templates"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
 
@@ -83,7 +85,7 @@ func run() error {
 
 	org := organization.New(db, cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
 	uploads := files.New(db, area, files.NewPlatforms(cfg.RealmsURL, cfg.FileKeys), cfg.MaxUpload, log)
-	docs := documents.New(db, uploads)
+	docs := slices.Concat(documents.New(db, uploads).Routes(), templates.New(db).Routes(), tags.New(db).Routes())
 	users := identity.New(db, tenancy.NewDirectory(db, cfg.BaseURL), cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
 	public := newServer(cfg.ListenAddr, httpapi.NewHandler(log, users.Guard, routes(monitor, users, org, uploads, docs)))
 	internal := newServer(cfg.InternalAddr, health.Handler(monitor))
@@ -121,8 +123,8 @@ func newServer(addr string, h http.Handler) *http.Server {
 }
 
 // routes must match api/openapi/openapi.yaml; a test compares them.
-func routes(m *health.Monitor, users *identity.Service, org *organization.Service, uploads *files.Service, docs *documents.Service) []httpapi.Route {
-	return append(slices.Concat(users.Routes(), org.Routes(), uploads.Routes(), docs.Routes()), httpapi.Route{
+func routes(m *health.Monitor, users *identity.Service, org *organization.Service, uploads *files.Service, docs []httpapi.Route) []httpapi.Route {
+	return append(slices.Concat(users.Routes(), org.Routes(), uploads.Routes(), docs), httpapi.Route{
 		Pattern: "GET /api/v1/system/status", Access: httpapi.Public,
 		Handler: func(w http.ResponseWriter, _ *http.Request) error {
 			// Only the overall state: which services run behind it is nobody's business.

@@ -26,6 +26,7 @@ type Settings struct {
 const (
 	defaultFormat = "{company}/{department}/{year}/{sequence}"
 	noDepartment  = "GEN" // code of documents without a department, or without a code anywhere above
+	noTemplate    = "DOC" // code of documents without a template, or whose template has no code
 )
 
 func settings(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) (s Settings, err error) {
@@ -59,9 +60,9 @@ func (s Settings) check() error {
 	seen := map[string]bool{}
 	for _, p := range placeholder.FindAllString(s.NumberFormat, -1) {
 		switch p {
-		case "{company}", "{department}", "{year}", "{financial_year}", "{sequence}":
+		case "{company}", "{department}", "{template}", "{year}", "{financial_year}", "{sequence}":
 		default:
-			return httpapi.Invalid("The number format can use {company}, {department}, {year}, {financial_year} and {sequence}.")
+			return httpapi.Invalid("The number format can use {company}, {department}, {template}, {year}, {financial_year} and {sequence}.")
 		}
 		if seen[p] {
 			return httpapi.Invalid("The number format can use " + p + " only once.")
@@ -79,10 +80,10 @@ func (s Settings) check() error {
 	return nil
 }
 
-// series returns the number for a department and a moment, with # in place of the sequence.
-func (s Settings) series(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, department *uuid.UUID, at time.Time) (string, error) {
+// series returns the number for a department, a template and a moment, with # in place of the sequence.
+func (s Settings) series(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, department, template *uuid.UUID, at time.Time) (string, error) {
 	var year, month int
-	var code *string
+	var code, kind *string
 	err := tx.QueryRow(ctx, `
 		WITH RECURSIVE place AS (
 			SELECT parent_id, code, 0 AS distance FROM departments WHERE tenant_id = $1 AND id = $2
@@ -90,15 +91,19 @@ func (s Settings) series(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, depar
 			SELECT d.parent_id, d.code, p.distance + 1 FROM departments d JOIN place p ON d.id = p.parent_id WHERE d.tenant_id = $1
 		), today AS (SELECT $4::timestamptz AT TIME ZONE $3 AS t)
 		SELECT extract(year FROM t)::int, extract(month FROM t)::int,
-			(SELECT code FROM place WHERE code IS NOT NULL ORDER BY distance LIMIT 1) FROM today`,
-		tenant, department, s.TimeZone, at).Scan(&year, &month, &code)
+			(SELECT code FROM place WHERE code IS NOT NULL ORDER BY distance LIMIT 1),
+			(SELECT code FROM document_templates WHERE tenant_id = $1 AND id = $5) FROM today`,
+		tenant, department, s.TimeZone, at, template).Scan(&year, &month, &code, &kind)
 	if err != nil {
 		return "", err
 	}
 	if code == nil {
 		code = new(noDepartment)
 	}
-	return strings.NewReplacer("{company}", s.CompanyCode, "{department}", *code, "{year}", fmt.Sprint(year),
+	if kind == nil {
+		kind = new(noTemplate)
+	}
+	return strings.NewReplacer("{company}", s.CompanyCode, "{department}", *code, "{template}", *kind, "{year}", fmt.Sprint(year),
 		"{financial_year}", financialYear(year, month, s.FinancialYearStart), "{sequence}", "#").Replace(s.NumberFormat), nil
 }
 
@@ -119,12 +124,12 @@ func numbered(series string, sequence int64) string {
 
 // nextNumber takes the next number of a series. The row of the counter stays locked until
 // the document is saved, so numbers have no gaps and nobody gets the same one.
-func nextNumber(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, department *uuid.UUID) (string, error) {
+func nextNumber(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, department, template *uuid.UUID) (string, error) {
 	s, err := settings(ctx, tx, tenant)
 	if err != nil {
 		return "", err
 	}
-	series, err := s.series(ctx, tx, tenant, department, time.Now())
+	series, err := s.series(ctx, tx, tenant, department, template, time.Now())
 	if err != nil {
 		return "", err
 	}
@@ -149,7 +154,7 @@ type settingsView struct {
 }
 
 func (c call) view(s Settings) (settingsView, error) {
-	series, err := s.series(c, c.Tx, c.tenant, nil, time.Now())
+	series, err := s.series(c, c.Tx, c.tenant, nil, nil, time.Now())
 	return settingsView{s, numbered(series, 1)}, err
 }
 

@@ -17,7 +17,7 @@ func TestYearInTheTimeZone(t *testing.T) {
 	for zone, want := range map[string]string{"UTC": "2026/2026-27/#", "Asia/Kolkata": "2027/2026-27/#", "America/New_York": "2026/2026-27/#"} {
 		s := Settings{NumberFormat: "{year}/{financial_year}/{sequence}", TimeZone: zone, FinancialYearStart: 4}
 		err := d.App(t, 1).InTenant(t.Context(), tenant, func(tx pgx.Tx) error {
-			got, err := s.series(t.Context(), tx, tenant, nil, at)
+			got, err := s.series(t.Context(), tx, tenant, nil, nil, at)
 			if got != want {
 				t.Errorf("%s: got %s, want %s", zone, got, want)
 			}

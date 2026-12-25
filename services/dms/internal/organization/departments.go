@@ -226,7 +226,7 @@ func (s *Service) deleteDepartment(w http.ResponseWriter, r *http.Request) error
 		return c.audit("department.deleted", "department", id, nil)
 	})
 	if postgres.StillReferenced(err) {
-		return conflict("DEPARTMENT_IN_USE", "Move or remove its documents (also those in the trash), departments, members and roles first.")
+		return conflict("DEPARTMENT_IN_USE", "Move or remove its documents (also those in the trash), departments, members, roles and tags first.")
 	}
 	return noContent(w, err)
 }

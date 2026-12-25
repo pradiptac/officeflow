@@ -335,6 +335,29 @@ check((apart, shared, load(first, user)) == (404, 204, (200, b"second")) and get
       "somebody it is shared with finds and loads it", (apart, shared))
 share = get(a, f"{here}/shares")[1]["shares"][0]["id"]
 check(a.api("smoke-a", "DELETE", f"/documents{here}/shares/{share}")[0] == 204 and get(user, here)[0] == 404 and load(first, user)[0] == 404, "and no longer when the sharing stops")
+
+print("\n## Templates and tags")
+key = str(time.time_ns())
+kind = a.api("smoke-a", "POST", "/document-templates", {"name": f"Invoice {key}", "code": "INV"})[1]
+fields = [{"key": "amount", "label": "Amount", "type": "currency", "currency": "EUR", "decimals": 2, "required": True}]
+publish = lambda revision, fields: (a.api("smoke-a", "PATCH", f"/document-templates/{kind['id']}", {"revision": revision, "draft": {"fields": fields}})[0],
+                                    a.api("smoke-a", "POST", f"/document-templates/{kind['id']}/publish", {"revision": revision + 1})[1])
+check(publish(1, fields) == (204, {"version": 1}) and kind["id"] in str(user.api("smoke-a", "GET", "/document-templates")[1])
+      and user.api("smoke-a", "POST", "/document-templates", {"name": "x"})[0] == 403, "an administrator publishes a template that everybody can use")
+word = a.api("smoke-a", "POST", "/tags", {"name": f"Bill {key}", "synonyms": [f"Receipt {key}"]})[1]["id"]
+check([t["id"] for t in user.api("smoke-a", "GET", "/tags/suggestions?" + urllib.parse.urlencode({"q": f"receipt {key}"}))[1]["tags"]] == [word], "a synonym finds the tag")
+ticket = a.api("smoke-a", "POST", "/uploads", {"name": "bill.pdf", "size": 4}, {"Idempotency-Key": str(uuid.uuid4())})[1]["id"]
+sent[ticket] = b"bill"
+wish = {"upload_id": ticket, "template_id": kind["id"], "tags": [word], "fields": {"amount": "a lot"}}
+wrong = a.api("smoke-a", "POST", "/documents", wish)
+wish["fields"]["amount"] = "12.5"
+right = a.api("smoke-a", "POST", "/documents", wish)[0]
+newer = publish(3, fields + [{"key": "due", "label": "Due", "type": "date", "required": True}])
+put(ticket)
+bill = get(a, "/" + settle(ticket)["document_id"])[1]
+check((wrong[0], right, newer) == (400, 202, (204, {"version": 2})) and "Amount" in wrong[1]["error"]["message"], "wrong values are refused with the name of the field", (wrong, right, newer))
+check(bill["fields"] == {"amount": "12.50"} and [t["id"] for t in bill["tags"]] == [word] and (bill["template"]["version"], bill["template"]["latest"]) == (1, 2),
+      "the worker registers fields and tags with the version that was chosen", bill)
 first = settle(upload(os.urandom(8 << 20), "Bericht.pdf"))  # with one version, for the checks below
 
 print("\n## Quota and daily check")

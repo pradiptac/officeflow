@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -23,6 +22,8 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/text"
+	"github.com/pradiptac/officeflow/services/dms/internal/tags"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
 
@@ -94,24 +95,30 @@ type person struct {
 
 // Document is what a person sees in lists and on the page of a document.
 type Document struct {
-	ID             uuid.UUID   `json:"id"`
-	Number         string      `json:"number"`
-	Title          string      `json:"title"`
-	Description    string      `json:"description"`
-	Classification string      `json:"classification"`
-	Department     *department `json:"department"`
-	Owner          person      `json:"owner"`
-	CreatedAt      time.Time   `json:"created_at"`
-	UpdatedAt      time.Time   `json:"updated_at"`
-	DeletedAt      *time.Time  `json:"deleted_at"`
-	Revision       int         `json:"revision"`
-	Version        Version     `json:"version"` // the current one
+	ID             uuid.UUID  `json:"id"`
+	Number         string     `json:"number"`
+	Title          string     `json:"title"`
+	Description    string     `json:"description"`
+	Classification string     `json:"classification"`
+	Department     *named     `json:"department"`
+	Owner          person     `json:"owner"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+	DeletedAt      *time.Time `json:"deleted_at"`
+	Revision       int        `json:"revision"`
+	Version        Version    `json:"version"` // the current one
+	Template       *template  `json:"template"`
+	Tags           []named    `json:"tags"`
+	// Only for a single document. References are the names of what the fields point to;
+	// one is missing if it no longer exists or if the user may not see that document.
+	Fields     map[string]any       `json:"fields,omitempty"`
+	References map[uuid.UUID]string `json:"references,omitempty"`
 	// For the website, to show only what works. Every request is checked again.
 	CanEdit   bool `json:"can_edit"`
 	CanManage bool `json:"can_manage"`
 }
 
-type department struct {
+type named struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
 }
@@ -153,10 +160,15 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 	manage := may[access.ManageDocuments]
 	rows, err := c.Query(c, `
 		SELECT d.id, d.number, d.title, d.description, d.classification, d.department_id, p.name, d.owner_id, coalesce(nullif(o.display_name, ''), o.email),
-			d.created_at, d.updated_at, d.deleted_at, d.revision, `+may[access.EditDocuments]+`, `+manage+`, `+versionColumns+`
+			d.created_at, d.updated_at, d.deleted_at, d.revision, `+may[access.EditDocuments]+`, `+manage+`,
+			d.template_id, t.name, d.template_version, t.current_version, d.fields,
+			(SELECT coalesce(json_agg(json_build_object('id', x.tag_id, 'name', n.name) ORDER BY lower(n.name)), '[]') FROM document_tags x
+				JOIN tag_names n ON n.tenant_id = x.tenant_id AND n.tag_id = x.tag_id AND n.main WHERE x.tenant_id = d.tenant_id AND x.document_id = d.id),
+			`+versionColumns+`
 		FROM documents d
 		JOIN users o ON o.tenant_id = d.tenant_id AND o.id = d.owner_id
 		LEFT JOIN departments p ON p.tenant_id = d.tenant_id AND p.id = d.department_id
+		LEFT JOIN document_templates t ON t.tenant_id = d.tenant_id AND t.id = d.template_id
 		JOIN document_versions v ON v.tenant_id = d.tenant_id AND v.document_id = d.id AND v.number = d.current_version
 		`+versionJoins+`
 		WHERE d.tenant_id = $1 AND `+may[access.ViewDocuments]+` AND (d.deleted_at IS NULL OR `+manage+`) AND `+filter, args...)
@@ -164,13 +176,18 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (d Document, err error) {
-		var dep *uuid.UUID
-		var name *string
+		var dep, kind *uuid.UUID
+		var name, kindName *string
+		var version, latest *int
 		err = row.Scan(append([]any{&d.ID, &d.Number, &d.Title, &d.Description, &d.Classification, &dep, &name, &d.Owner.ID, &d.Owner.Name,
-			&d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Revision, &d.CanEdit, &d.CanManage}, d.Version.fields()...)...)
+			&d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Revision, &d.CanEdit, &d.CanManage,
+			&kind, &kindName, &version, &latest, &d.Fields, &d.Tags}, d.Version.fields()...)...)
 		d.Version.Preview, _ = preview(d.Version.MediaType)
 		if dep != nil {
-			d.Department = &department{*dep, *name}
+			d.Department = &named{*dep, *name}
+		}
+		if kind != nil {
+			d.Template = &template{ID: *kind, Name: *kindName, Version: *version, Latest: *latest}
 		}
 		return d, err
 	})
@@ -228,6 +245,14 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return httpapi.Invalid("trash must be true or false.")
 	}
+	template, err := httpapi.QueryID(r, "template")
+	if err != nil {
+		return err
+	}
+	tag, err := httpapi.QueryID(r, "tag")
+	if err != nil {
+		return err
+	}
 	shared := `true`
 	switch q.Get("shared") {
 	case "":
@@ -252,20 +277,29 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 		// The IDs grow with time, so this is "newest first".
 		found, err = c.find(`d.deleted_at IS `+deleted+` AND ($2::uuid IS NULL OR d.id < $2) AND ($3::uuid IS NULL OR d.department_id = $3)
 			AND ($4::uuid IS NULL OR d.owner_id = $4) AND ($5 = '' OR strpos(lower(d.title), lower($5)) > 0 OR strpos(lower(d.number), lower($5)) > 0)
-			AND $7::uuid IS NOT NULL AND `+shared+` ORDER BY d.id DESC LIMIT $6`, last, department, owner, strings.TrimSpace(q.Get("q")), limit+1, c.user)
+			AND ($8::uuid IS NULL OR d.template_id = $8) AND ($9::uuid IS NULL OR d.id IN (SELECT document_id FROM document_tags WHERE tenant_id = $1 AND tag_id = $9))
+			AND $7::uuid IS NOT NULL AND `+shared+` ORDER BY d.id DESC LIMIT $6`, last, department, owner, strings.TrimSpace(q.Get("q")), limit+1, c.user, template, tag)
 		return err
 	})
 	if err != nil {
 		return err
 	}
 	found, next := httpapi.Cut(found, limit, func(d Document) string { return d.ID.String() })
+	for i := range found {
+		found[i].Fields = nil
+	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"documents": found, "next_cursor": next})
 	return nil
 }
 
 func (s *Service) get(w http.ResponseWriter, r *http.Request) (err error) {
 	var d Document
-	if err := s.in(r, func(c call) error { d, err = c.document(r); return err }); err != nil {
+	if err := s.in(r, func(c call) error {
+		if d, err = c.document(r); err != nil {
+			return err
+		}
+		return c.explain(&d)
+	}); err != nil {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, d)
@@ -388,6 +422,9 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 		Classification *string
 		DepartmentID   optional[uuid.UUID] `json:"department_id"`
 		OwnerID        *uuid.UUID          `json:"owner_id"`
+		Tags           *[]uuid.UUID
+		TemplateID     optional[uuid.UUID] `json:"template_id"`
+		Fields         map[string]json.RawMessage
 	}
 	if err := httpapi.ReadJSON(w, r, &in); err != nil {
 		return err
@@ -417,6 +454,11 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 			if text != d.Description {
 				changes["description"] = "changed" // too long for the audit log
 				d.Description = text
+			}
+		}
+		if in.TemplateID.set || in.Fields != nil {
+			if err := c.changeFields(&d, in.TemplateID, in.Fields, changes); err != nil {
+				return err
 			}
 		}
 		if len(changes) > 0 && !d.CanEdit {
@@ -455,16 +497,37 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 		if len(changes) > edits && !d.CanManage {
 			return errForbidden
 		}
+		var add, remove []uuid.UUID
+		if in.Tags != nil {
+			if add, remove, err = tags.Difference(c, c.Tx, c.tenant, c.user, place, ids(d.Tags), *in.Tags); err != nil {
+				return err
+			}
+			if len(add)+len(remove) > 0 {
+				if !d.CanEdit {
+					return errForbidden
+				}
+				changes["tags"] = map[string]any{"added": add, "removed": remove}
+			}
+		}
 		if len(changes) == 0 {
 			return nil
 		}
-		tag, err := c.Exec(c, `UPDATE documents SET title = $4, description = $5, classification = $6, department_id = $7, owner_id = $8, revision = revision + 1, updated_at = now()
-			WHERE tenant_id = $1 AND id = $2 AND revision = $3 AND deleted_at IS NULL`, c.tenant, d.ID, in.Revision, d.Title, d.Description, d.Classification, place, d.Owner.ID)
+		kind, version := d.Template.pin()
+		tag, err := c.Exec(c, `UPDATE documents SET title = $4, description = $5, classification = $6, department_id = $7, owner_id = $8,
+				template_id = $9, template_version = $10, fields = $11, revision = revision + 1, updated_at = now()
+			WHERE tenant_id = $1 AND id = $2 AND revision = $3 AND deleted_at IS NULL`,
+			c.tenant, d.ID, in.Revision, d.Title, d.Description, d.Classification, place, d.Owner.ID, kind, version, d.Fields)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			return errChanged
+		}
+		if err := tags.Remove(c, c.Tx, c.tenant, d.ID, remove); err != nil {
+			return err
+		}
+		if err := tags.Add(c, c.Tx, c.tenant, d.ID, add); err != nil {
+			return err
 		}
 		// Owners need no share. An old one would come back to life when they give the document away.
 		if _, err := c.Exec(c, `DELETE FROM document_shares WHERE tenant_id = $1 AND document_id = $2 AND user_id = $3`, c.tenant, d.ID, d.Owner.ID); err != nil {
@@ -547,20 +610,20 @@ func checkClassification(v string) error {
 }
 
 func cleanTitle(title string) (string, error) {
-	title = strings.TrimSpace(title)
-	if title == "" || len([]rune(title)) > 500 || strings.ContainsFunc(title, func(r rune) bool { return !unicode.IsPrint(r) }) {
+	title, ok := text.Line(title, 500)
+	if !ok || title == "" {
 		return "", httpapi.Invalid("The title must have 1 to 500 visible characters.")
 	}
 	return title, nil
 }
 
 // cleanText accepts several lines.
-func cleanText(text string, longest int, what string) (string, error) {
-	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
-	if len([]rune(text)) > longest || strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsPrint(r) && r != '\n' && r != '\t' }) {
+func cleanText(s string, longest int, what string) (string, error) {
+	s, ok := text.Lines(s, longest)
+	if !ok {
 		return "", httpapi.Invalid(what + " can have up to " + strconv.Itoa(longest) + " visible characters.")
 	}
-	return text, nil
+	return s, nil
 }
 
 // titleOf turns the name of a file into a title.

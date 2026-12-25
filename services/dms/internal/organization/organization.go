@@ -9,8 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"strings"
-	"unicode"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -22,6 +20,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/text"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
 
@@ -155,8 +154,8 @@ func (c call) must(sql string, args ...any) error {
 
 // cleanName accepts what people call things and refuses invisible characters.
 func cleanName(name string) (string, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || len([]rune(name)) > 200 || strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) {
+	name, ok := text.Line(name, 200)
+	if !ok || name == "" {
 		return "", httpapi.Invalid("The name must have 1 to 200 visible characters.")
 	}
 	return name, nil

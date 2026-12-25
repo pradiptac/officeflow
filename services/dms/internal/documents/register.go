@@ -2,6 +2,7 @@ package documents
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"uuid"
@@ -11,6 +12,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/tags"
 )
 
 // request says what an upload shall become. The columns of document_requests have the same order.
@@ -25,9 +27,13 @@ type request struct {
 	Classification string
 	Department     *uuid.UUID
 	Owner          uuid.UUID
+	Template       *uuid.UUID
+	Version        *int // of the template
+	Fields         map[string]any
+	Tags           []uuid.UUID
 }
 
-const requestColumns = `upload_id, user_id, name, document_id, comment, title, description, classification, department_id, owner_id`
+const requestColumns = `upload_id, user_id, name, document_id, comment, title, description, classification, department_id, owner_id, template_id, template_version, fields, tags`
 
 // Registered tells what became of an upload.
 type Registered struct {
@@ -44,6 +50,9 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 		Classification string
 		DepartmentID   *uuid.UUID `json:"department_id"`
 		OwnerID        *uuid.UUID `json:"owner_id"`
+		TemplateID     *uuid.UUID `json:"template_id"`
+		Fields         map[string]json.RawMessage
+		Tags           []uuid.UUID
 	}
 	if err := httpapi.ReadJSON(w, r, &in); err != nil {
 		return err
@@ -71,7 +80,22 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 				return q, err
 			}
 		}
-		return q, c.mayCreateIn(q.Department)
+		if err := c.mayCreateIn(q.Department); err != nil {
+			return q, err
+		}
+		q.Fields = map[string]any{}
+		if in.TemplateID != nil {
+			kind, values, err := c.fill(*in.TemplateID, in.Fields, nil)
+			if err != nil {
+				return q, err
+			}
+			q.Template, q.Version = kind.pin()
+			q.Fields = values
+		} else if len(in.Fields) > 0 {
+			return q, httpapi.Invalid("Without a template there are no fields.")
+		}
+		q.Tags, _, err = tags.Difference(c, c.Tx, c.tenant, c.user, q.Department, nil, in.Tags)
+		return q, err
 	})
 }
 
@@ -91,7 +115,7 @@ func (s *Service) addVersion(w http.ResponseWriter, r *http.Request) error {
 		if !d.CanEdit {
 			return q, errForbidden
 		}
-		q = request{Document: &d.ID, Owner: d.Owner.ID}
+		q = request{Document: &d.ID, Owner: d.Owner.ID, Fields: map[string]any{}}
 		q.Comment, err = cleanText(in.Comment, 1000, "The comment")
 		return q, err
 	})
@@ -133,11 +157,15 @@ func (s *Service) accept(w http.ResponseWriter, r *http.Request, upload uuid.UUI
 		if !u.Pending() {
 			return errUploadEnded
 		}
+		if q.Tags == nil {
+			q.Tags = []uuid.UUID{}
+		}
 		status = http.StatusAccepted
-		_, err = c.Exec(c, `INSERT INTO document_requests (tenant_id, `+requestColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		_, err = c.Exec(c, `INSERT INTO document_requests (tenant_id, `+requestColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 			ON CONFLICT (tenant_id, upload_id) DO UPDATE SET document_id = excluded.document_id, comment = excluded.comment, title = excluded.title, description = excluded.description,
-				classification = excluded.classification, department_id = excluded.department_id, owner_id = excluded.owner_id`,
-			c.tenant, q.Upload, q.User, q.Name, q.Document, q.Comment, q.Title, q.Description, q.Classification, q.Department, q.Owner)
+				classification = excluded.classification, department_id = excluded.department_id, owner_id = excluded.owner_id,
+				template_id = excluded.template_id, template_version = excluded.template_version, fields = excluded.fields, tags = excluded.tags`,
+			c.tenant, q.Upload, q.User, q.Name, q.Document, q.Comment, q.Title, q.Description, q.Classification, q.Department, q.Owner, q.Template, q.Version, q.Fields, q.Tags)
 		return err
 	})
 	if err != nil {
@@ -178,16 +206,20 @@ func register(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, q request, file 
 	} else {
 		d.ID = uuid.NewV7()
 		var err error
-		if d.Number, err = nextNumber(ctx, tx, tenant, q.Department); err != nil {
+		if d.Number, err = nextNumber(ctx, tx, tenant, q.Department, q.Template); err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO documents (id, tenant_id, number, title, description, classification, department_id, owner_id, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-			d.ID, tenant, d.Number, q.Title, q.Description, q.Classification, q.Department, q.Owner, q.User); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO documents (id, tenant_id, number, title, description, classification, department_id, owner_id, created_by, template_id, template_version, fields)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+			d.ID, tenant, d.Number, q.Title, q.Description, q.Classification, q.Department, q.Owner, q.User, q.Template, q.Version, q.Fields); err != nil {
 			return nil, err
 		}
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO document_versions (tenant_id, document_id, number, file_id, name, comment, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		tenant, d.ID, d.Version, file, q.Name, q.Comment, q.User); err != nil {
+		return nil, err
+	}
+	if err := tags.Add(ctx, tx, tenant, d.ID, q.Tags); err != nil {
 		return nil, err
 	}
 	return &d, audit.Write(ctx, tx, audit.Event{Tenant: tenant, Actor: audit.User(q.User), Action: action, ResourceType: "document", ResourceID: d.ID.String(),

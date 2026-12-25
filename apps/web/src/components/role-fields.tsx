@@ -10,6 +10,8 @@ const names: Record<string, string> = {
   "documents.view": "See all documents, also confidential ones",
   "documents.edit": "Edit documents and add new versions",
   "documents.manage": "Move, hand over, classify, delete and restore documents",
+  "templates.manage": "Create templates and publish new versions",
+  "tags.manage": "Create, change, merge and delete tags",
   "settings.manage": "Change how documents are numbered",
   "storage.view": "See used storage, and the names of all infected and damaged files",
 };

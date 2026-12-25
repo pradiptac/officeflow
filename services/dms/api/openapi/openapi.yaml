@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.7.0
+  version: 0.8.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -374,6 +374,8 @@ paths:
         - { name: shared, in: query, description: "with_me: documents of others that are shared with the user; by_me: documents that the user has shared", schema: { enum: [with_me, by_me] } }
         - { name: department, in: query, description: "Only this department, without those below it", schema: { type: string, format: uuid } }
         - { name: q, in: query, description: Part of the title or number, schema: { type: string } }
+        - { name: template, in: query, description: Only documents of this template, schema: { type: string, format: uuid } }
+        - { name: tag, in: query, description: Only documents with this tag, schema: { type: string, format: uuid } }
         - { name: trash, in: query, description: "true: only documents in the trash that the user may restore", schema: { type: boolean, default: false } }
       responses:
         "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/DocumentPage" } } } }
@@ -400,6 +402,9 @@ paths:
                 classification: { enum: [internal, confidential], default: internal }
                 department_id: { type: [string, "null"], format: uuid }
                 owner_id: { type: [string, "null"], format: uuid, description: By default the user }
+                template_id: { type: [string, "null"], format: uuid, description: The document gets the current version of this template and keeps it }
+                fields: { $ref: "#/components/schemas/Values" }
+                tags: { type: array, maxItems: 50, items: { type: string, format: uuid } }
       responses:
         "200": { description: It was registered before, content: { application/json: { schema: { $ref: "#/components/schemas/Registered" } } } }
         "201": { description: Registered, content: { application/json: { schema: { $ref: "#/components/schemas/Registered" } } } }
@@ -418,7 +423,7 @@ paths:
       operationId: changeDocument
       summary: Change details
       description: |
-        Title and description need documents.edit, the rest documents.manage, and another
+        Title, description, template, fields and tags need documents.edit, the rest documents.manage, and another
         department also documents.create there. The number never changes.
       requestBody:
         required: true
@@ -434,6 +439,9 @@ paths:
                 classification: { enum: [internal, confidential] }
                 department_id: { type: [string, "null"], format: uuid }
                 owner_id: { type: string, format: uuid }
+                template_id: { type: [string, "null"], format: uuid, description: "Another template, or the current version of the same one, together with all fields. null removes the template and its fields" }
+                fields: { $ref: "#/components/schemas/Values", description: "Replaces all fields. Without template_id they are checked against the template version of the document" }
+                tags: { type: array, maxItems: 50, items: { type: string, format: uuid }, description: Replaces all tags }
       responses:
         "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
@@ -591,6 +599,201 @@ paths:
       operationId: unshareDocument
       summary: Stop sharing
       description: Only for people who may manage the document. It counts at once.
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/document-templates:
+    get:
+      operationId: listTemplates
+      summary: Templates for new documents
+      parameters:
+        - { name: all, in: query, description: "true: also drafts and those that are switched off; needs templates.manage", schema: { type: boolean, default: false } }
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [templates]
+                properties:
+                  templates: { type: array, items: { $ref: "#/components/schemas/Template" } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createTemplate
+      summary: Create a template with an empty draft
+      description: Needs templates.manage. Nobody else sees it before it is published.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { $ref: "#/components/schemas/Name" }
+                code: { type: [string, "null"], pattern: "^[A-Z0-9]{1,10}$", description: "{template} in document numbers" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Template" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/document-templates/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: getTemplate
+      summary: One template
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Template" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: changeTemplate
+      summary: Change a template or its draft
+      description: Needs templates.manage. A draft has no effect before it is published.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              properties:
+                revision: { type: integer, description: The one that was loaded; otherwise 409 CHANGED_MEANWHILE }
+                name: { $ref: "#/components/schemas/Name" }
+                code: { type: [string, "null"] }
+                active: { type: boolean, description: "false: not for new documents" }
+                draft: { $ref: "#/components/schemas/Definition" }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteTemplate
+      summary: Delete a template that was never published
+      description: Needs templates.manage.
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/document-templates/{id}/publish:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: publishTemplate
+      summary: Make a new version of the draft
+      description: Needs templates.manage. New documents use it; existing ones keep their version.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [revision], properties: { revision: { type: integer } } } } }
+      responses:
+        "200": { description: Published, content: { application/json: { schema: { type: object, required: [version], properties: { version: { type: integer } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/document-templates/{id}/versions/{number}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+      - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      operationId: getTemplateVersion
+      summary: A published version, which never changes
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Definition" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/tags:
+    get:
+      operationId: listTags
+      summary: Tags by name
+      parameters:
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+        - { name: q, in: query, description: Part of the name or of a synonym, schema: { type: string } }
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tags, next_cursor]
+                properties:
+                  tags: { type: array, items: { $ref: "#/components/schemas/Tag" } }
+                  next_cursor: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createTag
+      summary: Create a tag
+      description: Needs tags.manage for the department, or for the whole tenant if there is none.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                synonyms: { type: array, maxItems: 20, items: { type: string, minLength: 1, maxLength: 100 } }
+                department_id: { type: [string, "null"], format: uuid, description: Only for documents of this department and those below it }
+                restricted: { type: boolean, default: false, description: Only people who manage it can add and remove it }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string, format: uuid } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/tags/suggestions:
+    get:
+      operationId: suggestTags
+      summary: Up to 10 tags that the user can add to a document
+      parameters:
+        - { name: q, in: query, description: "Beginning or part of a tag or synonym. Without it the tags of the template come first, then those that text contains", schema: { type: string } }
+        - { name: text, in: query, description: For example the title of the document, schema: { type: string } }
+        - { name: department, in: query, description: Of the document, schema: { type: string, format: uuid } }
+        - { name: template, in: query, description: Of the document, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tags]
+                properties:
+                  tags: { type: array, items: { $ref: "#/components/schemas/Reference" } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/tags/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    patch:
+      operationId: changeTag
+      summary: Change a tag
+      description: Needs tags.manage for it. Documents keep the tag.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                synonyms: { type: array, maxItems: 20, items: { type: string }, description: Replaces all synonyms }
+                restricted: { type: boolean }
+                active: { type: boolean, description: "false: it stays where it is, but cannot be added any more" }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteTag
+      summary: Delete a tag that no document has
+      description: Needs tags.manage for it.
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/tags/{id}/merge:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: mergeTag
+      summary: Turn a tag into another one
+      description: |
+        Needs tags.manage for both. Its documents get the other tag, and its names become
+        synonyms of the other one. This cannot be undone.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [into], properties: { into: { type: string, format: uuid } } } } }
       responses:
         "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
@@ -792,7 +995,7 @@ components:
         created_at: { type: string, format: date-time }
     Document:
       type: object
-      required: [id, number, title, description, classification, department, owner, created_at, updated_at, deleted_at, revision, version, can_edit, can_manage]
+      required: [id, number, title, description, classification, department, owner, created_at, updated_at, deleted_at, revision, version, template, tags, can_edit, can_manage]
       properties:
         id: { type: string, format: uuid }
         number: { type: string, description: Unique in the tenant and never changed or used again }
@@ -811,6 +1014,21 @@ components:
         deleted_at: { type: [string, "null"], format: date-time, description: "null: not in the trash" }
         revision: { type: integer }
         version: { $ref: "#/components/schemas/Version" }
+        template:
+          type: [object, "null"]
+          required: [id, name, version, latest]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            version: { type: integer, description: The one that the document was made with }
+            latest: { type: integer }
+            fields: { type: array, items: { $ref: "#/components/schemas/Field" }, description: Only for a single document }
+        tags: { type: array, items: { $ref: "#/components/schemas/Reference" } }
+        fields: { $ref: "#/components/schemas/Values", description: Only for a single document }
+        references:
+          type: object
+          description: Names of the people, departments, groups and documents in fields, by ID. One is missing if it no longer exists or the user may not see it
+          additionalProperties: { type: string }
         can_edit: { type: boolean }
         can_manage: { type: boolean }
     DocumentPage:
@@ -819,6 +1037,81 @@ components:
       properties:
         documents: { type: array, items: { $ref: "#/components/schemas/Document" } }
         next_cursor: { type: [string, "null"], description: "null: this was the last page" }
+    Reference:
+      type: object
+      required: [id, name]
+      properties: { id: { type: string, format: uuid }, name: { type: string } }
+    Values:
+      type: object
+      description: |
+        Values by the key of the field. text, textarea, select: string. number: whole number.
+        decimal, currency: string like "12.50". date: "2026-12-31". datetime: RFC 3339.
+        multi_select: list of options. checkbox: true or false. user, department, group,
+        document: ID. null or a missing key means empty; for a new document a missing key
+        means the default.
+      additionalProperties: true
+    Template:
+      type: object
+      required: [id, name, code, active, version, has_draft, revision, updated_at, definition]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        code: { type: [string, "null"] }
+        active: { type: boolean }
+        version: { type: [integer, "null"], description: "null: never published" }
+        has_draft: { type: boolean }
+        revision: { type: integer }
+        updated_at: { type: string, format: date-time }
+        definition: { oneOf: [{ $ref: "#/components/schemas/Definition" }, { type: "null" }], description: The published version }
+        draft: { $ref: "#/components/schemas/Definition", description: Only for people who manage templates }
+        versions:
+          type: array
+          description: Only for people who manage templates
+          items:
+            type: object
+            required: [number, published_at, published_by]
+            properties: { number: { type: integer }, published_at: { type: string, format: date-time }, published_by: { type: string } }
+    Definition:
+      type: object
+      properties:
+        description: { type: string, maxLength: 1000 }
+        classification: { enum: [internal, confidential], description: Suggested for new documents }
+        tags: { type: array, maxItems: 20, items: { type: string, format: uuid }, description: Suggested for new documents }
+        fields: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Field" } }
+    Field:
+      type: object
+      required: [key, label, type]
+      properties:
+        key: { type: string, pattern: "^[a-z][a-z0-9_]{0,39}$", description: "The same in all versions. Its type can never change" }
+        label: { type: string, maxLength: 100 }
+        type: { enum: [text, textarea, number, decimal, currency, date, datetime, select, multi_select, checkbox, user, department, group, document] }
+        help: { type: string, maxLength: 300 }
+        required: { type: boolean, description: A checkbox must be ticked }
+        options: { type: array, maxItems: 200, items: { type: string, maxLength: 100 }, description: "select, multi_select" }
+        max_length: { type: integer, description: "text, textarea" }
+        pattern: { type: string, maxLength: 200, description: "text: a regular expression (RE2) for the whole value" }
+        min: { type: string, description: "number, decimal, currency, date" }
+        max: { type: string }
+        decimals: { type: integer, minimum: 0, maximum: 6, description: "decimal, currency" }
+        currency: { type: string, pattern: "^[A-Z]{3}$" }
+        default: { description: A value of this type. Not for references }
+        show_if:
+          type: object
+          description: Only shown if an earlier select, multi_select or checkbox has one of these values
+          required: [field, is]
+          properties: { field: { type: string }, is: { type: array, items: { type: string } } }
+    Tag:
+      type: object
+      required: [id, name, synonyms, department, restricted, active, can_manage, documents]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        synonyms: { type: array, items: { type: string } }
+        department: { oneOf: [{ $ref: "#/components/schemas/Reference" }, { type: "null" }], description: "null: for all documents" }
+        restricted: { type: boolean }
+        active: { type: boolean }
+        can_manage: { type: boolean }
+        documents: { type: [integer, "null"], description: How many documents have it; only for people who manage it }
     Share:
       type: object
       required: [id, kind, with, can_edit, expires_at, created_by, created_at]
@@ -838,7 +1131,7 @@ components:
         number_format:
           type: string
           maxLength: 100
-          description: "Can use {company}, {department}, {year}, {financial_year} and must use {sequence}"
+          description: "Can use {company}, {department}, {template}, {year}, {financial_year} and must use {sequence}"
           example: "{company}/{department}/{year}/{sequence}"
         time_zone: { type: string, description: Decides when a year begins, example: Europe/Berlin }
         financial_year_start: { type: integer, minimum: 1, maximum: 12, description: Month }

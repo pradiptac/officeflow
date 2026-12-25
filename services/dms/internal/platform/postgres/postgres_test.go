@@ -304,6 +304,11 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`WITH d AS (INSERT INTO documents (id, tenant_id, number, title, classification, owner_id, created_by) VALUES ($2, $1, '1', 't', 'internal', $2, $2))
 			INSERT INTO document_versions (tenant_id, document_id, number, file_id, name, created_by) VALUES ($1, $2, 1, $2, 'n', $2)`,
 		`INSERT INTO document_requests VALUES ($1, $2, $2, 'n', NULL, '', 't', '', 'internal', NULL, $2)`,
+		`INSERT INTO document_templates (id, tenant_id, name, draft) VALUES ($2, $1, 't', '{}')`,
+		`INSERT INTO document_template_versions (tenant_id, template_id, number, definition, published_by) VALUES ($1, $2, 1, '{}', $2)`,
+		`INSERT INTO tags (id, tenant_id) VALUES ($2, $1)`,
+		`INSERT INTO tag_names (tenant_id, tag_id, name, main) VALUES ($1, $2, 't', true)`,
+		`INSERT INTO document_tags (tenant_id, document_id, tag_id) VALUES ($1, $2, $2)`,
 		`INSERT INTO document_shares (id, tenant_id, document_id, user_id, can_edit, created_by) VALUES ($2, $1, $2, $2, false, $2)`,
 	} {
 		d.Exec(t, insert, b.String(), user.String())

@@ -1,9 +1,10 @@
 # Status
 
-**Current milestone:** M4, document registry and file explorer (`docs/milestones/M04-documents.md`)
+**Current milestone:** M5, templates and tags (`docs/milestones/M05-templates-and-tags.md`)
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
-M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`)
+M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
+M4, document registry and file explorer (`docs/milestones/M04-documents.md`)
 **Last updated:** 2026-12-25
 
 ## Done in M1
@@ -54,13 +55,20 @@ M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`)
 - Sharing with people, groups and departments: to view or to edit, with an optional last day
   (ADR-020). "Shared with me" and "Shared by me".
 
+## Done in M5, part A
+- Templates with fields, checked values and versions that never change; every document keeps
+  the version that it was made with (ADR-021). `{template}` in document numbers.
+- Tag library with synonyms, restricted tags, tags of departments, merging and suggestions
+  (ADR-022). Lists by template and by tag.
+- New permissions `templates.manage` and `tags.manage`. API only.
+
 ## Blockers
-- ADR-020 waits for the approval of the owner.
+- ADR-021 and ADR-022 wait for the approval of the owner.
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-M5: templates and tags, after the approval of ADR-020.
+M5, part B: pages for templates, fields and tags, after the approval of ADR-021 and ADR-022.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

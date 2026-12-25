@@ -28,6 +28,8 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/testdb"
+	"github.com/pradiptac/officeflow/services/dms/internal/tags"
+	"github.com/pradiptac/officeflow/services/dms/internal/templates"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
 
@@ -42,6 +44,7 @@ type system struct {
 }
 
 func start(t *testing.T) *system {
+	t.Parallel() // every test has its own database
 	keys, err := secret.New(strings.Repeat("s", 32))
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +55,8 @@ func start(t *testing.T) *system {
 	users := identity.New(db, tenancy.NewDirectory(db, base), base, kc.RealmsURL(), keys, log)
 	content := files.New(db, nil, files.NewPlatforms(kc.RealmsURL(), keys), 1<<20, log)
 	s.routes = documents.New(db, content).Routes()
-	s.api = httpapi.NewHandler(log, users.Guard, slices.Concat(users.Routes(), s.routes, organization.New(db, base, kc.RealmsURL(), keys, log).Routes()))
+	more := slices.Concat(templates.New(db).Routes(), tags.New(db).Routes(), organization.New(db, base, kc.RealmsURL(), keys, log).Routes())
+	s.api = httpapi.NewHandler(log, users.Guard, slices.Concat(users.Routes(), s.routes, more))
 	return s
 }
 
@@ -451,6 +455,8 @@ func TestWhoMayDoWhat(t *testing.T) {
 	beside := a.department("Beside", "", company)
 	above := a.department("Empty", "", nil)
 
+	tag, kind := a.admin.tag("a tag", nil), a.admin.template("A kind", "", `{"key": "a", "label": "A", "type": "text"}`)
+
 	people := map[string]person{"owner": a.person("owner"), "admin": a.admin, "stranger": s.tenant("other").admin}
 	add := func(name string, f func(person)) { p := a.person(name); f(p); people[name] = p }
 	add("nobody", func(person) {})
@@ -552,6 +558,11 @@ func TestWhoMayDoWhat(t *testing.T) {
 				}
 				patch(change, "title", "new "+title)
 				patch(change, "description", "new")
+				patch(change, "tags", []any{tag})
+				patch(change, "template_id", kind)
+				if change == "204" {
+					patch(change, "fields", obj{"a": "x"})
+				}
 				addition := change
 				if change == "204" {
 					addition = "201"

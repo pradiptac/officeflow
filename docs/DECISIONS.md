@@ -331,7 +331,7 @@ Numbers of one series are given one after the other, which costs some millisecon
 document. ADR-020 adds sharing with single people and groups; templates, tags and more
 fields follow in M5.
 
-## ADR-020: Sharing inside the organization — Proposed (2026-12-25)
+## ADR-020: Sharing inside the organization — Accepted (owner, 2026-12-25)
 **Decision.** Extends ADR-019.
 - *With whom.* One document with one person, one group, or the members of one department. A
   department means its own members, not those of the departments below it.
@@ -352,3 +352,51 @@ downloads and changes cannot disagree about them.
 **Consequence.** Whoever manages the members of a group also decides who reaches documents
 shared with it. Deleting a group or department ends its shares. Links for people outside the
 organization, comments and view without download follow in M8.
+
+## ADR-021: Templates and their fields — Proposed
+**Decision.** Extends ADR-019.
+- *Template.* It has a name, an optional code for document numbers (`{template}`, without a
+  template or code `DOC`), a description, a suggested classification, suggested tags and up to
+  100 fields. Whoever has the new permission `templates.manage` makes it without a programmer.
+- *Fields.* Text, long text, whole number, decimal, money, date, time, one option, several
+  options, yes or no, person, department, group, other document. A field can be required, have
+  help, a default and limits, and be shown only with certain values of an earlier field.
+- *Draft and version.* Changes are made in a draft that only people with the permission see.
+  Publishing makes a version that nobody can change, not even the program: its database role
+  has no right to. A published template cannot be deleted, only switched off.
+- *Documents keep their version.* A new version changes no existing document. Somebody who
+  may edit a document can move it to the current version; then the fields are checked again.
+- *Same key, same type.* A field that was published with one type can never get another one.
+  Otherwise old and new values could not be compared.
+- *Checking.* The server checks every value. Money and decimals are kept exactly, not as
+  floating-point numbers. Fields that are not shown are not saved. Defaults count for new
+  documents only, so nothing is filled in later without anybody noticing.
+- *References.* The person or document in a field must exist and be visible to whoever
+  chooses it. Whoever may not see the other document does not learn its title.
+- *Who fills in.* Whoever may edit a document: owner, managers, people with `documents.edit`
+  or a share to edit. Old and new values are in the audit log, long ones shortened.
+**Why.** Versions keep old documents readable and provable when the rules change. Values as
+JSON in the row of the document avoid a table per template; the definition is the schema.
+**Consequence.** Templates count for the whole tenant; departments have none of their own.
+Default workflows and retention rules join the definition when they exist (M6, M9). Searching
+by the values of fields follows in M7.
+
+## ADR-022: Tags — Proposed
+**Decision.**
+- *One common list.* Only people with the new permission `tags.manage` make tags. Managers of
+  a department have it for their department. Everybody can read the list.
+- *One word, one tag.* A name or synonym exists once per tenant, no matter how it is written
+  in capitals. Whoever types a synonym finds the tag.
+- *For departments.* A tag can belong to a department. It can then only be added to documents
+  of this department and those below it.
+- *Restricted tags* are only added and removed by those who manage them, for example
+  "Checked by finance".
+- *Changes later.* A tag that no longer fits a document, because the document moved or the tag
+  was switched off, stays on it but cannot be added again. A tag in use cannot be deleted. It
+  can be merged into another one: its documents get the other tag and its names become
+  synonyms. This cannot be undone.
+- *Tagging* needs the right to edit the document. Up to 50 tags per document.
+- *Suggestions* come from the template and from words in the title. There is no AI in it.
+**Why.** Free tags soon give "Invoice", "invoices" and "bill" for the same thing.
+**Consequence.** The names of all tags are visible to everybody in the tenant, also those of
+other departments. Do not put secrets into them.

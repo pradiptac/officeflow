@@ -4,7 +4,7 @@
 //   - A role is granted to a user or a group, for the whole tenant or for a department
 //     and everything below it, forever or until a time.
 //   - A deny grant takes the permissions of its role away and overrides every allow.
-//   - The manager of a department may manage it and the departments below it, and all documents there.
+//   - The manager of a department may manage it and the departments below it, and all documents and tags there.
 //   - The built-in administrator role has every permission.
 //   - The owner of a document may do everything with it.
 //   - The members of a department may see its documents, unless they are confidential.
@@ -29,15 +29,17 @@ const (
 	ViewDocuments     = "documents.view"   // also confidential ones
 	EditDocuments     = "documents.edit"   // title, description and new versions
 	ManageDocuments   = "documents.manage" // owner, department, classification and trash
+	ManageTemplates   = "templates.manage"
+	ManageTags        = "tags.manage"
 	ManageSettings    = "settings.manage"
 	ViewStorage       = "storage.view" // includes the names of infected and damaged files of everybody
 )
 
 // Permissions lists all of them.
-var Permissions = []string{ManageUsers, ManageDepartments, ManageGroups, ManageRoles, CreateDocuments, ViewDocuments, EditDocuments, ManageDocuments, ManageSettings, ViewStorage}
+var Permissions = []string{ManageUsers, ManageDepartments, ManageGroups, ManageRoles, CreateDocuments, ViewDocuments, EditDocuments, ManageDocuments, ManageTemplates, ManageTags, ManageSettings, ViewStorage}
 
 // What the manager of a department may do there without a role.
-var managers = []string{ManageDepartments, CreateDocuments, ViewDocuments, EditDocuments, ManageDocuments}
+var managers = []string{ManageDepartments, CreateDocuments, ViewDocuments, EditDocuments, ManageDocuments, ManageTags}
 
 // Can answers for one action. department is the one the action is about, or nil if it
 // concerns the whole tenant; then grants for single departments do not count.

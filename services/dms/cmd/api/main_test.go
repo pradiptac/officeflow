@@ -22,6 +22,8 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/organization"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/tags"
+	"github.com/pradiptac/officeflow/services/dms/internal/templates"
 )
 
 var quiet = slog.New(slog.DiscardHandler)
@@ -43,7 +45,7 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 			}
 		}
 	}
-	for _, r := range routes(health.NewMonitor(quiet, time.Second), &identity.Service{}, &organization.Service{}, &files.Service{}, &documents.Service{}) {
+	for _, r := range routes(health.NewMonitor(quiet, time.Second), &identity.Service{}, &organization.Service{}, &files.Service{}, allDocs()) {
 		served = append(served, r.Pattern)
 	}
 	slices.Sort(documented)
@@ -51,6 +53,10 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 	if !slices.Equal(documented, served) {
 		t.Fatalf("documented %v\nserved     %v", documented, served)
 	}
+}
+
+func allDocs() []httpapi.Route {
+	return slices.Concat((&documents.Service{}).Routes(), (&templates.Service{}).Routes(), (&tags.Service{}).Routes())
 }
 
 func get(t *testing.T, h http.Handler, path string) (int, map[string]any) {
@@ -86,7 +92,7 @@ func TestStatusEndpoints(t *testing.T) {
 			go m.Run(ctx, time.Hour)
 			synctest.Wait()
 			users := &identity.Service{}
-			public := httpapi.NewHandler(quiet, users.Guard, routes(m, users, &organization.Service{}, &files.Service{}, &documents.Service{}))
+			public := httpapi.NewHandler(quiet, users.Guard, routes(m, users, &organization.Service{}, &files.Service{}, allDocs()))
 
 			code, body := get(t, public, "/api/v1/system/status")
 			if code != 200 || len(body) != 1 || body["status"] != tc.status {
