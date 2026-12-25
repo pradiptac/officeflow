@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -49,8 +50,21 @@ func TestJoin(t *testing.T) {
 }
 
 func TestReader(t *testing.T) {
+	// The server may still be busy with a request that the reader has given up.
+	var lock sync.Mutex
 	status, body, got := 200, `[{"tk:content": "x"}]`, ""
+	answer := func(s int, b string) {
+		lock.Lock()
+		defer lock.Unlock()
+		status, body = s, b
+	}
+	received := func() string {
+		lock.Lock()
+		defer lock.Unlock()
+		return got
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var sent string
 		if r.URL.Path == "/rmeta/config/text" {
 			if err := r.ParseMultipartForm(1 << 20); err != nil { //nolint:gosec // our own request
 				t.Error(err)
@@ -63,8 +77,11 @@ func TestReader(t *testing.T) {
 			}
 			f, _ := file[0].Open()
 			content, _ := io.ReadAll(f)
-			got = r.FormValue("config") + " " + string(content)
+			sent = r.FormValue("config") + " " + string(content)
 		}
+		lock.Lock()
+		defer lock.Unlock()
+		got = sent
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, body)
 	}))
@@ -73,8 +90,8 @@ func TestReader(t *testing.T) {
 	read := func(content string, size int64) (Text, error) {
 		return r.Read(t.Context(), strings.NewReader(content), size, []string{"eng", "deu"})
 	}
-	if text, err := read("secret content", 14); err != nil || text.Text != "x" || got != `{"tesseract-ocr-parser":{"language":"eng+deu"}} secret content` {
-		t.Errorf("%+v %v %s", text, err, got)
+	if text, err := read("secret content", 14); err != nil || text.Text != "x" || received() != `{"tesseract-ocr-parser":{"language":"eng+deu"}} secret content` {
+		t.Errorf("%+v %v %s", text, err, received())
 	}
 	if _, err := read("short", 14); err == nil {
 		t.Error("a file that ends too early was read")
@@ -91,13 +108,13 @@ func TestReader(t *testing.T) {
 		{429, ``, true, false}, {503, `{"status": "TIMEOUT"}`, false, false}, {503, `{"status": "UNSPECIFIED_CRASH"}`, false, false}, {500, `secret`, false, false},
 		{200, `secret`, false, false}, {200, `[]`, false, false}, {422, `{"status": "TEMP_LIMIT_REACHED"}`, false, true},
 	} {
-		status, body = test.status, test.body
+		answer(test.status, test.body)
 		text, err := read("secret", 6)
 		if test.final != (err == nil && text.Problem == ProblemUnread) || test.away != errors.Is(err, ErrAway) || err != nil && strings.Contains(err.Error(), "secret") {
 			t.Errorf("%d %s: %+v %v", test.status, test.body, text, err)
 		}
 	}
-	status = 500
+	answer(500, "")
 	if r.Check(t.Context()) == nil {
 		t.Error("a broken reader was accepted")
 	}
