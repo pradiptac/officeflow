@@ -430,6 +430,40 @@ check("contract" not in str(got).lower(), "the title of a confidential document 
 check(b.api("smoke-b", "GET", "/notifications")[1]["notifications"] == [], "another tenant gets none")
 a.api("smoke-a", "POST", f"/workflow-instances/{asked}/cancel", {"reason": "enough"})
 
+print("\n## Links for people outside")
+MAILBOX = f"visitor-{key}@else.example"
+visitor = Browser()
+outside = lambda method, path, data=None: visitor.api("smoke-a", method, "/external-links" + path, data)
+until = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600))
+code, link = a.api("smoke-a", "POST", f"/documents{paper}/external-links", {"expires_at": until, "emails": [MAILBOX]})
+address, _, token = link.get("url", "").partition("#")
+check(code == 201 and address == f"http://smoke-a.{HOST}/link" and len(token) >= 52, "an administrator makes a link to a confidential document", code)
+visitor.open(address)
+check(visitor.code == 200 and "Sign in" not in visitor.body, "a visitor needs no account", visitor.code)
+code, out = outside("POST", "/open", {"token": token})
+check((code, out["needs"], out["visit"]) == (200, "email", None), "without a code the link says nothing about the document", out)
+challenge = outside("POST", "/codes", {"token": token, "email": MAILBOX})[1]["challenge"]
+text = ""
+for _ in range(80):
+    found = json.loads(http("/api/v1/search?query=" + urllib.parse.quote(f'to:"{MAILBOX}"'), MAIL)[1])["messages"]
+    if found:
+        text = json.loads(http(f"/api/v1/message/{found[0]['ID']}", MAIL)[1])["Text"]
+        break
+    time.sleep(0.25)
+digits = re.search(r"\b\d{6}\b", text)
+code, out = outside("POST", "/open", {"token": token, "challenge": challenge, "code": digits and digits.group(0)})
+check(code == 200 and out["visit"], "the worker sends the code, and with it the document opens", (code, out))
+visit = f"http://smoke-a.{HOST}/api/v1/external-links/visits/{out['visit']['id']}"
+# This client sends every cookie everywhere, a browser only to this visit.
+right = a.open(f"http://smoke-a.{HOST}/api/v1/documents{paper}/content").raw
+visitor.open(visit + "/content")
+check(visitor.code == 200 and visitor.raw == right, "the visitor gets the file", visitor.code)
+visitor.open(visit + "/content", headers={"Host": f"smoke-b.{HOST}"})
+check(visitor.code == 401, "at another tenant the visit is worth nothing", visitor.code)
+a.api("smoke-a", "DELETE", f"/documents{paper}/external-links/{link['id']}")
+visitor.open(visit + "/content")
+check(visitor.code == 404, "after the link is revoked, not once more", visitor.code)
+
 print("\n## Search")
 secret = f"zebra{key}"
 search = lambda who, words, tenant="smoke-a": who.api(tenant, "GET", "/search?" + urllib.parse.urlencode({"q": words}))
@@ -623,7 +657,7 @@ for tenant in ("smoke-a", "smoke-b"):
 
 print("\n## Logs")
 logs = compose("logs", "--no-log-prefix", "api", "worker", "web", "migrate", "solr")
-secrets = [*env.values(), *keys.values(), PASSWORD, *(v for p in (*people.values(), thief) for jar in p.cookies.values() for v in jar.values())]
+secrets = [*env.values(), *keys.values(), PASSWORD, *(v for p in (*people.values(), thief, visitor) for jar in p.cookies.values() for v in jar.values()), token]
 check(not [s for s in secrets if s in logs], "no password or session appears in the logs of our services")
 check(MARK not in logs and secret not in logs, "no file name and nothing that was searched does either")
 

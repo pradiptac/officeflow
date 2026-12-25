@@ -24,6 +24,7 @@ export function Places({ departments, current }: { departments: Place[]; current
           {item("mine", "My documents")}
           {item("shared", "Shared with me")}
           {item("given", "Shared by me")}
+          {item("outside", "Shared by link")}
           {item("trash", "Trash")}
         </ul>
         {departments.length > 0 && (

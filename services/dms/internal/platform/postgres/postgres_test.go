@@ -322,6 +322,10 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`INSERT INTO notification_preferences (tenant_id, user_id, email_tasks, email_results) VALUES ($1, $2, true, true)`,
 		`WITH deputy AS (INSERT INTO users (id, tenant_id, email) VALUES (gen_random_uuid(), $1, 'deputy@example.org') RETURNING id)
 			INSERT INTO absences (tenant_id, user_id, deputy_id, first_day, last_day) SELECT $1, $2, id, now(), now() FROM deputy`,
+		`INSERT INTO external_link_settings (tenant_id) SELECT tenant_id FROM users WHERE tenant_id = $1 AND id = $2`,
+		`INSERT INTO external_links (id, tenant_id, document_id, token_hash, expires_at, created_by) VALUES ($2, $1, $2, sha256('x'), now(), $2)`,
+		`INSERT INTO external_link_visits (id, tenant_id, link_id, token_hash, expires_at) VALUES ($2, $1, $2, sha256('x'), now())`,
+		`INSERT INTO external_link_codes (id, tenant_id, link_id, address, code, expires_at, state) VALUES ($2, $1, $2, 'x@example.org', 'x', now(), 'waiting')`,
 		`INSERT INTO search_checks (tenant_id, format, due_at) SELECT tenant_id, 0, now() FROM users WHERE tenant_id = $1 AND id = $2`,
 	} {
 		d.Exec(t, insert, b.String(), user.String())
@@ -362,7 +366,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 			}
 		}
 	}
-	if err := rows.Err(); err != nil || tables < 37 {
+	if err := rows.Err(); err != nil || tables < 41 {
 		t.Fatalf("%d tables, %v", tables, err)
 	}
 	err = roles[0].InTenant(t.Context(), a, func(tx pgx.Tx) error {
@@ -395,6 +399,9 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 	d.Exec(t, `INSERT INTO notifications (id, tenant_id, user_id, kind, document_id, instance_id) VALUES ($1, $1, $1, 'finished', $1, $1)`, id)
 	d.Exec(t, `INSERT INTO notification_emails (tenant_id, notification_id) VALUES ($1, $1)`, id)
 	d.Exec(t, `INSERT INTO search_checks VALUES ($1, 0, now())`, id)
+	d.Exec(t, `INSERT INTO external_links (id, tenant_id, document_id, token_hash, expires_at, created_by) VALUES ($1, $1, $1, sha256('x'), now(), $1)`, id)
+	d.Exec(t, `INSERT INTO external_link_visits (id, tenant_id, link_id, token_hash, expires_at) VALUES ($1, $1, $1, sha256('x'), now())`, id)
+	d.Exec(t, `INSERT INTO external_link_codes (id, tenant_id, link_id, address, code, expires_at, state) VALUES ($1, $1, $1, 'x@example.org', 'x', now(), 'waiting')`, id)
 	for role, statements := range map[string][]string{
 		"dms_app": {
 			`UPDATE uploads SET state = 'stored'`,
@@ -420,6 +427,9 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`SELECT notification_emails_due()`, `SELECT * FROM claim_notification_email(gen_random_uuid(), interval '1 hour')`,
 			`SELECT * FROM search_entries`, `UPDATE search_entries SET wanted = 9`, `DELETE FROM search_entries`, `SELECT * FROM search_checks`,
 			`SELECT * FROM file_texts`, `SELECT text FROM file_texts`, `UPDATE file_texts SET state = 'read'`, `UPDATE file_texts SET text = 'x'`, `DELETE FROM file_texts`, `SELECT * FROM claim_file_text(gen_random_uuid(), gen_random_uuid(), interval '1 hour')`,
+			`UPDATE external_links SET expires_at = now()`, `UPDATE external_links SET emails = '{}'`, `UPDATE external_links SET password = NULL`, `UPDATE external_links SET version = 1`,
+			`UPDATE external_links SET max_loads = NULL`, `DELETE FROM external_links`, `DELETE FROM external_link_visits`, `UPDATE external_link_visits SET email = 'x'`, `UPDATE external_link_visits SET expires_at = now()`,
+			`UPDATE external_link_codes SET address = 'y'`, `UPDATE external_link_codes SET state = 'sent'`, `SELECT external_link_codes_due()`, `SELECT * FROM claim_external_link_code(gen_random_uuid(), interval '1 hour')`,
 			`SELECT * FROM claim_search_entries(gen_random_uuid(), 1, interval '1 hour')`, `SELECT claim_search_check(1, interval '1 hour')`,
 		},
 		"dms_worker": {
@@ -437,6 +447,8 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`UPDATE notifications SET read_at = now()`, `DELETE FROM notifications`, `DELETE FROM notification_emails`, `UPDATE notification_emails SET attempts = 0`,
 			`UPDATE notification_preferences SET email_tasks = true`, `UPDATE document_shares SET can_edit = true`, `INSERT INTO document_shares SELECT * FROM document_shares`,
 			`DELETE FROM search_entries`, `INSERT INTO search_entries SELECT * FROM search_entries`, `DELETE FROM search_checks`, `UPDATE tag_names SET name = 'x'`,
+			`SELECT * FROM external_links`, `SELECT * FROM external_link_visits`, `SELECT address FROM external_link_codes`, `SELECT code FROM external_link_codes`, `DELETE FROM external_link_codes`,
+			`UPDATE external_link_codes SET guesses = 0`,
 			`DELETE FROM file_texts`, `INSERT INTO file_texts SELECT * FROM file_texts`, `UPDATE file_texts SET file_id = gen_random_uuid()`, `UPDATE document_settings SET text_languages = '{deu}'`,
 		},
 	} {

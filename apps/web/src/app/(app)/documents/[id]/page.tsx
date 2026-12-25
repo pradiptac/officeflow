@@ -5,6 +5,7 @@ import { ApiButton, ApiForm } from "@/components/api-form";
 import { DocumentFields, DocumentTags } from "@/components/document-fields";
 import { FieldValue } from "@/components/field-value";
 import { Fold } from "@/components/fold";
+import { LinkForm } from "@/components/link-form";
 import { LocalDate } from "@/components/local-date";
 import { MarkRead } from "@/components/mark-read";
 import { PersonField } from "@/components/person-field";
@@ -18,11 +19,12 @@ import { WorkflowChoice } from "@/components/workflow-choice";
 import { CancelWorkflow, GiveTask, InstanceMarks, WorkflowProgress } from "@/components/workflow-progress";
 import { load, loadAll, tryLoad } from "@/lib/api";
 import { classifications, listPath } from "@/lib/documents";
+import { describeLink, linkProblems } from "@/lib/links";
 import { signedIn } from "@/lib/me";
 import { textNote } from "@/lib/search";
 import { size } from "@/lib/storage";
 import { inTreeOrder } from "@/lib/tree";
-import type { Department, Document, Group, Instance, InstanceDetails, Message, MyTask, Page, Share, Template, Version, Workflow } from "@/lib/types";
+import type { Department, Document, Group, Instance, InstanceDetails, LinkSettings, Message, MyTask, OutsideLink, Page, Share, Template, Version, Workflow } from "@/lib/types";
 import { hasEnded, request, usableFor } from "@/lib/workflow";
 
 export const metadata: Metadata = { title: "Document" };
@@ -59,7 +61,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   }
   const current = document.workflow && !hasEnded(document.workflow.state) ? document.workflow : null;
   const locked = current?.state === "running"; // only tags and shares can change
-  const [{ shares }, groups, { templates }, { tasks }, { instances }, instance, { workflows }, messages] = await Promise.all([
+  const [{ shares }, groups, { templates }, { tasks }, { instances }, instance, { workflows }, messages, outside] = await Promise.all([
     document.can_manage ? load<{ shares: Share[] }>(`${path}/shares`) : { shares: [] },
     document.can_manage || document.can_edit ? loadAll<"groups", Group>("/groups", "groups") : [],
     document.can_edit ? load<{ templates: Template[] }>("/document-templates") : { templates: [] },
@@ -68,6 +70,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
     current ? load<InstanceDetails>(`/workflow-instances/${current.id}`) : null,
     document.can_edit && !current ? load<{ workflows: Workflow[] }>("/workflow-templates") : { workflows: [] },
     document.workflow ? tryLoad<Page<"notifications", Message>>(`/notifications?show=unread&limit=1&document=${document.id}`) : null,
+    document.can_manage ? load<{ links: OutsideLink[]; can_create: boolean; settings: LinkSettings }>(`${path}/external-links`) : null,
   ]);
   const tree = inTreeOrder(departments);
   const old = shown.number !== document.version.number;
@@ -225,6 +228,46 @@ export default async function DocumentPage({ params, searchParams }: Props) {
               <p>They can also download it. They get no message about this, so tell them yourself.</p>
             </ApiForm>
           </Fold>
+        </section>
+      )}
+
+      {outside && (outside.links.length > 0 || outside.can_create) && (
+        <section className={styles.section} aria-labelledby="outside">
+          <h2 id="outside">Links for people outside</h2>
+          {outside.links.length === 0 ? (
+            <p className={styles.empty}>There is no link to this document.</p>
+          ) : (
+            <ul className={styles.list}>
+              {outside.links.map((l) => (
+                <li key={l.id} className={styles.row}>
+                  <span className={styles.what}>
+                    <Link href={`${path}/links/${l.id}`}>{l.name || "Link without a note"}</Link>
+                    <small>{describeLink(l)}</small>
+                    <small>
+                      By {l.created_by.name}, <LocalDate value={l.created_at} />, until <LocalDate value={l.expires_at} />
+                      {l.last_visit ? <>. Last opened <LocalDate value={l.last_visit} time /></> : ". Not opened yet"}
+                    </small>
+                  </span>
+                  <span className={styles.mark} data-tone={l.problem ? "bad" : undefined}>{l.problem ? linkProblems[l.problem] : "Works"}</span>
+                  {l.problem !== "revoked" && l.problem !== "expired" && (
+                    <ApiButton
+                      method="DELETE"
+                      path={`${path}/external-links/${l.id}`}
+                      label="Revoke"
+                      about={l.name || "link without a note"}
+                      question="Revoke this link?"
+                      detail="It stops at once and cannot be switched on again. Files that somebody has already downloaded stay with them."
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {outside.can_create && (
+            <Fold title="Create a link">
+              <LinkForm key={`${classification} ${outside.settings.protected}`} path={`${path}/external-links`} version={document.version.number} confidential={classification === "confidential"} settings={outside.settings} />
+            </Fold>
+          )}
         </section>
       )}
 

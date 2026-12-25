@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
 
@@ -32,14 +33,16 @@ const (
 type Worker struct {
 	db     *postgres.DB
 	server Server
+	keys   *secret.Keys
 	base   *url.URL
 	log    *slog.Logger
 	away   atomic.Pointer[error] // why the mail server cannot be reached
 }
 
-// NewWorker needs a database connection with the role dms_worker.
-func NewWorker(db *postgres.DB, server Server, base *url.URL, log *slog.Logger) *Worker {
-	return &Worker{db: db, server: server, base: base, log: log}
+// NewWorker needs a database connection with the role dms_worker. keys opens the codes that
+// package links has sealed.
+func NewWorker(db *postgres.DB, server Server, keys *secret.Keys, base *url.URL, log *slog.Logger) *Worker {
+	return &Worker{db: db, server: server, keys: keys, base: base, log: log}
 }
 
 // Check tells whether the mail server could be used the last time. It does not ask it.
@@ -107,12 +110,16 @@ func (w *Worker) Look(ctx context.Context) error {
 
 // deliver returns an error if the connection or the database cannot be used any more.
 func (w *Worker) deliver(ctx context.Context, c *connection, e postgres.Email) error {
-	to, content, err := w.compose(ctx, e)
+	compose := w.compose
+	if e.Code != nil {
+		compose = w.composeCode
+	}
+	to, content, err := compose(ctx, e)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if err != nil { // one that cannot be written must not hold up the others
-		w.log.ErrorContext(ctx, "an email cannot be written", "tenant_id", e.Tenant, "notification_id", e.Notification, "error", err)
+		w.log.ErrorContext(ctx, "an email cannot be written", "tenant_id", e.Tenant, "id", e.ID, "error", err)
 		return w.again(ctx, e, "it could not be written", false)
 	}
 	if to == "" {
@@ -139,9 +146,13 @@ func (w *Worker) again(ctx context.Context, e postgres.Email, problem string, fo
 
 // settle writes down what became of an email, unless another worker has it now.
 func (w *Worker) settle(ctx context.Context, e postgres.Email, change string, args ...any) error {
+	table, key := "notification_emails", "notification_id"
+	if e.Code != nil {
+		table, key = "external_link_codes", "id"
+	}
 	return w.db.InTenant(ctx, e.Tenant, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE notification_emails SET `+change+` WHERE tenant_id = $1 AND notification_id = $2 AND attempts = $3 AND state = 'waiting'`,
-			append([]any{e.Tenant, e.Notification, e.Attempt}, args...)...)
+		_, err := tx.Exec(ctx, `UPDATE `+table+` SET `+change+` WHERE tenant_id = $1 AND `+key+` = $2 AND attempts = $3 AND state = 'waiting'`,
+			append([]any{e.Tenant, e.ID, e.Attempt}, args...)...)
 		return err
 	})
 }
@@ -152,10 +163,10 @@ func (w *Worker) settle(ctx context.Context, e postgres.Email, change string, ar
 func (w *Worker) compose(ctx context.Context, e postgres.Email) (to string, content []byte, err error) {
 	err = w.db.InTenant(ctx, e.Tenant, func(tx pgx.Tx) error {
 		var user uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT user_id FROM notifications WHERE tenant_id = $1 AND id = $2`, e.Tenant, e.Notification).Scan(&user); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT user_id FROM notifications WHERE tenant_id = $1 AND id = $2`, e.Tenant, e.ID).Scan(&user); err != nil {
 			return err
 		}
-		args := []any{e.Tenant, e.Notification}
+		args := []any{e.Tenant, e.ID}
 		may, err := visible(ctx, tx, e.Tenant, user, &args)
 		if err != nil {
 			return err
@@ -180,10 +191,26 @@ func (w *Worker) compose(ctx context.Context, e postgres.Email) (to string, cont
 		f.tenant, f.url = e.TenantName, func(path string) string { return tenancy.URL(w.base, e.Slug, path) }
 		subject, text := f.words()
 		to = e.Address
-		content, err = email{ID: e.Notification.String() + "@" + w.base.Hostname(), From: w.server.From, FromName: e.TenantName, To: to, Subject: subject, Text: text, Date: created}.bytes()
+		content, err = email{ID: e.ID.String() + "@" + w.base.Hostname(), From: w.server.From, FromName: e.TenantName, To: to, Subject: subject, Text: text, Date: created}.bytes()
 		return err
 	})
 	return to, content, err
+}
+
+// CodePurpose is what the code of a visitor is sealed for.
+func CodePurpose(id uuid.UUID) string { return "code " + id.String() }
+
+// composeCode writes the email with the code of a visitor. It says nothing about the document.
+func (w *Worker) composeCode(_ context.Context, e postgres.Email) (string, []byte, error) {
+	code, err := w.keys.Open(e.Code, CodePurpose(e.ID))
+	if err != nil {
+		return "", nil, err
+	}
+	lines := []string{"Your code: " + string(code), "", "Somebody entered your email address to open a document of " + e.TenantName + ".",
+		"Type the code there. It can be used once, within ten minutes after it was requested.", "", "If it was not you, do nothing, and do not tell the code to anybody."}
+	content, err := email{ID: e.ID.String() + "@" + w.base.Hostname(), From: w.server.From, FromName: e.TenantName, To: e.Address,
+		Subject: "Your code to open a document", Text: strings.Join(lines, "\r\n") + "\r\n", Date: time.Now()}.bytes()
+	return e.Address, content, err
 }
 
 // facts are what an email can mention. The title is empty for confidential documents:

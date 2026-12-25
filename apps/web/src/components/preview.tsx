@@ -7,7 +7,7 @@ import type { Version } from "@/lib/types";
 import styles from "./ui.module.css";
 
 /** Shows a file inside the page, if a browser can do that safely. */
-export function Preview({ path, version }: { path: string; version: Version }) {
+export function Preview({ path, version }: { path: string; version: Pick<Version, "name" | "size" | "preview"> }) {
   const [wanted, setWanted] = useState(version.size <= previewLimit);
   const [failed, setFailed] = useState(false);
   if (!version.preview) {

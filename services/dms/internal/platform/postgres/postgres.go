@@ -110,25 +110,32 @@ func (db *DB) DueTimers(ctx context.Context, most int) ([]Timer, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Timer])
 }
 
-// Email belongs to a message that a person should get. Address must not be logged.
+// Email belongs to a message that a person should get, or has a code for a visitor. Address
+// and code must not be logged.
 type Email struct {
 	Tenant           uuid.UUID
 	Slug, TenantName string
-	Notification     uuid.UUID
+	ID               uuid.UUID // of the message or of the code
 	Attempt          int
 	Address          string
+	Code             []byte // encrypted; nil for messages
 }
 
 // EmailsDue tells whether an email of any tenant can be sent now. Only the worker may ask.
 func (db *DB) EmailsDue(ctx context.Context) (due bool, err error) {
-	return due, db.pool.QueryRow(ctx, `SELECT notification_emails_due()`).Scan(&due)
+	return due, db.pool.QueryRow(ctx, `SELECT external_link_codes_due() OR notification_emails_due()`).Scan(&due)
 }
 
-// ClaimEmail reserves the next email, if possible of another tenant than the last one. Only
-// the worker may ask. It returns pgx.ErrNoRows if there is nothing to do.
+// ClaimEmail reserves the next email, if possible of another tenant than the last one. Codes
+// come first, because somebody waits for them. Only the worker may ask. It returns pgx.ErrNoRows if there is nothing to do.
 func (db *DB) ClaimEmail(ctx context.Context, last uuid.UUID, lease time.Duration) (e Email, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT tenant, slug, tenant_name, id, attempt, address, code FROM claim_external_link_code($1, $2)`, last, lease).
+		Scan(&e.Tenant, &e.Slug, &e.TenantName, &e.ID, &e.Attempt, &e.Address, &e.Code)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return e, err
+	}
 	return e, db.pool.QueryRow(ctx, `SELECT tenant, slug, tenant_name, notification, attempt, address FROM claim_notification_email($1, $2)`, last, lease).
-		Scan(&e.Tenant, &e.Slug, &e.TenantName, &e.Notification, &e.Attempt, &e.Address)
+		Scan(&e.Tenant, &e.Slug, &e.TenantName, &e.ID, &e.Attempt, &e.Address)
 }
 
 // ClaimSearchEntries reserves up to most documents of one tenant whose entries in the search

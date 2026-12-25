@@ -17,6 +17,7 @@ import (
 
 	"github.com/pradiptac/officeflow/services/dms/internal/opencloud"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
 
 var errUnavailable = problem(http.StatusServiceUnavailable, "FILE_UNAVAILABLE", "The file cannot be loaded at the moment. Try again later.")
@@ -25,14 +26,14 @@ var errUnavailable = problem(http.StatusServiceUnavailable, "FILE_UNAVAILABLE", 
 // the person may have it. It is an attachment, unless the caller names the type under which
 // the browser may show it inside a page. Only types that cannot run anything belong there.
 func (s *Service) Send(w http.ResponseWriter, r *http.Request, id uuid.UUID, name, show string) error {
-	me, ctx := sender(r), r.Context()
+	tenant, ctx := tenancy.From(r.Context()), r.Context()
 	var endpoint string
 	f := &content{ctx: ctx, limit: http.NewResponseController(w)}
-	err := s.db.InTenant(ctx, me.tenant.ID, func(tx pgx.Tx) error {
+	err := s.db.InTenant(ctx, tenant.ID, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			SELECT p.endpoint, f.external_id, f.size, f.sha256
 			FROM files f JOIN file_platforms p ON p.tenant_id = f.tenant_id AND p.id = f.platform_id
-			WHERE f.tenant_id = $1 AND f.id = $2`, me.tenant.ID, id).Scan(&endpoint, &f.id, &f.size, &f.sha256)
+			WHERE f.tenant_id = $1 AND f.id = $2`, tenant.ID, id).Scan(&endpoint, &f.id, &f.size, &f.sha256)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpapi.ErrNotFound
@@ -40,7 +41,7 @@ func (s *Service) Send(w http.ResponseWriter, r *http.Request, id uuid.UUID, nam
 	if err != nil {
 		return err
 	}
-	f.client = s.platforms.client(me.tenant.Slug, endpoint)
+	f.client = s.platforms.client(tenant.Slug, endpoint)
 	defer f.close()
 	// Open it before the answer begins. Later a problem could only break the transfer.
 	if err := f.open(); err != nil {

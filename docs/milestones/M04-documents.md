@@ -24,8 +24,8 @@ a sandbox. A PDF is shown by the viewer of the browser. Every look is in the aud
   and checks only that the file arrives. Firefox and Safari were not tested. Phones may only
   offer to open the file.
 - Office files have no preview.
-- Whoever can see a document can also download it. Limits on this, comments, and links for
-  people outside the organization come with M8.
+- Whoever can see a document can also download it. Limits on this and comments come with
+  M8, which already has links for people outside the organization.
 - Nobody gets an email when something is shared with them. That comes with notifications.
 - There are no folders (ADR-019), no favourites and no action for several documents at once.
 - An interrupted transfer starts again from the beginning. After closing the page while a file

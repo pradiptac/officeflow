@@ -583,7 +583,7 @@ systems, it can come back with a purpose.
 - Recognition makes mistakes, above all with bad scans and with handwriting.
 - Tika needs updates whenever holes are found in it; CI scans the image.
 
-## ADR-028: Comparing the values of fields — Proposed
+## ADR-028: Comparing the values of fields — Accepted (owner, 2026-12-25)
 **Decision.**
 - *One template at a time.* A search can compare the fields of one template: numbers, amounts, dates and times from-to,
   and choices, yes/no, people, departments, groups and documents by value. Texts are found with words.
@@ -606,3 +606,34 @@ gets slow with that. Numbers in the usual form of Solr would be rounded, which i
 - If somebody changes the currency of a field in a new version, old and new amounts are compared as if they
   were the same currency.
 - Search words are in the history of the browser. A proxy in front of the DMS must not log the query part of addresses.
+
+## ADR-029: Links for people outside the organization — Proposed
+**Decision.**
+- *One link, one document.* The person who makes it gets an address such as `https://acme.dms.example/link#SECRET` and sends it
+  themselves. The secret is random, with more than 256 bits. Only its hash is stored, so the address is shown once.
+- *The secret stands after "#".* The blueprint puts it into the path. Browsers never send the part after "#", so it reaches
+  no log of a proxy and no other website. The page posts it to the API.
+- *Who may do it.* A person who may manage the document and has the new permission `documents.share_outside` for its
+  department. By default only administrators have it. Whoever manages a document sees all its links and can revoke them.
+- *A link is worth no more than its maker.* It stops when that person is disabled, or could not make it any more. It works again
+  if the reason goes away. This is checked at every request, like expiry and revocation, also during a visit.
+- *Protection.* None, a password, or up to 20 email addresses that get a code with six digits. Confidential documents
+  always need addresses, also if they become confidential later. The answer never says whether an address is on the list.
+- *Limits.* 10 wrong passwords in 15 minutes; 5 guesses for a code, which lives for 10 minutes; 5 codes for an address and 100 for
+  a link in an hour; 1,000 visits of a link in an hour. Tries are counted before they are checked.
+- *What a link gives.* The version that was current when it was made, or on request always the newest. A last day is
+  required. Optionally the number of visitors who can load the file; looking at it counts like downloading.
+- *A visit* lasts for an hour, with a cookie that counts for this link only. Visitors see title, file, organization, the name of
+  the person who made the link and its last day, but no number, no other version and no email address.
+- *Log.* Every visit is listed for the people who manage the document: when, how often looked at and downloaded, and the
+  confirmed email address. The audit log has the same, and denied attempts at most once a minute for each link.
+- *The tenant decides* whether links exist at all (switching them off stops all at once), for how many days (30 by default,
+  up to 365), and whether each needs a password or addresses.
+**Why.** Sending files by email cannot be undone or seen. A link that stops together with the rights of its maker
+cannot be forgotten when somebody leaves. Codes by email need no accounts for strangers in Keycloak.
+**Consequence.**
+- Whoever has a link without protection can pass it on, like a file. A code shows only that somebody can read that mailbox.
+- After ten wrong passwords nobody can open the link for up to 15 minutes. Somebody who has the link could do this on purpose.
+- IP addresses of visitors are not stored, to keep personal data small. The log cannot tell two unknown visitors apart.
+- A file that was loaded stays with the visitor. View only, with a watermark, comes in part B.
+- The DMS does not send the link itself.

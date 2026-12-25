@@ -10,6 +10,8 @@
 //   - The members of a department may see its documents, unless they are confidential.
 //   - Whoever a document is shared with may see it, and also edit it if the share says so.
 //   - Whoever has a task in a workflow may see the document until the workflow ends.
+//   - A link for people outside needs a role with documents.share_outside, and gives them only
+//     what package links describes.
 package access
 
 import (
@@ -27,9 +29,10 @@ const (
 	ManageGroups      = "groups.manage"
 	ManageRoles       = "roles.manage" // includes giving roles, so its owner can get every permission
 	CreateDocuments   = "documents.create"
-	ViewDocuments     = "documents.view"   // also confidential ones
-	EditDocuments     = "documents.edit"   // title, description and new versions
-	ManageDocuments   = "documents.manage" // owner, department, classification and trash
+	ViewDocuments     = "documents.view"          // also confidential ones
+	EditDocuments     = "documents.edit"          // title, description and new versions
+	ManageDocuments   = "documents.manage"        // owner, department, classification and trash
+	ShareOutside      = "documents.share_outside" // links for people without an account, to documents that the user manages
 	ManageTemplates   = "templates.manage"
 	ManageTags        = "tags.manage"
 	ManageWorkflows   = "workflows.manage" // definitions, and running ones: give tasks to others, cancel
@@ -38,7 +41,7 @@ const (
 )
 
 // Permissions lists all of them.
-var Permissions = []string{ManageUsers, ManageDepartments, ManageGroups, ManageRoles, CreateDocuments, ViewDocuments, EditDocuments, ManageDocuments, ManageTemplates, ManageTags, ManageWorkflows, ManageSettings, ViewStorage}
+var Permissions = []string{ManageUsers, ManageDepartments, ManageGroups, ManageRoles, CreateDocuments, ViewDocuments, EditDocuments, ManageDocuments, ShareOutside, ManageTemplates, ManageTags, ManageWorkflows, ManageSettings, ViewStorage}
 
 // What the manager of a department may do there without a role.
 var managers = []string{ManageDepartments, CreateDocuments, ViewDocuments, EditDocuments, ManageDocuments, ManageTags}

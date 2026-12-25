@@ -1,6 +1,6 @@
 # Architecture
 
-State: M7, part B. What is built is listed in `docs/STATUS.md`.
+State: M8, part A. What is built is listed in `docs/STATUS.md`.
 Reasons for each choice are in `docs/DECISIONS.md`; threats are in `docs/SECURITY.md`.
 
 ## Overview
@@ -150,6 +150,17 @@ sequenceDiagram
   to the API as a body.
 - `deployments/solr` holds the fields and settings. A change of their meaning needs a new
   `format` in `internal/search/entry.go`; then the worker writes all entries again.
+
+## Links for people outside
+
+- `internal/links` makes links and answers visitors, who have no session (ADR-029). The page `/link` reads the secret
+  after "#" and posts it. The answer is what is missing (password or code) or a visit with a cookie for one hour.
+- The cookie counts for one path, `/api/v1/external-links/visits/ID`, so several links can be open at the same time.
+- Every request asks again whether the link works: revoked, expired, switched off, document in the trash or confidential, and
+  whether its maker could make it now. The last uses the same rules as every other access, `documents.Visible` and
+  `access.Can`.
+- Codes are rows in `external_link_codes`, encrypted with a key that API and worker share. The worker sends them
+  before all other emails.
 
 ## Text in files
 

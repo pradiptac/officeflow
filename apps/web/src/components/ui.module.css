@@ -1269,3 +1269,17 @@ button.node:hover strong {
   background: var(--marker);
   color: inherit;
 }
+
+/* A new link, which is shown only once. */
+.made {
+  max-width: 38rem;
+  margin-bottom: 1.5rem;
+  padding: 1rem;
+  border: 2px solid var(--action);
+  border-radius: 0.25rem;
+}
+
+.made .actions {
+  align-items: center;
+  margin: 0.75rem 0;
+}

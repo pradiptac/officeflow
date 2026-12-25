@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.15.0
+  version: 0.16.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -377,7 +377,7 @@ paths:
         - { $ref: "#/components/parameters/limit" }
         - { $ref: "#/components/parameters/cursor" }
         - { name: owner, in: query, description: Only the own documents, schema: { enum: [me] } }
-        - { name: shared, in: query, description: "with_me: documents of others that are shared with the user; by_me: documents that the user has shared", schema: { enum: [with_me, by_me] } }
+        - { name: shared, in: query, description: "with_me: documents of others that are shared with the user; by_me: documents that the user has shared; outside: documents that the user may manage and that have a link for people outside", schema: { enum: [with_me, by_me, outside] } }
         - { name: department, in: query, description: "Only this department, without those below it", schema: { type: string, format: uuid } }
         - { name: q, in: query, description: Part of the title or number, schema: { type: string } }
         - { name: template, in: query, description: Only documents of this template, schema: { type: string, format: uuid } }
@@ -683,6 +683,216 @@ paths:
       description: Only for people who may manage the document. It counts at once.
       responses:
         "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/external-links:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: listExternalLinks
+      summary: Links for people outside
+      description: Only for people who may manage the document. The newest 200, also those that do not work any more.
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [links, can_create, settings]
+                properties:
+                  links: { type: array, items: { $ref: "#/components/schemas/ExternalLink" } }
+                  can_create: { type: boolean, description: "Whether the user can make a link now" }
+                  settings: { $ref: "#/components/schemas/ExternalLinkSettings" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createExternalLink
+      summary: Make a link with which people without an account can load the document
+      description: |
+        Needs documents.share_outside for the department of the document, and only for people
+        who may manage the document. The link works only as long as the person who made it
+        could make it again. The address is in this answer and nowhere else: only a hash of
+        its secret is stored. The secret stands after "#", so browsers never send it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expires_at]
+              properties:
+                name: { type: string, maxLength: 200, description: A note that visitors do not see }
+                newest: { type: boolean, default: false, description: "Follow new versions. Otherwise the link gives the version that is current now" }
+                password: { type: [string, "null"], minLength: 8, maxLength: 200 }
+                emails: { type: array, maxItems: 20, items: { type: string, format: email }, description: "Only these people, with a code by email. Required if the document is confidential, and not together with a password" }
+                expires_at: { type: string, format: date-time }
+                max_loads: { type: [integer, "null"], minimum: 1, maximum: 10000, description: Visits in which the file can be loaded }
+      responses:
+        "201":
+          description: Made
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, url]
+                properties:
+                  id: { type: string, format: uuid }
+                  url: { type: string, format: uri, description: Shown only this once }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/external-links/{link}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+      - { name: link, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: revokeExternalLink
+      summary: Revoke a link
+      description: Only for people who may manage the document. It counts at once, also for visitors who have it open.
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/external-links/{link}/visits:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+      - { name: link, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: listExternalLinkVisits
+      summary: Who opened a link, the newest first
+      description: Only for people who may manage the document.
+      parameters:
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [visits, next_cursor]
+                properties:
+                  visits:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, email, created_at, last_at, views, downloads]
+                      properties:
+                        id: { type: string, format: uuid }
+                        email: { type: string, description: "Confirmed with a code. Empty if the link needs none" }
+                        created_at: { type: string, format: date-time }
+                        last_at: { type: string, format: date-time }
+                        views: { type: integer }
+                        downloads: { type: integer }
+                  next_cursor: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/external-links/open:
+    post:
+      operationId: openExternalLink
+      summary: Open a link, for people without an account
+      description: |
+        With a token only, the answer says whether a password or a code is needed, and nothing
+        about the document. A link that does not work is 404 LINK_NOT_USABLE, whatever the
+        reason. Otherwise: 403 WRONG_PASSWORD, 403 WRONG_CODE and 429 TOO_MANY_ATTEMPTS, which
+        comes after 10 wrong passwords in 15 minutes. A code allows 5 attempts.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, description: The part of the address after "#" }
+                password: { type: string }
+                challenge: { type: [string, "null"], format: uuid, description: The answer to sendExternalLinkCode }
+                code: { type: string }
+      responses:
+        "200":
+          description: It is open, with a cookie for one hour that belongs to this visit, or something is needed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [needs, organization, visit]
+                properties:
+                  needs: { enum: ["", password, email] }
+                  organization: { type: string }
+                  visit: { oneOf: [{ $ref: "#/components/schemas/ExternalLinkVisit" }, { type: "null" }] }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/external-links/codes:
+    post:
+      operationId: sendExternalLinkCode
+      summary: Send a code to an email address
+      description: |
+        The answer is the same whether the address is on the list of the link or not. The code
+        works once and for 10 minutes. 5 codes for one address and 100 for one link in an hour.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, email]
+              properties:
+                token: { type: string }
+                email: { type: string }
+      responses:
+        "202":
+          description: On its way, if the address is on the list
+          content: { application/json: { schema: { type: object, required: [challenge], properties: { challenge: { type: string, format: uuid } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/external-links/visits/{visit}:
+    parameters:
+      - { $ref: "#/components/parameters/visit" }
+    get:
+      operationId: getExternalLinkVisit
+      summary: The document of a visit
+      description: Needs the cookie of the visit; otherwise 401 VISIT_ENDED.
+      security: [{ visit: [] }]
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/ExternalLinkVisit" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/external-links/visits/{visit}/content:
+    parameters:
+      - { $ref: "#/components/parameters/visit" }
+    get:
+      operationId: downloadExternalLinkVisit
+      summary: Download the file of a visit
+      description: The first download or preview of a visit counts for max_loads.
+      security: [{ visit: [] }]
+      responses:
+        "200": { description: The content, content: { "*/*": { schema: { type: string, format: binary } } } }
+        "206": { description: A part of the content }
+        "304": { description: The browser has this file already }
+        "416": { description: The file has no such part }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/external-links/visits/{visit}/preview:
+    parameters:
+      - { $ref: "#/components/parameters/visit" }
+    get:
+      operationId: previewExternalLinkVisit
+      summary: Show the file of a visit inside a page
+      description: Like previewVersion.
+      security: [{ visit: [] }]
+      responses:
+        "200": { description: The content with its own type, content: { "*/*": { schema: { type: string, format: binary } } } }
+        "304": { description: The browser has this file already }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/external-link-settings:
+    get:
+      operationId: getExternalLinkSettings
+      summary: What links for people outside may do
+      description: Needs settings.manage.
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/ExternalLinkSettings" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setExternalLinkSettings
+      summary: Change what links for people outside may do
+      description: Needs settings.manage. Switching links off stops all of them at once; the other two count for new links.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ExternalLinkSettings" } } } }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/ExternalLinkSettings" } } } }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/document-templates:
     get:
@@ -1203,6 +1413,7 @@ components:
   parameters:
     id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     user: { name: user, in: path, required: true, schema: { type: string, format: uuid } }
+    visit: { name: visit, in: path, required: true, schema: { type: string, format: uuid } }
     limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
     cursor: { name: cursor, in: query, description: next_cursor of the previous page, schema: { type: string } }
   securitySchemes:
@@ -1211,6 +1422,11 @@ components:
       in: cookie
       name: __Host-dms_session
       description: Without the prefix on http://localhost
+    visit:
+      type: apiKey
+      in: cookie
+      name: __Secure-dms_visit
+      description: Of a person without an account who opened a link. Without the prefix on http://localhost
   headers:
     RequestID:
       description: Identifies the request in the logs
@@ -1756,6 +1972,50 @@ components:
         expires_at: { type: [string, "null"], format: date-time }
         created_by: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }
         created_at: { type: string, format: date-time }
+    ExternalLinkSettings:
+      type: object
+      required: [enabled, max_days, protected]
+      properties:
+        enabled: { type: boolean, description: "false: no link works" }
+        max_days: { type: integer, minimum: 1, maximum: 365, description: How long a new link can work }
+        protected: { type: boolean, description: New links need a password or email addresses }
+    ExternalLink:
+      type: object
+      required: [id, name, version, password, emails, expires_at, max_loads, loads, visits, last_visit, created_by, created_at, problem]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        version: { type: [integer, "null"], description: "null: always the newest one" }
+        password: { type: boolean, description: Whether it needs one }
+        emails: { type: array, items: { type: string, format: email } }
+        expires_at: { type: string, format: date-time }
+        max_loads: { type: [integer, "null"] }
+        loads: { type: integer, description: Visits in which the file was loaded }
+        visits: { type: integer }
+        last_visit: { type: [string, "null"], format: date-time }
+        created_by: { $ref: "#/components/schemas/Person" }
+        created_at: { type: string, format: date-time }
+        problem:
+          enum: ["", revoked, expired, used_up, "off", creator, trash, confidential]
+          description: |
+            Why it does not work now. creator: whoever made it could not make it any more.
+            confidential: the document became confidential, and the link has no email addresses.
+    ExternalLinkVisit:
+      type: object
+      required: [id, title, from, expires_at, file]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        from: { type: string, description: "Name of the person who made the link, or empty" }
+        expires_at: { type: string, format: date-time, description: When the link ends }
+        file:
+          type: object
+          required: [name, size, preview, created_at]
+          properties:
+            name: { type: string }
+            size: { type: integer }
+            preview: { enum: [image, pdf, text, ""] }
+            created_at: { type: string, format: date-time }
     DocumentSettings:
       type: object
       required: [company_code, number_format, time_zone, financial_year_start, text_languages]

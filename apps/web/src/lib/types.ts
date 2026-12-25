@@ -278,6 +278,36 @@ export type Share = {
   created_at: string;
 };
 
+export type LinkSettings = { enabled: boolean; max_days: number; protected: boolean };
+
+/** A link for people outside. Its address is only known when it is made. */
+export type OutsideLink = {
+  id: string;
+  name: string;
+  version: number | null; // null: always the newest one
+  password: boolean;
+  emails: string[];
+  expires_at: string;
+  max_loads: number | null;
+  loads: number;
+  visits: number;
+  last_visit: string | null;
+  created_by: { id: string; name: string };
+  created_at: string;
+  problem: "" | "revoked" | "expired" | "used_up" | "off" | "creator" | "trash" | "confidential";
+};
+
+export type Visit = { id: string; email: string; created_at: string; last_at: string; views: number; downloads: number };
+
+/** What a visitor sees who has opened a link. */
+export type Opened = {
+  id: string;
+  title: string;
+  from: string;
+  expires_at: string;
+  file: { name: string; size: number; preview: Version["preview"]; created_at: string };
+};
+
 export type Upload = {
   id: string;
   name: string;

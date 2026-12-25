@@ -61,7 +61,7 @@ func run() error {
 	}
 	indexer := search.NewWorker(db, index, log)
 	mailer := notifications.NewWorker(db, notifications.Server{Host: cfg.Mail.Host, Port: cfg.Mail.Port, From: cfg.Mail.From, StartTLS: cfg.Mail.StartTLS,
-		User: cfg.Mail.User, Password: cfg.Mail.Password, Hello: cfg.BaseURL.Hostname()}, cfg.BaseURL, log)
+		User: cfg.Mail.User, Password: cfg.Mail.Password, Hello: cfg.BaseURL.Hostname()}, cfg.FileKeys, cfg.BaseURL, log)
 	platforms, reader := files.NewPlatforms(cfg.RealmsURL, cfg.FileKeys), texts.NewReader(cfg.ReaderURL)
 	monitor := health.NewMonitor(log, 2*time.Second,
 		health.Check{Name: "postgres", Required: true, Run: db.Ping},

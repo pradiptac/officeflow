@@ -1,12 +1,13 @@
 # Status
 
-**Current milestone:** M7, search, OCR and processing, complete (`docs/milestones/M07-search.md`)
+**Current milestone:** M8, sharing, external links and comments (`docs/milestones/M08-sharing.md`)
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
 M4, document registry and file explorer (`docs/milestones/M04-documents.md`);
 M5, templates and tags (`docs/milestones/M05-templates-and-tags.md`);
-M6, workflows (`docs/milestones/M06-workflows.md`)
+M6, workflows (`docs/milestones/M06-workflows.md`);
+M7, search, OCR and processing (`docs/milestones/M07-search.md`)
 **Last updated:** 2026-12-25
 
 ## Done in M1
@@ -107,17 +108,23 @@ M6, workflows (`docs/milestones/M06-workflows.md`)
 
 ## Done in M7, part C
 - Page "Search" and a search field on every page: words, filters, places where the words were found.
-- `POST /api/v1/search/advanced` compares fields of a template: from-to and by value (ADR-028, proposed).
+- `POST /api/v1/search/advanced` compares fields of a template: from-to and by value (ADR-028).
 - A document says when the search does not know the text of its file, and why. `GET /api/v1/users/{id}`.
 - NATS is gone from the stack, the settings and the health checks (ADR-027). A development stack from before keeps an
   unused volume until `make reset`, and an unused line `NATS_TOKEN` in `.env`.
+
+## Done in M8, part A
+- Links for people outside, for one document: with a password or a code by email, a last day, a limit of visitors,
+  revocation at once and a log of visits (ADR-029, proposed). The page for visitors is `/link`.
+- New permission `documents.share_outside`, only for administrators by default. Settings for the whole tenant.
+- The list "Shared by link". Visitors have their own kind of actor in the audit log.
 
 ## Blockers
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-M7 is complete. After approval of ADR-028: start M8 with external links.
+After approval of ADR-029: M8, part B, viewing without download.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

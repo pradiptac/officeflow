@@ -23,6 +23,8 @@ type Actor struct {
 var (
 	Operator = Actor{kind: "operator"}
 	System   = Actor{kind: "system"}
+	// Visitor is somebody outside who uses a link. The details of the event name the link.
+	Visitor = Actor{kind: "visitor"}
 )
 
 // User is a person of the tenant.

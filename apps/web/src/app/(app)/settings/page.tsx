@@ -3,7 +3,7 @@ import { ApiForm } from "@/components/api-form";
 import styles from "@/components/ui.module.css";
 import { load } from "@/lib/api";
 import { signedIn } from "@/lib/me";
-import type { DocumentSettings } from "@/lib/types";
+import type { DocumentSettings, LinkSettings } from "@/lib/types";
 import { zones } from "@/lib/zones";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -28,7 +28,7 @@ export default async function Settings() {
       </>
     );
   }
-  const settings = await load<DocumentSettings>("/document-settings");
+  const [settings, links] = await Promise.all([load<DocumentSettings>("/document-settings"), load<LinkSettings>("/external-link-settings")]);
   return (
     <>
       <h1>Settings</h1>
@@ -77,6 +77,24 @@ export default async function Settings() {
                 </label>
               ))}
             </fieldset>
+          </ApiForm>
+        </div>
+      </section>
+      <section className={styles.section}>
+        <h2>Links for people outside</h2>
+        <p className={styles.intro}>With a link somebody without an account can open one document. Only people with a role for it can make links.</p>
+        <div className={styles.after}>
+          <ApiForm method="PUT" path="/external-link-settings" submit="Save link settings" done="Settings saved." keep>
+            <label className={styles.check}>
+              <input type="checkbox" name="enabled" defaultChecked={links.enabled} /> Links are allowed. Without this, all existing links stop at once too
+            </label>
+            <label className={styles.check}>
+              <input type="checkbox" name="protected" defaultChecked={links.protected} /> Every new link needs a password or a code by email
+            </label>
+            <label className={styles.field}>
+              A new link works for at most this many days
+              <input type="number" name="max_days" data-as="number" defaultValue={links.max_days} required min={1} max={365} />
+            </label>
           </ApiForm>
         </div>
       </section>

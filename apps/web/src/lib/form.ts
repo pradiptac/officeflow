@@ -2,7 +2,7 @@
  * Turns form fields into a request body: "name[]" becomes a list of what is chosen, a checkbox true or
  * false, a date the end of that day, and an empty field null. data-as="day" keeps the date
  * as it is. With data-as="text" an empty
- * field stays an empty text, which clears the old one; data-as="number" makes a number, and
+ * field stays an empty text, which clears the old one; data-as="number" makes a number or null, and
  * data-as="lines" a list of all lines with something in them.
  */
 export function toBody(form: HTMLFormElement): Record<string, unknown> {
@@ -24,7 +24,7 @@ export function toBody(form: HTMLFormElement): Record<string, unknown> {
     } else if (field.dataset.as === "lines") {
       body[field.name] = lines(value);
     } else if (field.dataset.as === "number") {
-      body[field.name] = Number(value);
+      body[field.name] = value === "" ? null : Number(value);
     } else {
       body[field.name] = value || (field.dataset.as === "text" ? "" : null);
     }

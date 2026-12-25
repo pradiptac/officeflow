@@ -203,7 +203,7 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 		err = row.Scan(append([]any{&d.ID, &d.Number, &d.Title, &d.Description, &d.Classification, &dep, &name, &d.Owner.ID, &d.Owner.Name,
 			&d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Revision, &d.CanEdit, &d.CanManage,
 			&kind, &kindName, &version, &latest, &d.Fields, &d.Tags, &d.Workflow}, d.Version.fields()...)...)
-		d.Version.Preview, _ = preview(d.Version.MediaType)
+		d.Version.Preview, _ = Preview(d.Version.MediaType)
 		if dep != nil {
 			d.Department = &named{*dep, *name}
 		}
@@ -297,8 +297,10 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 		shared = `d.owner_id <> $7 AND d.id IN (SELECT s.document_id FROM document_shares s WHERE ` + access.SharedWith("$1", "$7") + `)`
 	case "by_me":
 		shared = `d.id IN (SELECT s.document_id FROM document_shares s WHERE s.tenant_id = $1 AND s.created_by = $7 AND ` + access.ShareCounts + `)`
+	case "outside": // only for those who can also revoke the links
+		shared = `d.id IN (SELECT l.document_id FROM external_links l WHERE l.tenant_id = $1 AND l.revoked_at IS NULL AND l.expires_at > now())`
 	default:
-		return httpapi.Invalid("shared must be with_me or by_me.")
+		return httpapi.Invalid("shared must be with_me, by_me or outside.")
 	}
 	var owner *uuid.UUID
 	switch q.Get("owner") {
@@ -311,11 +313,19 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 	}
 	var found []Document
 	err = s.in(r, func(c call) error { //nolint:contextcheck // call carries the context
+		args := []any{c.tenant, last, department, owner, strings.TrimSpace(q.Get("q")), limit + 1, c.user, template, tag}
+		if q.Get("shared") == "outside" {
+			manage, err := access.Documents(c, c.Tx, c.tenant, c.user, access.ManageDocuments)
+			if err != nil {
+				return err
+			}
+			shared += ` AND ` + manage.Where(&args)
+		}
 		// The IDs grow with time, so this is "newest first".
 		found, err = c.find(`d.deleted_at IS `+deleted+` AND ($2::uuid IS NULL OR d.id < $2) AND ($3::uuid IS NULL OR d.department_id = $3)
 			AND ($4::uuid IS NULL OR d.owner_id = $4) AND ($5 = '' OR strpos(lower(d.title), lower($5)) > 0 OR strpos(lower(d.number), lower($5)) > 0)
 			AND ($8::uuid IS NULL OR d.template_id = $8) AND ($9::uuid IS NULL OR d.id IN (SELECT document_id FROM document_tags WHERE tenant_id = $1 AND tag_id = $9))
-			AND $7::uuid IS NOT NULL AND `+shared+` ORDER BY d.id DESC LIMIT $6`, last, department, owner, strings.TrimSpace(q.Get("q")), limit+1, c.user, template, tag)
+			AND $7::uuid IS NOT NULL AND `+shared+` ORDER BY d.id DESC LIMIT $6`, args[1:]...)
 		return err
 	})
 	if err != nil {
@@ -357,7 +367,7 @@ func (s *Service) listVersions(w http.ResponseWriter, r *http.Request) error {
 		}
 		versions, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (v Version, err error) {
 			err = row.Scan(v.fields()...)
-			v.Preview, _ = preview(v.MediaType)
+			v.Preview, _ = Preview(v.MediaType)
 			return v, err
 		})
 		return err
@@ -369,9 +379,9 @@ func (s *Service) listVersions(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// preview tells how a page can show a type of file, and the type that the browser is told.
+// Preview tells how a page can show a type of file, and the type that the browser is told.
 // Everything that could contain a program, such as HTML and SVG, can only be downloaded.
-func preview(mediaType string) (kind, show string) {
+func Preview(mediaType string) (kind, show string) {
 	name, parameters, _ := strings.Cut(mediaType, ";")
 	switch name {
 	case "image/png", "image/jpeg", "image/gif", "image/webp":
@@ -395,7 +405,7 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) error {
 // preview sends a version so that a page of this website can show it.
 func (s *Service) preview(w http.ResponseWriter, r *http.Request) error {
 	return s.send(w, r, "document.previewed", func(mediaType string) (string, error) {
-		_, show := preview(mediaType)
+		_, show := Preview(mediaType)
 		if show == "" {
 			return "", errNoPreview
 		}
