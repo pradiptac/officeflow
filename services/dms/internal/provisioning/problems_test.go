@@ -39,6 +39,12 @@ func TestProblems(t *testing.T) {
 	} {
 		db.Exec(t, stmt, id)
 	}
+	db.Exec(t, `UPDATE search_entries SET attempts = 3, problem = 'the search index answered 400' WHERE tenant_id = $1`, id)
+	db.Exec(t, `INSERT INTO search_checks VALUES ($1, 1, now() - interval '2 days')`, id)
+	db.Exec(t, `WITH d AS (INSERT INTO documents (id, tenant_id, number, title, classification, owner_id, created_by) SELECT gen_random_uuid(), $1, n, 't', 'internal', $1, $1 FROM generate_series(2, 3) n RETURNING id),
+		f AS (INSERT INTO files (id, tenant_id, platform_id, external_id, size, sha256, media_type, stored_at) SELECT id, $1, $1, id::text, 1, sha256('x'), 't', now() FROM d)
+		INSERT INTO document_versions (tenant_id, document_id, number, file_id, name, created_by) SELECT $1, id, 1, id, 'n', $1 FROM d`, id)
+	db.Exec(t, `UPDATE search_entries SET next_try_at = now() - interval '2 hours' WHERE tenant_id = $1 AND attempts = 0`, id)
 	problems, err := s.Problems(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -49,12 +55,12 @@ func TestProblems(t *testing.T) {
 	}
 	for _, want := range []string{"acme", "waiting to be stored", "infected: EICAR", "STORAGE_UNAVAILABLE", "does not let go",
 		"unknown file in OpenCloud: day/strange", "not complete: no answer", "no storage check since", "1 files were not read back", "cannot go on by itself, 3 tries",
-		"2 emails are waiting", "1 emails to user", "answered 550"} {
+		"2 emails are waiting", "1 emails to user", "answered 550", "refuses 1 documents, such as " + id + ": the search index answered 400", "2 documents are waiting for the search index", "was not compared since"} {
 		if !strings.Contains(text.String(), want) {
 			t.Errorf("%q is missing", want)
 		}
 	}
-	if len(problems) != 11 {
+	if len(problems) != 14 {
 		t.Errorf("got:\n%s", &text)
 	}
 }

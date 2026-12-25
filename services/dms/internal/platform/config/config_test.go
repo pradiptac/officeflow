@@ -12,7 +12,7 @@ func valid(t *testing.T) {
 	t.Setenv("DMS_DATABASE_URL", "postgres://dms_app:pw@db/dms")
 	t.Setenv("DMS_VALKEY_URL", "redis://:pw@valkey:6379")
 	t.Setenv("DMS_NATS_URL", "nats://token@nats:4222")
-	t.Setenv("DMS_SOLR_URL", "http://solr:8983/solr/")
+	t.Setenv("DMS_SOLR_URL", "http://dms_search:pw@solr:8983/solr")
 	t.Setenv("DMS_BASE_URL", "https://dms.example")
 	t.Setenv("DMS_REALMS_URL", "https://auth.dms.example/realms/")
 	t.Setenv("DMS_SECRET", strings.Repeat("k", 32))
@@ -33,7 +33,7 @@ func TestLoadAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.ListenAddr != ":8080" || c.SolrURL != "http://solr:8983/solr" || c.MaxUpload != 1<<30 {
+	if c.ListenAddr != ":8080" || !strings.HasSuffix(c.SolrURL, "@solr:8983/solr") || c.MaxUpload != 1<<30 {
 		t.Fatalf("unexpected settings: %q %q", c.ListenAddr, c.SolrURL)
 	}
 }
@@ -102,6 +102,7 @@ func TestLoadWorker(t *testing.T) {
 	files(t)
 	t.Setenv("DMS_WORKER_DATABASE_URL", "postgres://dms_worker:pw@db/dms")
 	t.Setenv("DMS_REALMS_URL", "https://auth.dms.example/realms/")
+	t.Setenv("DMS_SOLR_URL", "http://dms_index:pw@solr:8983/solr")
 	t.Setenv("DMS_CLAMAV_ADDR", "clamav:3310")
 	t.Setenv("DMS_BASE_URL", "https://dms.example")
 	t.Setenv("DMS_SMTP_HOST", "mail.example")
@@ -110,7 +111,7 @@ func TestLoadWorker(t *testing.T) {
 		t.Errorf("%d %q %v", c.Parallel, c.RealmsURL, err)
 	}
 	for name, value := range map[string]string{
-		"DMS_WORKER_PARALLEL": "0", "DMS_CLAMAV_ADDR": "", "DMS_STAGING_SECRET_KEY": "", "DMS_STAGING_URL": "http://s3.example/staging", "DMS_LOG_LEVEL": "loud",
+		"DMS_WORKER_PARALLEL": "0", "DMS_CLAMAV_ADDR": "", "DMS_SOLR_URL": "", "DMS_STAGING_SECRET_KEY": "", "DMS_STAGING_URL": "http://s3.example/staging", "DMS_LOG_LEVEL": "loud",
 		"DMS_BASE_URL": "http://dms.example", "DMS_SMTP_HOST": "", "DMS_SMTP_PORT": "x", "DMS_SMTP_FROM": "DMS <dms@dms.example>", "DMS_SMTP_STARTTLS": "false",
 	} {
 		t.Run(name, func(t *testing.T) {

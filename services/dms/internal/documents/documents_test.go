@@ -30,6 +30,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/testdb"
+	"github.com/pradiptac/officeflow/services/dms/internal/search"
 	"github.com/pradiptac/officeflow/services/dms/internal/tags"
 	"github.com/pradiptac/officeflow/services/dms/internal/templates"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
@@ -42,6 +43,7 @@ type system struct {
 	t      *testing.T
 	db     testdb.DB
 	oc     *opencloudtest.Server
+	solr   *solr
 	api    http.Handler
 	routes []httpapi.Route
 }
@@ -57,8 +59,13 @@ func start(t *testing.T) *system {
 	db, log := s.db.App(t, 8), slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelError}))
 	users := identity.New(db, tenancy.NewDirectory(db, base), base, kc.RealmsURL(), keys, log)
 	content := files.New(db, nil, files.NewPlatforms(kc.RealmsURL(), keys), 1<<20, log)
+	s.solr = newSolr(t)
+	index, err := search.Open(s.solr.address("dms_search"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	s.routes = documents.New(db, content).Routes()
-	more := slices.Concat(templates.New(db).Routes(), workflows.New(db).Routes(), tags.New(db).Routes(), notifications.New(db).Routes(), organization.New(db, base, kc.RealmsURL(), keys, log).Routes())
+	more := slices.Concat(templates.New(db).Routes(), workflows.New(db).Routes(), tags.New(db).Routes(), notifications.New(db).Routes(), search.New(db, index, keys, slog.New(slog.DiscardHandler)).Routes(), organization.New(db, base, kc.RealmsURL(), keys, log).Routes())
 	s.api = httpapi.NewHandler(log, users.Guard, slices.Concat(users.Routes(), s.routes, more))
 	return s
 }
@@ -754,14 +761,24 @@ func TestAccessAgreesWithTheRules(t *testing.T) {
 			place = parent[*place]
 		}
 	}
+	s.index()
 	seen := 0
 	for _, p := range people {
+		// The search finds the same, and the index alone proposes nothing else.
+		s.solr.proposed()
+		found := p.found("?limit=200")
+		if proposed := s.solr.proposed(); !slices.Equal(found, proposed) {
+			t.Errorf("found %d, but the index proposed %d", len(found), len(proposed))
+		}
 		listed := map[string]obj{}
 		for _, d := range p.want("200", "GET", "/documents?limit=200", nil)["documents"].([]any) {
 			listed[d.(obj)["id"].(string)] = d.(obj)
 		}
 		for _, d := range docs {
 			got, ok := listed[d.id]
+			if slices.Contains(found, d.id) != ok {
+				t.Errorf("listed: %v, but not found or the other way round", ok)
+			}
 			if want := rule(p, d, "documents.view"); ok != want {
 				t.Errorf("sees: %v, want %v", ok, want)
 			}

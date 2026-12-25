@@ -71,10 +71,16 @@ scripts/files.sh add acme "Acme" admin@acme.example
 `make contract` tests whether OpenCloud, ClamAV and the object storage behave as the DMS
 expects. Run it after changing one of their versions.
 
-This shows files that need the attention of the operator:
+This shows what needs the attention of the operator:
 
 ```bash
 docker compose run --rm tenantctl problems
+```
+
+The search index repairs itself. This writes it again for one tenant at once:
+
+```bash
+docker compose run --rm tenantctl reindex acme
 ```
 
 A tenant can store 10 GB at first. This changes it to 50 GB, with files up to 500 MB:

@@ -59,6 +59,12 @@ func SharedWith(tenant, user string) string {
 		OR s.department_id IN (SELECT department_id FROM department_members WHERE tenant_id = ` + tenant + ` AND user_id = ` + user + `))`
 }
 
+// hasTask finds the running workflows in which a user has a task or has answered.
+func hasTask(tenant, user string) string {
+	return `FROM workflow_tasks k JOIN workflow_instances i ON i.tenant_id = k.tenant_id AND i.id = k.instance_id
+		WHERE k.tenant_id = ` + tenant + ` AND k.user_id = ` + user + ` AND k.state NOT IN ('waiting', 'closed') AND i.ended_at IS NULL`
+}
+
 // Granted is the condition for a row d that a role allows the permission there. Owners,
 // members, shares and tasks do not count.
 func (s Scope) Granted(args *[]any) string {
@@ -85,12 +91,39 @@ func (s Scope) Where(args *[]any) string {
 	}
 	tasks := `false`
 	if s.permission == ViewDocuments {
-		tasks = `EXISTS (SELECT FROM workflow_tasks k JOIN workflow_instances i ON i.tenant_id = k.tenant_id AND i.id = k.instance_id
-			WHERE k.tenant_id = d.tenant_id AND k.user_id = ` + user + ` AND k.state NOT IN ('waiting', 'closed') AND i.document_id = d.id AND i.ended_at IS NULL)`
+		tasks = `EXISTS (SELECT ` + hasTask("d.tenant_id", user) + ` AND i.document_id = d.id)`
 	}
 	// Without a department some comparisons are unknown; that must mean "no".
 	return `coalesce(NOT ` + p(s.denied) + ` AND (d.department_id IS NULL OR d.department_id <> ALL (` + p(s.notIn) + `)) AND (` + p(s.allowed) +
 		` OR d.owner_id = ` + user + ` OR d.department_id = ANY (` + p(s.in) + `) OR (d.classification = 'internal' AND d.department_id = ANY (` + p(s.member) + `)) OR ` + shared + ` OR ` + tasks + `), false)`
+}
+
+// Rules is the condition of Where for the permission to see documents, in parts. The search
+// index uses it to find the right documents; what it finds is checked again with Where.
+type Rules struct {
+	Denied, Allowed bool        // everywhere; Denied overrides everything
+	NotIn, In       []uuid.UUID // departments; NotIn overrides everything
+	Member          []uuid.UUID // departments of which internal documents count
+	Owner           uuid.UUID
+	Documents       []uuid.UUID // single ones: shared, or with a task
+}
+
+// mostSingle keeps the question to the index small. Only the newest documents count then.
+const mostSingle = 20000
+
+// Rules needs a scope for ViewDocuments.
+func (s Scope) Rules(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) (Rules, error) {
+	r := Rules{Denied: s.denied, Allowed: s.allowed, NotIn: s.notIn, In: s.in, Member: s.member, Owner: s.user}
+	if r.Denied || r.Allowed {
+		return r, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT s.document_id FROM document_shares s WHERE `+SharedWith("$1", "$2")+`
+		UNION SELECT i.document_id `+hasTask("$1", "$2")+` ORDER BY 1 DESC LIMIT $3`, tenant, s.user, mostSingle)
+	if err != nil {
+		return r, err
+	}
+	r.Documents, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	return r, err
 }
 
 // InWorkflow locks a document and tells the state of its unfinished workflow: running,

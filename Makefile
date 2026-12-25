@@ -60,8 +60,8 @@ install-web:
 
 test: test-api test-web test-scripts ## All tests
 
-test-api: ## Go tests with race detector and a real PostgreSQL
-	cd services/dms && ../../scripts/test-db.sh go test -race ./...
+test-api: ## Go tests with race detector and a real PostgreSQL and Solr
+	cd services/dms && ../../scripts/test-services.sh go test -race ./...
 
 test-web: ## Type check and tests of the website
 	cd apps/web && pnpm typecheck && pnpm test

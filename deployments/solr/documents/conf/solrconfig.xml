@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <luceneMatchVersion>9.12</luceneMatchVersion>
+  <schemaFactory class="ClassicIndexSchemaFactory" />
+  <updateHandler class="solr.DirectUpdateHandler2">
+    <updateLog />
+    <autoCommit>
+      <maxTime>15000</maxTime>
+      <openSearcher>false</openSearcher>
+    </autoCommit>
+    <autoSoftCommit>
+      <maxTime>500</maxTime> <!-- after this time a change can be found -->
+    </autoSoftCommit>
+  </updateHandler>
+  <query>
+    <maxBooleanClauses>1024</maxBooleanClauses>
+    <filterCache size="512" initialSize="512" autowarmCount="0" />
+    <queryResultCache size="512" initialSize="512" autowarmCount="0" />
+    <documentCache size="512" initialSize="512" autowarmCount="0" />
+    <enableLazyFieldLoading>true</enableLazyFieldLoading>
+    <slowQueryThresholdMillis>-1</slowQueryThresholdMillis> <!-- would write what people search into the log -->
+  </query>
+  <requestDispatcher>
+    <httpCaching never304="true" />
+  </requestDispatcher>
+  <!-- No facets, suggestions or spell checking: their answers would be made of the words of all tenants. -->
+  <requestHandler name="/select" class="solr.SearchHandler">
+    <lst name="defaults">
+      <str name="echoParams">none</str>
+      <str name="df">title</str>
+      <str name="q.op">AND</str>
+      <str name="fl">id</str>
+    </lst>
+    <arr name="components">
+      <str>query</str>
+      <str>highlight</str>
+    </arr>
+  </requestHandler>
+  <updateRequestProcessorChain name="newest" default="true">
+    <processor class="solr.DocBasedVersionConstraintsProcessorFactory">
+      <bool name="ignoreOldUpdates">true</bool>
+      <str name="versionField">stamp</str>
+    </processor>
+    <processor class="solr.RunUpdateProcessorFactory" />
+  </updateRequestProcessorChain>
+</config>

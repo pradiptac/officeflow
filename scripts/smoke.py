@@ -145,6 +145,7 @@ def wait(want, seconds=25):
 
 env = dict(line.split("=", 1) for line in (ROOT / ".env").read_text().splitlines() if "=" in line)
 
+sql = lambda q: compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "dms", "-Atc", q).strip()
 print("## Services")
 running = {c["Service"]: c for c in map(json.loads, compose("ps", "--format", "json").splitlines())}
 check(set(running) == SERVICES, "all services run", SERVICES ^ set(running))
@@ -429,8 +430,46 @@ check("contract" not in str(got).lower(), "the title of a confidential document 
 check(b.api("smoke-b", "GET", "/notifications")[1]["notifications"] == [], "another tenant gets none")
 a.api("smoke-a", "POST", f"/workflow-instances/{asked}/cancel", {"reason": "enough"})
 
+print("\n## Search")
+secret = f"zebra{key}"
+search = lambda who, words, tenant="smoke-a": who.api(tenant, "GET", "/search?" + urllib.parse.urlencode({"q": words}))
+hits = lambda who, words, tenant="smoke-a": [r["document"]["id"] for r in search(who, words, tenant)[1].get("results", [{"document": {"id": "no answer"}}])]
+
+
+def found(words, seconds=40):
+    """Waits until the administrator finds the invoice by these words."""
+    end = time.time() + seconds
+    while not (got := hits(a, words) == [bill["id"]]) and time.time() < end:
+        time.sleep(0.3)
+    return got
+
+
+patch = lambda **new: a.api("smoke-a", "PATCH", f"/documents/{bill['id']}", {"revision": get(a, "/" + bill["id"])[1]["revision"], **new})[0]
+check(patch(description=f"For the {secret} project") == 204 and found(secret, 10), "a change can be found within seconds")
+check(hits(a, f"12.50 receipt invoice {key}") == [bill["id"]] and hits(a, f'"{bill["number"]}"') == [bill["id"]], "also by field value, synonym, template and number")
+snippet = search(a, secret)[1]["results"][0]["snippets"]
+check(snippet == [[{"text": "For the ", "hit": False}, {"text": secret, "hit": True}, {"text": " project", "hit": False}]], "with the place where it was found", snippet)
+nobody = (search(user, secret), search(b, secret, "smoke-b"))
+check(nobody == ((200, {"results": [], "next_cursor": None}),) * 2, "whoever may not see the document and another tenant learn nothing", nobody)
+a.api("smoke-a", "POST", f"/documents/{bill['id']}/shares", {"user_id": me})
+check(hits(user, secret) == [bill["id"]], "after sharing it is found at once")
+a.api("smoke-a", "DELETE", f"/documents/{bill['id']}/shares/{get(a, '/' + bill['id'] + '/shares')[1]['shares'][0]['id']}")
+check(hits(user, secret) == [], "and afterwards not any more")
+compose("stop", "-t", "2", "solr")
+try:
+    check((search(a, secret)[0], get(a, "/" + bill["id"])[0], patch(title=f"Renamed {secret}2")) == (503, 200, 204), "without Solr the search says so and documents still work")
+    check(wait("degraded") == "degraded", "the API reports degraded")
+finally:
+    compose("start", "solr")
+check(found(f"renamed {secret}2", 60) and wait("ok") == "ok", "when it is back, it learns what has changed")
+tenant_id = sql("SELECT id FROM tenants WHERE slug = 'smoke-a'")
+compose("exec", "-T", "solr", "wget", "-qO-", "--auth-no-challenge", "--user", "dms_index", "--password", env["SOLR_INDEX_PASSWORD"], "--header", "Content-Type: application/json",
+        "--post-data", json.dumps({"delete": {"query": f"tenant:{tenant_id}"}}), "http://127.0.0.1:8983/solr/documents/update?commit=true")
+check(hits(a, secret) == [], "the index is lost")
+tenantctl("reindex", "smoke-a")
+check(found(f"renamed {secret}2"), "tenantctl reindex brings it back")
+
 print("\n## Quota and daily check")
-sql = lambda q: compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "dms", "-Atc", q).strip()
 storage = lambda: a.api("smoke-a", "GET", "/storage")[1]
 now = storage()
 check(now["stored"] >= 8 << 20 and bad["id"] in [f["id"] for f in now["infected"]], "administrators see the used space and the infected file", now)
@@ -533,10 +572,10 @@ for tenant in ("smoke-a", "smoke-b"):
     tenantctl("suspend", tenant)
 
 print("\n## Logs")
-logs = compose("logs", "--no-log-prefix", "api", "worker", "web", "migrate")
+logs = compose("logs", "--no-log-prefix", "api", "worker", "web", "migrate", "solr")
 secrets = [*env.values(), *keys.values(), PASSWORD, *(v for p in (*people.values(), thief) for jar in p.cookies.values() for v in jar.values())]
 check(not [s for s in secrets if s in logs], "no password or session appears in the logs of our services")
-check(MARK not in logs, "no file name does either")
+check(MARK not in logs and secret not in logs, "no file name and nothing that was searched does either")
 
 print(f"\n{failed} failed")
 sys.exit(min(failed, 100))

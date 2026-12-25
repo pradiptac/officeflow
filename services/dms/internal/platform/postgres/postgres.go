@@ -131,6 +131,24 @@ func (db *DB) ClaimEmail(ctx context.Context, last uuid.UUID, lease time.Duratio
 		Scan(&e.Tenant, &e.Slug, &e.TenantName, &e.Notification, &e.Attempt, &e.Address)
 }
 
+// ClaimSearchEntries reserves up to most documents of one tenant whose entries in the search
+// index must be written, if possible of another tenant than the last one. Only the worker may ask.
+func (db *DB) ClaimSearchEntries(ctx context.Context, last uuid.UUID, most int, lease time.Duration) (tenant uuid.UUID, documents []uuid.UUID, err error) {
+	rows, err := db.pool.Query(ctx, `SELECT tenant, document FROM claim_search_entries($1, $2, $3)`, last, most, lease)
+	if err != nil {
+		return tenant, nil, err
+	}
+	var id uuid.UUID
+	_, err = pgx.ForEachRow(rows, []any{&tenant, &id}, func() error { documents = append(documents, id); return nil })
+	return tenant, documents, err
+}
+
+// ClaimSearchCheck reserves the next tenant whose search index must be compared with the
+// database. Only the worker may ask. It returns pgx.ErrNoRows if there is nothing to do.
+func (db *DB) ClaimSearchCheck(ctx context.Context, format int, lease time.Duration) (tenant uuid.UUID, err error) {
+	return tenant, db.pool.QueryRow(ctx, `SELECT t FROM claim_search_check($1, $2) t WHERE t IS NOT NULL`, format, lease).Scan(&tenant)
+}
+
 // Violates tells whether a statement failed because of the named constraint or index.
 func Violates(err error, constraint string) bool {
 	var e *pgconn.PgError

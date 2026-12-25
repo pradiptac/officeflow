@@ -25,6 +25,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
+	"github.com/pradiptac/officeflow/services/dms/internal/search"
 	"github.com/pradiptac/officeflow/services/dms/internal/staging"
 	"github.com/pradiptac/officeflow/services/dms/internal/tags"
 	"github.com/pradiptac/officeflow/services/dms/internal/templates"
@@ -71,6 +72,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	index, err := search.Open(cfg.SolrURL)
+	if err != nil {
+		return fmt.Errorf("DMS_SOLR_URL: %w", err)
+	}
 	vk := &valkeyCheck{url: cfg.ValkeyURL}
 	defer vk.close()
 
@@ -79,7 +84,7 @@ func run() error {
 		health.Check{Name: "valkey", Run: vk.run},
 		health.Check{Name: "nats", Run: nc.FlushWithContext},
 		health.Check{Name: "staging", Run: area.Check},
-		health.Check{Name: "solr", Run: solrCheck(cfg.SolrURL)},
+		health.Check{Name: "solr", Run: index.Check},
 	)
 	checksDone := make(chan struct{})
 	go func() { monitor.Run(ctx, checkInterval); close(checksDone) }()
@@ -87,7 +92,8 @@ func run() error {
 
 	org := organization.New(db, cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
 	uploads := files.New(db, area, files.NewPlatforms(cfg.RealmsURL, cfg.FileKeys), cfg.MaxUpload, log)
-	docs := slices.Concat(documents.New(db, uploads).Routes(), templates.New(db).Routes(), tags.New(db).Routes(), workflows.New(db).Routes(), notifications.New(db).Routes())
+	docs := slices.Concat(documents.New(db, uploads).Routes(), templates.New(db).Routes(), tags.New(db).Routes(), workflows.New(db).Routes(), notifications.New(db).Routes(),
+		search.New(db, index, cfg.Keys, log).Routes())
 	users := identity.New(db, tenancy.NewDirectory(db, cfg.BaseURL), cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
 	public := newServer(cfg.ListenAddr, httpapi.NewHandler(log, users.Guard, routes(monitor, users, org, uploads, docs)))
 	internal := newServer(cfg.InternalAddr, health.Handler(monitor))
@@ -160,23 +166,5 @@ func (v *valkeyCheck) run(ctx context.Context) error {
 func (v *valkeyCheck) close() {
 	if v.client != nil {
 		v.client.Close()
-	}
-}
-
-func solrCheck(base string) func(context.Context) error {
-	return func(ctx context.Context) error {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/admin/info/health", nil)
-		if err != nil {
-			return err
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode != http.StatusOK {
-			return fmt.Errorf("solr answered %s", resp.Status)
-		}
-		return nil
 	}
 }

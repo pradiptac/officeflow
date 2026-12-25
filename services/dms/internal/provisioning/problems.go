@@ -49,6 +49,15 @@ func (s *Service) Problems(ctx context.Context) ([]Problem, error) {
 			SELECT n.tenant_id, max(e.ended_at), format('%s emails to user %s could not be sent: %s', count(*), n.user_id, max(e.problem))
 			FROM notification_emails e JOIN notifications n ON n.tenant_id = e.tenant_id AND n.id = e.notification_id
 			WHERE e.state = 'failed' AND e.ended_at > now() - interval '30 days' GROUP BY n.tenant_id, n.user_id
+		UNION ALL
+			SELECT tenant_id, min(next_try_at), format('the search index refuses %s documents, such as %s: %s', count(*), min(document_id::text), max(problem))
+			FROM search_entries WHERE indexed < wanted AND attempts >= 3 GROUP BY tenant_id
+		UNION ALL
+			SELECT tenant_id, min(next_try_at), format('%s documents are waiting for the search index since %s', count(*), date_trunc('minute', min(next_try_at)))
+			FROM search_entries WHERE indexed < wanted AND attempts < 3 AND next_try_at < now() - interval '1 hour' GROUP BY tenant_id
+		UNION ALL
+			SELECT tenant_id, due_at, format('the search index was not compared since it was due on %s', date_trunc('minute', due_at))
+			FROM search_checks WHERE due_at < now() - interval '1 day'
 		) p ON p.tenant_id = t.id
 		ORDER BY t.slug, p.since`)
 	if err != nil {

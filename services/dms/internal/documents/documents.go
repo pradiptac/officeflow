@@ -217,6 +217,17 @@ func Visible(ctx context.Context, tx pgx.Tx, tenant, user, id uuid.UUID) (d Docu
 	return found[0], nil
 }
 
+// Among returns those of the documents that the user may see and that are not in the trash.
+func Among(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]Document, error) {
+	found, err := call{ctx, tx, tenant, user}.find(`d.id = ANY ($2) AND d.deleted_at IS NULL`, ids) //nolint:contextcheck // a call is a context
+	out := make(map[uuid.UUID]Document, len(found))
+	for _, d := range found {
+		d.Fields = nil
+		out[d.ID] = d
+	}
+	return out, err
+}
+
 // document returns one that the user may see. For others the answer is the same as for an
 // ID that does not exist.
 func (c call) document(r *http.Request) (d Document, err error) {

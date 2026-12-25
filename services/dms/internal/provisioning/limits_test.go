@@ -31,3 +31,23 @@ func TestLimits(t *testing.T) {
 		t.Errorf("%+v, %v", tenants, err)
 	}
 }
+
+func TestReindex(t *testing.T) {
+	db, _, s := setup(t)
+	id := db.AddTenant(t, "acme").String()
+	if err := s.Reindex(t.Context(), "nobody"); err == nil {
+		t.Error("there is no such tenant")
+	}
+	for range 2 {
+		if err := s.Reindex(t.Context(), "acme"); err != nil {
+			t.Fatal(err)
+		}
+		if n := db.Count(t, `SELECT count(*) FROM search_checks WHERE tenant_id = $1 AND format = 0 AND due_at <= now()`, id); n != 1 {
+			t.Error("the worker will not do it")
+		}
+		db.Exec(t, `UPDATE search_checks SET format = 1, due_at = now() + interval '1 hour'`)
+	}
+	if n := db.Count(t, `SELECT count(*) FROM audit_logs WHERE action = 'search.reindex_requested' AND actor_kind = 'operator'`); n != 2 {
+		t.Errorf("%d audit entries", n)
+	}
+}

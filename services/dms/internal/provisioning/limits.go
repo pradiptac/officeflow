@@ -27,6 +27,23 @@ func (s *Service) CheckNow(ctx context.Context, slug string) error {
 	return s.changePlatform(ctx, slug, "files.check_requested", nil, `check_due_at = now()`)
 }
 
+// Reindex lets the worker write the search index of a tenant again within a minute.
+// People can go on searching meanwhile.
+func (s *Service) Reindex(ctx context.Context, slug string) error {
+	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		var tenant uuid.UUID
+		err := tx.QueryRow(ctx, `INSERT INTO search_checks (tenant_id, format, due_at) SELECT id, 0, now() FROM tenants WHERE slug = $1
+			ON CONFLICT (tenant_id) DO UPDATE SET format = 0, due_at = now() RETURNING tenant_id`, slug).Scan(&tenant)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("there is no tenant %s", slug)
+		}
+		if err != nil {
+			return err
+		}
+		return audit.Write(ctx, tx, audit.Event{Tenant: tenant, Actor: audit.Operator, Action: "search.reindex_requested", ResourceType: "tenant", ResourceID: tenant.String()})
+	})
+}
+
 func (s *Service) changePlatform(ctx context.Context, slug, action string, details map[string]any, set string, args ...any) error {
 	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		var tenant uuid.UUID

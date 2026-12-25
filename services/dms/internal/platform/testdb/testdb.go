@@ -1,4 +1,4 @@
-// Package testdb gives tests a fresh database on the server started by scripts/test-db.sh.
+// Package testdb gives tests a fresh database on the server started by scripts/test-services.sh.
 package testdb
 
 import (
@@ -65,6 +65,19 @@ func (d DB) URL(role string) string {
 	u.User = url.UserPassword(role, password)
 	u.Path = "/" + d.name
 	return u.String()
+}
+
+// Solr returns the address of the search index for one of its accounts. All tests share the
+// index; that they do not disturb each other is a part of what they test.
+func Solr(t *testing.T, account string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(os.Getenv("DMS_TEST_SOLR_URL"))
+	if err != nil || u.User == nil {
+		t.Fatal("DMS_TEST_SOLR_URL is not set; run the tests with: make test-api")
+	}
+	password, _ := u.User.Password()
+	u.User = url.UserPassword(account, password)
+	return u
 }
 
 // Connect opens a plain connection that is closed after the test.

@@ -27,7 +27,8 @@ const usage = `usage:
   tenantctl sync                           bring all realms up to date, for example after a secret changed
   tenantctl limit SLUG QUOTA_GB MAX_FILE_MB  how much it can store, and the largest file
   tenantctl check SLUG                     compare its files with OpenCloud within a minute
-  tenantctl problems                       files that need the attention of an operator`
+  tenantctl reindex SLUG                   write its search index again, starting within a minute
+  tenantctl problems                       what needs the attention of an operator`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -37,7 +38,7 @@ func main() {
 }
 
 func run(args []string) error {
-	want := map[string]int{"create": 3, "connect": 2, "list": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "check": 1}
+	want := map[string]int{"create": 3, "connect": 2, "list": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "check": 1, "reindex": 1}
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -95,6 +96,8 @@ func run(args []string) error {
 		return s.SetLimits(ctx, args[1], quota, largest)
 	case "check":
 		return s.CheckNow(ctx, args[1])
+	case "reindex":
+		return s.Reindex(ctx, args[1])
 	case "problems":
 		problems, err := s.Problems(ctx)
 		if err != nil {

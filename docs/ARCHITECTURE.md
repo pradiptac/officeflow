@@ -1,8 +1,6 @@
 # Architecture
 
-State: M3, part B. Built so far: login, tenants, users, departments, groups and permissions in
-the API, the website with sign-in and administration pages, tenant separation in the database,
-upload, malware scan and download of files with the first worker, and the development stack.
+State: M7, part A. What is built is listed in `docs/STATUS.md`.
 Reasons for each choice are in `docs/DECISIONS.md`; threats are in `docs/SECURITY.md`.
 
 ## Overview
@@ -23,8 +21,7 @@ flowchart TB
     workers --> solr
     workers --> staging
     workers --> clamav[ClamAV]
-    pg -. outbox relay .-> nats[NATS for DMS events]
-    nats --> workers
+    nats[NATS, without a task so far]
   end
 
   api --> adapter[OpenCloud adapter]
@@ -47,7 +44,7 @@ are on private networks.
 | Keycloak | logins, MFA, directory connections, one realm per tenant | restore from backup |
 | Solr | search index | rebuild from PostgreSQL and files |
 | Valkey | cache, rate limits, short locks | starts empty |
-| NATS (DMS) | events in transit | resend from the outbox |
+| NATS (DMS) | nothing so far (ADR-026) | not needed |
 | Staging bucket | uploads not yet accepted | user uploads again |
 
 ## Processes
@@ -99,7 +96,7 @@ sequenceDiagram
     W->>O: read back
   end
   W->>W: compare SHA-256
-  W->>P: version, number, audit entry and outbox event in one transaction
+  W->>P: version, number, audit entry and entry for the search index in one transaction
   U->>A: ask for upload status
   A->>P: read upload session
   A-->>U: document is registered
@@ -111,8 +108,7 @@ sequenceDiagram
 - Every try gets a new file name, noted before the file is sent. So nothing is left behind
   unnoticed, and a file is either registered or removed, never both.
 - The browser may be closed after sending: the worker registers the document (ADR-019). If the
-  file is stored before somebody asks for a document, the API registers it. Outbox events start with
-  their first consumer (M7).
+  file is stored before somebody asks for a document, the API registers it.
 - The quota counts stored files, unfinished uploads and locked infected files (ADR-018).
 - "Stored" from OpenCloud is not trusted; only the matching checksum is (ADR-007).
 - Each version is its own file and is never overwritten (ADR-006).
@@ -137,6 +133,19 @@ sequenceDiagram
   two minutes, and the tenants take turns. Before it sends, it checks again whether the message
   still matters and whether the person may see the document.
 
+## Search
+
+- Triggers count every change of a document in `search_entries`, in the transaction of the change
+  (ADR-026). The worker reads the documents that are due, up to 200 of one tenant at a time, writes
+  them to Solr, and notes the count it has written. The count is also the version in Solr, which
+  ignores an older one.
+- `internal/access` gives the rules for one person twice: as a condition for PostgreSQL and as a
+  list for the filter in Solr. `TestAccessAgreesWithTheRules` compares both.
+- The API asks Solr for a page and reads these documents from PostgreSQL. While the index is
+  behind, some fall out; then it asks for more until the page is full.
+- `deployments/solr` holds the fields and settings. A change of their meaning needs a new
+  `format` in `internal/search/entry.go`; then the worker writes all entries again.
+
 ## Failure behaviour
 
 | Failure | Behaviour | Basis |
@@ -150,7 +159,8 @@ sequenceDiagram
 | OpenCloud answers with an error | retry, including 401; never treated as "file is gone" | proven, `poc/events` |
 | File missing, unknown or changed | the daily check reports it by file ID and changes nothing | tested, `make smoke` |
 | Keycloak down | no new logins; running sessions continue for one hour (ADR-014) | tested |
-| Solr down | search is unavailable; documents still work | planned |
+| Solr down | search is unavailable; documents still work; changes are indexed later | tested, `make smoke` |
+| Index lost or wrong | it never shows more than PostgreSQL allows; the hourly comparison or `tenantctl reindex` repairs it | tested, `make smoke` |
 | Valkey down | slower; rate limits fail closed for login and public links | planned |
 | Restore from backup | reconcile files, then repeat later destructions (ADR-010) | restore proven, `poc/tenant-lifecycle` |
 

@@ -23,7 +23,7 @@ type API struct {
 	DatabaseURL  string // must use the restricted application role
 	ValkeyURL    string
 	NATSURL      string
-	SolrURL      string
+	SolrURL      string // with the account that can only read
 	Files
 	MaxUpload int64 // bytes
 	Login
@@ -51,7 +51,7 @@ func LoadAPI() (API, error) {
 		DatabaseURL:  r.url("DMS_DATABASE_URL", "postgres", "postgresql"),
 		ValkeyURL:    r.url("DMS_VALKEY_URL", "redis", "rediss"),
 		NATSURL:      r.url("DMS_NATS_URL", "nats", "tls"),
-		SolrURL:      strings.TrimRight(r.url("DMS_SOLR_URL", "http", "https"), "/"),
+		SolrURL:      r.url("DMS_SOLR_URL", "http", "https"),
 		Files:        r.files(),
 		MaxUpload:    int64(r.number("DMS_MAX_UPLOAD_MB", 1024, 1, 1024)) << 20,
 		Login:        r.login(),
@@ -67,6 +67,7 @@ type Worker struct {
 	LogLevel     slog.Level
 	DatabaseURL  string // must use the role dms_worker
 	RealmsURL    string
+	SolrURL      string // with the account that can write
 	Scanner      string // host and port of ClamAV
 	Parallel     int    // uploads at the same time
 	BaseURL      *url.URL
@@ -82,6 +83,7 @@ func LoadWorker() (Worker, error) {
 		LogLevel:     r.logLevel(),
 		DatabaseURL:  r.url("DMS_WORKER_DATABASE_URL", "postgres", "postgresql"),
 		RealmsURL:    strings.TrimRight(r.url("DMS_REALMS_URL", "http", "https"), "/"),
+		SolrURL:      r.url("DMS_SOLR_URL", "http", "https"),
 		Scanner:      r.required("DMS_CLAMAV_ADDR"),
 		Parallel:     r.number("DMS_WORKER_PARALLEL", 4, 1, 64),
 		BaseURL:      r.baseURL(),

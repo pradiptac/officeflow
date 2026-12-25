@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One entry for each document. internal/search writes it; when the meaning of a field
+     changes, raise "format" there, and everything is written again. -->
+<schema name="documents" version="1.7">
+  <uniqueKey>id</uniqueKey>
+
+  <!-- For filters. Nothing here is shown to anybody: titles and rights come from PostgreSQL. -->
+  <field name="id" type="string" required="true" stored="true" />
+  <field name="tenant" type="string" />
+  <field name="stamp" type="long" required="true" stored="true" /> <!-- an older entry never replaces a newer one -->
+  <field name="trash" type="boolean" />
+  <field name="owner" type="string" />
+  <field name="department" type="string" />
+  <field name="classification" type="string" />
+  <field name="template" type="string" />
+  <field name="tags" type="string" multiValued="true" />
+  <field name="workflow" type="string" /> <!-- state of the newest one -->
+  <field name="kind" type="string" /> <!-- of the file: pdf, image, document ... -->
+  <field name="created" type="date" />
+
+  <!-- For words. -->
+  <field name="number" type="words" multiValued="true" />
+  <field name="title" type="words" />
+  <field name="names" type="words" multiValued="true" /> <!-- tags and synonyms, owner, department, template -->
+  <field name="file" type="words" />
+  <field name="details" type="words" multiValued="true" stored="true" /> <!-- description and fields; stored to show where a word was found -->
+
+  <field name="_version_" type="long" />
+
+  <fieldType name="string" class="solr.StrField" indexed="true" stored="false" docValues="true" />
+  <fieldType name="boolean" class="solr.BoolField" indexed="true" stored="false" docValues="true" />
+  <fieldType name="long" class="solr.LongPointField" indexed="false" stored="false" docValues="true" />
+  <fieldType name="date" class="solr.DatePointField" indexed="true" stored="false" docValues="true" />
+  <fieldType name="words" class="solr.TextField" indexed="true" stored="false" positionIncrementGap="100">
+    <analyzer>
+      <charFilter class="solr.PatternReplaceCharFilterFactory" pattern="_" replacement=" " />
+      <tokenizer class="solr.StandardTokenizerFactory" />
+      <filter class="solr.LowerCaseFilterFactory" />
+      <filter class="solr.ASCIIFoldingFilterFactory" /> <!-- cafe finds café -->
+    </analyzer>
+  </fieldType>
+</schema>

@@ -459,7 +459,7 @@ their departments, even confidential ones, but cannot open them. Nobody gets a m
 task yet; that follows in M6, part D. Signatures, forms inside a step and calls to other
 systems are not part of this.
 
-## ADR-025: Messages in the DMS and by email — Proposed
+## ADR-025: Messages in the DMS and by email — Accepted (owner, 2026-12-25)
 **Decision.**
 - *Who gets a message, and when.*
   - Somebody has a task now: to approve, to review, or to correct. This includes tasks that
@@ -498,3 +498,46 @@ is due.
 before it sends. It needs `DMS_BASE_URL` and the `DMS_SMTP_` settings. Messages are kept until the
 retention rules exist (M9). Texts are in English, like the website. Messages about sharing can
 use the same way later. There is no daily summary: every message is an email of its own.
+
+## ADR-026: Search with Solr — Proposed
+**Decision.**
+- *What is found.* Number, title, description, values of fields, tags with their synonyms, file
+  name, and the names of template, department and owner. All words must occur. The beginning
+  of a word is enough, accents and capitals do not matter, quotes keep words together, and a
+  minus excludes a word. Nothing that people type has another special meaning.
+- *Two locks.* The question to Solr contains the tenant and the rules of ADR-019 for this
+  person. What Solr proposes is then read from PostgreSQL with the same condition as every list
+  of documents. Only what passes both is returned, with its snippets. So an index that is
+  behind, damaged or manipulated can hide a document for a while but never show a wrong one.
+  Permissions, departments and shares count at once, without touching the index.
+- *Nothing is said about the rest.* No total, no counters and no word suggestions: they would
+  tell what others have. The position for the next page is encrypted for the same reason, and
+  there is a next page only if this person will see something on it.
+- *The trash is not searched.* The index forgets the words of a document in the trash.
+- *One index for all tenants.* Its entries are found only with the ID of the tenant.
+- *Nothing is forgotten.* Triggers in PostgreSQL count each change of a document in the
+  transaction of the change, also when a tag, department, template or person gets another name.
+  The worker writes what is due, tenants take turns, and it notes which state the index has.
+  Solr itself refuses a state that is older than what it has, so several workers cannot
+  replace something new with something old.
+- *Failures.* Without Solr the search answers 503 and everything else works; the worker
+  continues when Solr is back. If Solr refuses one entry, the others go on, and this one is
+  tried again after 1 minute up to 1 hour.
+- *Repair.* Every hour the worker compares the index of each tenant with the database and writes
+  again what is missing, too old, or from a future that a restored backup does not know. What
+  belongs to no document is removed. If a new release of the DMS changes the meaning of the
+  index, everything is written again by itself, while people go on searching. `tenantctl
+  reindex SLUG` does it on request; `tenantctl problems` shows what does not work.
+- *Solr itself.* Two accounts: the API can only read, only the worker can write. Nobody can
+  change its settings through the network. Neither searches nor contents are in its log, and
+  the DMS does not log error texts of Solr, because they can contain both.
+**Why.** Solr finds words fast and sorts them by importance, which PostgreSQL does less well for
+many long texts; the blueprint asks for it. A permission check in only one of the two places
+would be either slow or unsafe.
+**NATS is not used.** The table in PostgreSQL is the outbox, and the worker reads it directly, as
+with emails (ADR-025). An event over NATS would say nothing that the table does not say, and
+could get lost. This changes the plans of ADR-011 and ADR-017. NATS stays in the stack without a
+task until the end of M7. If text recognition does not need it either, it should be removed.
+**Consequence.** The worker can now read the names of people, tags and templates. The index holds
+titles and values of all tenants, so its volume needs the same protection as the database.
+Backups of it are not needed. The tests need a real Solr: `scripts/test-services.sh`.

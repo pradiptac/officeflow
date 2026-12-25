@@ -1,11 +1,12 @@
 # Status
 
-**Current milestone:** M6, workflows (`docs/milestones/M06-workflows.md`)
+**Current milestone:** M7, search, OCR and processing (`docs/milestones/M07-search.md`)
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
 M4, document registry and file explorer (`docs/milestones/M04-documents.md`);
-M5, templates and tags (`docs/milestones/M05-templates-and-tags.md`)
+M5, templates and tags (`docs/milestones/M05-templates-and-tags.md`);
+M6, workflows (`docs/milestones/M06-workflows.md`)
 **Last updated:** 2026-12-25
 
 ## Done in M1
@@ -90,12 +91,18 @@ M5, templates and tags (`docs/milestones/M05-templates-and-tags.md`)
   number at the top, and emails that each person can switch off (ADR-025).
 - The worker sends emails from an outbox in PostgreSQL. `make smoke` stops the mail server.
 
+## Done in M7, part A
+- Search API by words and filters, checked twice: in Solr and in PostgreSQL (ADR-026).
+- The worker keeps the index up to date from an outbox, compares it every hour and repairs it;
+  `tenantctl reindex`. `make smoke` stops Solr and empties the index.
+- The Go tests use a real Solr: `scripts/test-services.sh`.
+
 ## Blockers
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-M7, search: first a plan with its parts and acceptance criteria. All criteria of M6 are met.
+M7, part B: text from files, with recognition of scanned pages.
 
 ## Environment notes
 - `README.md` explains setup and daily work.
