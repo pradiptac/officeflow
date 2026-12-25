@@ -126,6 +126,32 @@ func Departments(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permiss
 	return allowed, err
 }
 
+// Who returns the active users for whom Can would allow the permission. A test compares both.
+func Who(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, permission string, department *uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := tx.Query(ctx, `
+		WITH RECURSIVE place AS (
+			SELECT id, parent_id FROM departments WHERE tenant_id = $1 AND id = $3
+			UNION
+			SELECT d.id, d.parent_id FROM departments d JOIN place p ON d.id = p.parent_id WHERE d.tenant_id = $1
+		), effects AS (
+			SELECT coalesce(g.user_id, m.user_id) AS user_id, g.effect FROM role_grants g JOIN roles r ON r.tenant_id = g.tenant_id AND r.id = g.role_id
+			LEFT JOIN group_members m ON m.tenant_id = g.tenant_id AND m.group_id = g.group_id
+			WHERE g.tenant_id = $1 AND (g.expires_at IS NULL OR g.expires_at > now())
+				AND (g.department_id IS NULL OR g.department_id IN (SELECT id FROM place))
+				AND (r.administrator OR EXISTS (SELECT FROM role_permissions p WHERE p.tenant_id = $1 AND p.role_id = r.id AND p.permission = $2))
+			UNION ALL
+			SELECT user_id, 'allow' FROM department_members
+			WHERE $2 = ANY ($4) AND tenant_id = $1 AND manager AND department_id IN (SELECT id FROM place)
+		)
+		SELECT u.id FROM users u JOIN effects e ON e.user_id = u.id WHERE u.tenant_id = $1 AND u.status <> 'disabled'
+		GROUP BY u.id HAVING bool_or(e.effect = 'allow') AND NOT bool_or(e.effect = 'deny') ORDER BY u.id`,
+		tenant, permission, department, managers)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
 // Denied returns those of the users to whom a role denies the permission in a department, or
 // with nil in the whole tenant.
 func Denied(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, users []uuid.UUID, permission string, department *uuid.UUID) ([]uuid.UUID, error) {

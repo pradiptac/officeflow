@@ -55,9 +55,9 @@ are on private networks.
 | Process | Task |
 |---|---|
 | `api` | login, sessions, authorization, all business rules, file streaming |
-| `worker` | malware scan, storing files, removing leftovers, daily comparison with OpenCloud, timers of workflows |
+| `worker` | malware scan, storing files, removing leftovers, daily comparison with OpenCloud, timers of workflows, emails |
 | `dms-worker-documents` | planned: text extraction, OCR, indexing |
-| `dms-worker-integrations` | planned: notifications, tenant provisioning |
+| `dms-worker-integrations` | planned: tenant provisioning, connections to other systems |
 | `dms-scheduler` | planned: starts due jobs: retention, timers |
 
 One Go module with one package per domain. Packages use each other through services,
@@ -129,6 +129,14 @@ sequenceDiagram
 - The document knows only whether a workflow runs. It locks its own row before it changes, so
   a change and the start of a workflow cannot overtake each other.
 
+## Messages
+
+- `internal/notifications` writes a message and its row in the outbox `notification_emails` in the
+  transaction of the event (ADR-025). There is no NATS in between.
+- The worker connects to the mail server only if something is due, takes one email at a time for
+  two minutes, and the tenants take turns. Before it sends, it checks again whether the message
+  still matters and whether the person may see the document.
+
 ## Failure behaviour
 
 | Failure | Behaviour | Basis |
@@ -138,6 +146,7 @@ sequenceDiagram
 | ClamAV down | uploads are accepted and wait; nothing passes unchecked | tested, `make smoke` |
 | Worker crashes | another one continues after at most one minute | tested, `make smoke` |
 | API or worker stops during a workflow | the transaction is undone or complete; timers that ended meanwhile are done at the next start | tested, `make smoke` |
+| Mail server down | messages are in the DMS at once; emails leave when it is back | tested, `make smoke` |
 | OpenCloud answers with an error | retry, including 401; never treated as "file is gone" | proven, `poc/events` |
 | File missing, unknown or changed | the daily check reports it by file ID and changes nothing | tested, `make smoke` |
 | Keycloak down | no new logins; running sessions continue for one hour (ADR-014) | tested |

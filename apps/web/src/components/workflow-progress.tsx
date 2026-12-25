@@ -103,7 +103,7 @@ export function GiveTask({ task, goTo }: { task: string; goTo?: string }) {
         Comment (optional)
         <textarea name="comment" data-as="text" rows={2} maxLength={2000} />
       </label>
-      <p>They can see the document until the workflow ends. Nobody gets an email yet, so tell them yourself.</p>
+      <p>They get a message and can see the document until the workflow ends.</p>
     </ApiForm>
   );
 }

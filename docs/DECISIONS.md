@@ -458,3 +458,43 @@ rules. PostgreSQL is authoritative for workflows anyway.
 their departments, even confidential ones, but cannot open them. Nobody gets a message about a
 task yet; that follows in M6, part D. Signatures, forms inside a step and calls to other
 systems are not part of this.
+
+## ADR-025: Messages in the DMS and by email — Proposed
+**Decision.**
+- *Who gets a message, and when.*
+  - Somebody has a task now: to approve, to review, or to correct. This includes tasks that
+    another person gave them and tasks that came because others did not answer in time.
+  - An answer is late and nobody else is named for this case: those who have not answered,
+    and the person who started the workflow.
+  - Nobody was found for a step: everybody with `workflows.manage` there.
+  - A workflow has ended: the person who started it and the owner of the document.
+  - Nobody gets a message about what they have just done themselves.
+- *In the DMS.* Every message is on the page "Messages". A number at the top counts those that
+  are new and still matter. Opening the document marks its messages as read. A task that
+  somebody else has done is not counted any more.
+- *By email.* Everything at first. Each person can switch off emails about tasks and emails
+  about results. Messages in the DMS cannot be switched off.
+- *What an email contains.* What to do, number and title of the document, the step, the day
+  when it is due, and a link that needs a login. Never comments or file contents. For
+  confidential documents the title is left out, because emails can be read on their way and by
+  others.
+- *Checked again before sending.* No email if the message was read, the task is done, the person
+  was switched off, or they may no longer see the document.
+- *Nothing is lost.* The message and its place in the outbox are written in the same transaction
+  as the task. The worker sends what is in the outbox. While the mail server is away nothing
+  counts as an attempt, and everything leaves when it is back. An email that the server refuses
+  is tried again after 1 minute up to 1 hour. After 3 clear refusals, or 30 attempts, it is
+  given up. `tenantctl problems` shows emails that wait for more than an hour or were given up.
+- *Once.* Several workers never take the same email. Only if the connection breaks or the worker
+  dies after the mail server has taken an email, and before the DMS has noted it, does it
+  arrive twice. Both copies have the same ID, so many mail programs show only one.
+- *Mail server.* The one that also sends invitations. Outside development the DMS refuses a
+  connection without encryption.
+**Why.** The outbox needs no other product, and PostgreSQL knows anyway whether a task still
+exists. NATS would add a second place where a message can get stuck. The worker still cannot
+read the list of email addresses: a database function gives it one address, for one email that
+is due.
+**Consequence.** The worker can now read which documents are shared with whom, to check access
+before it sends. It needs `DMS_BASE_URL` and the `DMS_SMTP_` settings. Messages are kept until the
+retention rules exist (M9). Texts are in English, like the website. Messages about sharing can
+use the same way later. There is no daily summary: every message is an email of its own.

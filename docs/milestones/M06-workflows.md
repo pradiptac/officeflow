@@ -16,10 +16,12 @@ somebody can do something or a timer runs, and at the end nothing is left open.
 | A | Engine, versions, rules for people, timers, deputies, API; archives with a password (ADR-023) | Done, ADR-024 |
 | B | Pages: my tasks, starting, progress and history on the document, absence; a suggested workflow for a document template | Done, `make e2e` |
 | C | Pages to build a workflow: the plan is drawn as it runs, a click on a step opens its settings; versions | Done, `make e2e` |
-| D | Messages in the DMS and by email | Open |
+| D | Messages in the DMS and by email | Done, ADR-025, `make e2e`, `make smoke` |
 
 ## Limits
-- There are no messages yet: people find their tasks on the start page and under Tasks.
+- Every message is an email of its own; there is no daily summary. Sharing a document sends none.
+- If everybody who could still answer was switched off, nobody gets a message. The workflow is
+  listed for those who manage workflows.
 - Steps are moved with buttons, not by dragging, and only within their row.
 - The builder offers the fields of the version of a template that is in use. The API also knows
   fields of older versions.

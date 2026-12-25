@@ -59,6 +59,14 @@ func SharedWith(tenant, user string) string {
 		OR s.department_id IN (SELECT department_id FROM department_members WHERE tenant_id = ` + tenant + ` AND user_id = ` + user + `))`
 }
 
+// Granted is the condition for a row d that a role allows the permission there. Owners,
+// members, shares and tasks do not count.
+func (s Scope) Granted(args *[]any) string {
+	first := len(*args) + 1
+	*args = append(*args, s.denied, s.notIn, s.allowed, s.in)
+	return fmt.Sprintf(`coalesce(NOT $%d::bool AND (d.department_id IS NULL OR d.department_id <> ALL ($%d::uuid[])) AND ($%d::bool OR d.department_id = ANY ($%d::uuid[])), false)`, first, first+1, first+2, first+3)
+}
+
 // Where returns the condition for a row d of the table documents. Its values are added to args.
 func (s Scope) Where(args *[]any) string {
 	p := func(v any) string {

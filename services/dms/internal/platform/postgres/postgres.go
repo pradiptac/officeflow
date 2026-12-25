@@ -110,6 +110,27 @@ func (db *DB) DueTimers(ctx context.Context, most int) ([]Timer, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Timer])
 }
 
+// Email belongs to a message that a person should get. Address must not be logged.
+type Email struct {
+	Tenant           uuid.UUID
+	Slug, TenantName string
+	Notification     uuid.UUID
+	Attempt          int
+	Address          string
+}
+
+// EmailsDue tells whether an email of any tenant can be sent now. Only the worker may ask.
+func (db *DB) EmailsDue(ctx context.Context) (due bool, err error) {
+	return due, db.pool.QueryRow(ctx, `SELECT notification_emails_due()`).Scan(&due)
+}
+
+// ClaimEmail reserves the next email, if possible of another tenant than the last one. Only
+// the worker may ask. It returns pgx.ErrNoRows if there is nothing to do.
+func (db *DB) ClaimEmail(ctx context.Context, last uuid.UUID, lease time.Duration) (e Email, err error) {
+	return e, db.pool.QueryRow(ctx, `SELECT tenant, slug, tenant_name, notification, attempt, address FROM claim_notification_email($1, $2)`, last, lease).
+		Scan(&e.Tenant, &e.Slug, &e.TenantName, &e.Notification, &e.Attempt, &e.Address)
+}
+
 // Violates tells whether a statement failed because of the named constraint or index.
 func Violates(err error, constraint string) bool {
 	var e *pgconn.PgError

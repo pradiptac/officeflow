@@ -19,6 +19,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
+	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
 	"github.com/pradiptac/officeflow/services/dms/internal/organization"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
@@ -57,7 +58,7 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 }
 
 func allDocs() []httpapi.Route {
-	return slices.Concat((&documents.Service{}).Routes(), (&templates.Service{}).Routes(), (&tags.Service{}).Routes(), (&workflows.Service{}).Routes())
+	return slices.Concat((&documents.Service{}).Routes(), (&templates.Service{}).Routes(), (&tags.Service{}).Routes(), (&workflows.Service{}).Routes(), (&notifications.Service{}).Routes())
 }
 
 func get(t *testing.T, h http.Handler, path string) (int, map[string]any) {

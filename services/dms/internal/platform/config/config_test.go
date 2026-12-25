@@ -103,11 +103,15 @@ func TestLoadWorker(t *testing.T) {
 	t.Setenv("DMS_WORKER_DATABASE_URL", "postgres://dms_worker:pw@db/dms")
 	t.Setenv("DMS_REALMS_URL", "https://auth.dms.example/realms/")
 	t.Setenv("DMS_CLAMAV_ADDR", "clamav:3310")
-	if c, err := LoadWorker(); err != nil || c.Parallel != 4 || c.RealmsURL != "https://auth.dms.example/realms" {
+	t.Setenv("DMS_BASE_URL", "https://dms.example")
+	t.Setenv("DMS_SMTP_HOST", "mail.example")
+	t.Setenv("DMS_SMTP_FROM", "dms@dms.example")
+	if c, err := LoadWorker(); err != nil || c.Parallel != 4 || c.RealmsURL != "https://auth.dms.example/realms" || c.Mail != (Mail{Host: "mail.example", Port: "587", From: "dms@dms.example", StartTLS: true}) {
 		t.Errorf("%d %q %v", c.Parallel, c.RealmsURL, err)
 	}
 	for name, value := range map[string]string{
 		"DMS_WORKER_PARALLEL": "0", "DMS_CLAMAV_ADDR": "", "DMS_STAGING_SECRET_KEY": "", "DMS_STAGING_URL": "http://s3.example/staging", "DMS_LOG_LEVEL": "loud",
+		"DMS_BASE_URL": "http://dms.example", "DMS_SMTP_HOST": "", "DMS_SMTP_PORT": "x", "DMS_SMTP_FROM": "DMS <dms@dms.example>", "DMS_SMTP_STARTTLS": "false",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(name, value)
@@ -115,6 +119,18 @@ func TestLoadWorker(t *testing.T) {
 				t.Errorf("%q: %v", value, err)
 			}
 		})
+	}
+}
+
+func TestMailLogin(t *testing.T) {
+	TestLoadWorker(t)
+	t.Setenv("DMS_SMTP_USER", "dms")
+	if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), "DMS_SMTP_PASSWORD") {
+		t.Error("a user without a password:", err)
+	}
+	t.Setenv("DMS_SMTP_PASSWORD", "pw")
+	if c, err := LoadWorker(); err != nil || c.Mail.User != "dms" || c.Mail.Password != "pw" {
+		t.Error(err)
 	}
 }
 

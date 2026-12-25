@@ -41,6 +41,14 @@ func (s *Service) Problems(ctx context.Context) ([]Problem, error) {
 		UNION ALL
 			SELECT tenant_id, fires_at, format('workflow %s cannot go on by itself, %s tries', instance_id, attempts)
 			FROM workflow_timers WHERE attempts >= 3
+		UNION ALL
+			SELECT e.tenant_id, min(n.created_at), format('%s emails are waiting for the mail server since %s', count(*), date_trunc('minute', min(n.created_at)))
+			FROM notification_emails e JOIN notifications n ON n.tenant_id = e.tenant_id AND n.id = e.notification_id
+			WHERE e.state = 'waiting' AND n.created_at < now() - interval '1 hour' GROUP BY e.tenant_id
+		UNION ALL
+			SELECT n.tenant_id, max(e.ended_at), format('%s emails to user %s could not be sent: %s', count(*), n.user_id, max(e.problem))
+			FROM notification_emails e JOIN notifications n ON n.tenant_id = e.tenant_id AND n.id = e.notification_id
+			WHERE e.state = 'failed' AND e.ended_at > now() - interval '30 days' GROUP BY n.tenant_id, n.user_id
 		) p ON p.tenant_id = t.id
 		ORDER BY t.slug, p.since`)
 	if err != nil {

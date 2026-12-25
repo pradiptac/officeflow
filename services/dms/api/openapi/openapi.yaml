@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.11.0
+  version: 0.12.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -1048,6 +1048,51 @@ paths:
       responses:
         "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/notifications:
+    get:
+      operationId: listNotifications
+      summary: My messages, the newest first
+      description: "About tasks and workflows. Everybody only gets their own."
+      parameters:
+        - { name: show, in: query, schema: { enum: [all, unread], default: all } }
+        - { name: document, in: query, description: Only those about this document, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [notifications, next_cursor], properties: { notifications: { type: array, items: { $ref: "#/components/schemas/Notification" } }, next_cursor: { type: [string, "null"] } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/notifications/count:
+    get:
+      operationId: countNotifications
+      summary: How many messages are unread and still matter
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [unread], properties: { unread: { type: integer } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/notifications/read:
+    post:
+      operationId: readNotifications
+      summary: Mark messages as read
+      description: "Send one of the two: a document, or the ID of the newest message that was shown."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { document_id: { type: string, format: uuid }, up_to: { type: string, format: uuid } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/notification-settings:
+    get:
+      operationId: getNotificationSettings
+      summary: Which messages I also get by email
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/NotificationSettings" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setNotificationSettings
+      summary: Choose which messages I also get by email
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/NotificationSettings" } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/document-settings:
     get:
       operationId: getDocumentSettings
@@ -1534,6 +1579,46 @@ components:
             document: { type: object, required: [id, number, title], properties: { id: { type: string, format: uuid }, number: { type: string }, title: { type: string } } }
             can_reject: { type: boolean }
             can_return: { type: boolean }
+    Notification:
+      type: object
+      required: [id, kind, created_at, unread, current, document, instance_id, workflow, state, step, due_at, task, from]
+      properties:
+        id: { type: string, format: uuid }
+        kind:
+          enum: [task, overdue, stuck, finished]
+          description: |
+            task: something to do. overdue: an answer is late, with task it is one's own.
+            stuck: nobody was found for a step, and one can add somebody. finished: the
+            workflow of a document that one owns or has sent on its way has ended.
+        created_at: { type: string, format: date-time }
+        unread: { type: boolean, description: "Not read, and still current" }
+        current: { type: boolean, description: "false: it has been settled meanwhile" }
+        document:
+          description: "null: one can no longer see it"
+          oneOf:
+            - { type: object, required: [id, number, title], properties: { id: { type: string, format: uuid }, number: { type: string }, title: { type: string } } }
+            - { type: "null" }
+        instance_id: { type: string, format: uuid }
+        workflow: { type: string }
+        state: { enum: [running, returned, approved, completed, rejected, cancelled], description: Of the workflow now }
+        step: { type: string, description: Its name, or empty }
+        due_at: { type: [string, "null"], format: date-time }
+        task:
+          oneOf:
+            - type: object
+              required: [kind, escalated, for]
+              properties:
+                kind: { enum: [approve, review, correct] }
+                escalated: { type: boolean, description: Others have not answered in time }
+                for: { description: Whom one stands in for, oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
+            - { type: "null" }
+        from: { description: "Who gave one the task. null: the workflow", oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
+    NotificationSettings:
+      type: object
+      required: [email_tasks, email_results]
+      properties:
+        email_tasks: { type: boolean, description: "Something to do: task, overdue, stuck" }
+        email_results: { type: boolean, description: finished }
     Absence:
       type: object
       required: [deputy, first_day, last_day]

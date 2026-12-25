@@ -651,7 +651,7 @@ func (s *Service) reassign(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		next := t
-		next.user = in.UserID
+		next.user, next.from = in.UserID, &c.user
 		if err := run.give(next); err != nil {
 			return err
 		}
@@ -719,7 +719,7 @@ func (s *Service) addPerson(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		t := task{step: &a.id, kind: map[string]string{approval: "approve", review: "review"}[step.Type], user: in.UserID, meantFor: in.UserID, escalated: a.escalated, state: "open"}
+		t := task{step: &a.id, kind: map[string]string{approval: "approve", review: "review"}[step.Type], user: in.UserID, meantFor: in.UserID, escalated: a.escalated, state: "open", from: &c.user}
 		for _, o := range others {
 			t.position = max(t.position, o.position+1)
 			if a.mode == inOrder && !a.escalated && (o.state == "open" || o.state == "waiting") {

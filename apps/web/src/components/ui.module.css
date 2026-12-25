@@ -37,6 +37,19 @@
   gap: 0.75rem;
 }
 
+.messages {
+  padding: 0.625rem 0;
+}
+
+.count {
+  display: inline-block;
+  padding: 0 0.5rem;
+  border-radius: 0.25rem;
+  background: var(--action);
+  color: var(--on-action);
+  font-weight: 600;
+}
+
 /* Register tabs: the open one has the colour of the sheet and covers its edge. */
 .tabs {
   display: flex;

@@ -6,6 +6,7 @@ import { DocumentFields, DocumentTags } from "@/components/document-fields";
 import { FieldValue } from "@/components/field-value";
 import { Fold } from "@/components/fold";
 import { LocalDate } from "@/components/local-date";
+import { MarkRead } from "@/components/mark-read";
 import { PersonField } from "@/components/person-field";
 import { Preview } from "@/components/preview";
 import { ShareFields } from "@/components/share-fields";
@@ -15,12 +16,12 @@ import styles from "@/components/ui.module.css";
 import { VersionForm } from "@/components/uploads";
 import { WorkflowChoice } from "@/components/workflow-choice";
 import { CancelWorkflow, GiveTask, InstanceMarks, WorkflowProgress } from "@/components/workflow-progress";
-import { load, loadAll } from "@/lib/api";
+import { load, loadAll, tryLoad } from "@/lib/api";
 import { classifications, listPath } from "@/lib/documents";
 import { signedIn } from "@/lib/me";
 import { size } from "@/lib/storage";
 import { inTreeOrder } from "@/lib/tree";
-import type { Department, Document, Group, Instance, InstanceDetails, MyTask, Page, Share, Template, Version, Workflow } from "@/lib/types";
+import type { Department, Document, Group, Instance, InstanceDetails, Message, MyTask, Page, Share, Template, Version, Workflow } from "@/lib/types";
 import { hasEnded, request, usableFor } from "@/lib/workflow";
 
 export const metadata: Metadata = { title: "Document" };
@@ -57,7 +58,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   }
   const current = document.workflow && !hasEnded(document.workflow.state) ? document.workflow : null;
   const locked = current?.state === "running"; // only tags and shares can change
-  const [{ shares }, groups, { templates }, { tasks }, { instances }, instance, { workflows }] = await Promise.all([
+  const [{ shares }, groups, { templates }, { tasks }, { instances }, instance, { workflows }, messages] = await Promise.all([
     document.can_manage ? load<{ shares: Share[] }>(`${path}/shares`) : { shares: [] },
     document.can_manage || document.can_edit ? loadAll<"groups", Group>("/groups", "groups") : [],
     document.can_edit ? load<{ templates: Template[] }>("/document-templates") : { templates: [] },
@@ -65,6 +66,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
     document.workflow ? load<{ instances: Instance[] }>(`${path}/workflows`) : { instances: [] },
     current ? load<InstanceDetails>(`/workflow-instances/${current.id}`) : null,
     document.can_edit && !current ? load<{ workflows: Workflow[] }>("/workflow-templates") : { workflows: [] },
+    document.workflow ? tryLoad<Page<"notifications", Message>>(`/notifications?show=unread&limit=1&document=${document.id}`) : null,
   ]);
   const tree = inTreeOrder(departments);
   const old = shown.number !== document.version.number;
@@ -85,6 +87,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
         <h1>{title}</h1>
         <a className={styles.primary} href={`/api/v1${path}/versions/${shown.number}/content`} download>{old ? `Download version ${shown.number}` : "Download"}</a>
       </div>
+      {messages !== null && messages.notifications.length > 0 && <MarkRead document={document.id} />}
       {old && <p className={styles.intro}>This is version {shown.number}, not the current one. <Link href={path}>Show the current version</Link></p>}
 
       {tasks.map((t) => (
@@ -216,7 +219,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
           <Fold title="Share this document">
             <ApiForm method="POST" path={`${path}/shares`} submit="Share" done="Shared.">
               <ShareFields groups={groups} departments={paths} />
-              <p>They can also download it. Nobody gets an email yet, so tell them yourself.</p>
+              <p>They can also download it. They get no message about this, so tell them yourself.</p>
             </ApiForm>
           </Fold>
         </section>

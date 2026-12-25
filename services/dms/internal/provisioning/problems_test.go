@@ -32,6 +32,10 @@ func TestProblems(t *testing.T) {
 		`INSERT INTO workflow_instances (id, tenant_id, document_id, template_id, template_version, document_version, started_by) VALUES ($1, $1, $1, $1, 1, 1, $1)`,
 		`WITH s AS (INSERT INTO workflow_steps (id, tenant_id, instance_id, round, key, name, type) SELECT gen_random_uuid(), $1, $1, 1, 's' || n, 'S', 'wait' FROM generate_series(2, 3) n RETURNING id)
 			INSERT INTO workflow_timers (tenant_id, step_id, instance_id, fires_at, attempts) SELECT $1, id, $1, now(), 1 + row_number() OVER () FROM s`,
+		`INSERT INTO notifications (id, tenant_id, user_id, kind, document_id, instance_id, created_at) SELECT gen_random_uuid(), $1, $1, 'finished', $1, $1, now() - n * interval '2 hours' FROM generate_series(0, 3) n`,
+		`INSERT INTO notification_emails (tenant_id, notification_id, state, problem, ended_at)
+			SELECT $1, id, state, problem, CASE state WHEN 'failed' THEN now() END FROM (SELECT id, row_number() OVER (ORDER BY created_at DESC) AS n FROM notifications) m
+			JOIN (VALUES (1, 'waiting', ''), (2, 'waiting', ''), (3, 'waiting', ''), (4, 'failed', 'the mail server answered 550')) v (n, state, problem) USING (n)`,
 	} {
 		db.Exec(t, stmt, id)
 	}
@@ -44,12 +48,13 @@ func TestProblems(t *testing.T) {
 		text.WriteString(p.Tenant + " " + p.Text + "\n")
 	}
 	for _, want := range []string{"acme", "waiting to be stored", "infected: EICAR", "STORAGE_UNAVAILABLE", "does not let go",
-		"unknown file in OpenCloud: day/strange", "not complete: no answer", "no storage check since", "1 files were not read back", "cannot go on by itself, 3 tries"} {
+		"unknown file in OpenCloud: day/strange", "not complete: no answer", "no storage check since", "1 files were not read back", "cannot go on by itself, 3 tries",
+		"2 emails are waiting", "1 emails to user", "answered 550"} {
 		if !strings.Contains(text.String(), want) {
 			t.Errorf("%q is missing", want)
 		}
 	}
-	if len(problems) != 9 {
+	if len(problems) != 11 {
 		t.Errorf("got:\n%s", &text)
 	}
 }

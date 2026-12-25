@@ -1,5 +1,5 @@
-// Command worker checks uploads for malware, moves them into storage, and keeps the time for
-// workflows.
+// Command worker checks uploads for malware, moves them into storage, keeps the time for
+// workflows, and sends emails.
 package main
 
 import (
@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/clamav"
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
+	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
@@ -50,10 +52,13 @@ func run() error {
 		return err
 	}
 	scanner := clamav.Scanner{Address: cfg.Scanner}
+	mailer := notifications.NewWorker(db, notifications.Server{Host: cfg.Mail.Host, Port: cfg.Mail.Port, From: cfg.Mail.From, StartTLS: cfg.Mail.StartTLS,
+		User: cfg.Mail.User, Password: cfg.Mail.Password, Hello: cfg.BaseURL.Hostname()}, cfg.BaseURL, log)
 	monitor := health.NewMonitor(log, 2*time.Second,
 		health.Check{Name: "postgres", Required: true, Run: db.Ping},
 		health.Check{Name: "staging", Run: area.Check},
 		health.Check{Name: "clamav", Run: scanner.Check},
+		health.Check{Name: "mail", Run: mailer.Check},
 	)
 	server := &http.Server{Addr: cfg.InternalAddr, Handler: health.Handler(monitor), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second}
 	failed := make(chan error, 1)
@@ -76,12 +81,13 @@ func run() error {
 			time.Sleep(time.Second)
 		}
 	}()
-	timed := make(chan struct{})
-	go func() { workflows.NewWorker(db, log).Run(ctx, 5*time.Second); close(timed) }()
+	var others sync.WaitGroup
+	others.Go(func() { workflows.NewWorker(db, log).Run(ctx, 5*time.Second) })
+	others.Go(func() { mailer.Run(ctx, 5*time.Second) })
 	files.NewWorker(db, area, scanner, files.NewPlatforms(cfg.RealmsURL, cfg.FileKeys), documents.Stored, files.DefaultTimes, log).Run(ctx, cfg.Parallel)
 	log.Info("stopping")
 	<-checked
-	<-timed
+	others.Wait()
 	end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	err = server.Shutdown(end)

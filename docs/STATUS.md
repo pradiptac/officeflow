@@ -85,12 +85,17 @@ M5, templates and tags (`docs/milestones/M05-templates-and-tags.md`)
   its ways side by side; a click on a step opens its settings. Unfinished steps are marked.
 - Drafts, publishing, switching off and old versions work as for templates and share their code.
 
+## Done in M6, part D
+- Messages about tasks, late answers, steps without people and results: page "Messages" with a
+  number at the top, and emails that each person can switch off (ADR-025).
+- The worker sends emails from an outbox in PostgreSQL. `make smoke` stops the mail server.
+
 ## Blockers
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-M6, part D: messages about tasks, in the DMS and by email.
+M7, search: first a plan with its parts and acceptance criteria. All criteria of M6 are met.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

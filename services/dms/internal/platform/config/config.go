@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/mail"
 	"net/url"
 	"os"
 	"strconv"
@@ -68,6 +69,8 @@ type Worker struct {
 	RealmsURL    string
 	Scanner      string // host and port of ClamAV
 	Parallel     int    // uploads at the same time
+	BaseURL      *url.URL
+	Mail         Mail
 	Files
 }
 
@@ -81,10 +84,35 @@ func LoadWorker() (Worker, error) {
 		RealmsURL:    strings.TrimRight(r.url("DMS_REALMS_URL", "http", "https"), "/"),
 		Scanner:      r.required("DMS_CLAMAV_ADDR"),
 		Parallel:     r.number("DMS_WORKER_PARALLEL", 4, 1, 64),
+		BaseURL:      r.baseURL(),
 		Files:        r.files(),
 	}
+	c.Mail = r.mail(c.BaseURL)
 	r.encryptedStaging(c.RealmsURL, c.Staging)
 	return c, errors.Join(r.errs...)
+}
+
+// Mail is how to reach the mail server.
+type Mail struct {
+	Host, Port, From string
+	StartTLS         bool
+	User, Password   string // empty: no login
+}
+
+// mail allows a connection without encryption only where the website has none either.
+func (r *reader) mail(base *url.URL) Mail {
+	m := Mail{Host: r.required("DMS_SMTP_HOST"), Port: strconv.Itoa(r.number("DMS_SMTP_PORT", 587, 1, 65535)), From: r.required("DMS_SMTP_FROM"), User: r.value("DMS_SMTP_USER")}
+	if a, err := mail.ParseAddress(m.From); m.From != "" && (err != nil || a.Address != m.From) {
+		r.fail("DMS_SMTP_FROM must be an email address without a name")
+	}
+	var err error
+	if m.StartTLS, err = strconv.ParseBool(r.optional("DMS_SMTP_STARTTLS", "true")); err != nil || !m.StartTLS && base.Scheme == "https" {
+		r.fail("DMS_SMTP_STARTTLS must be true, except in development")
+	}
+	if m.User != "" {
+		m.Password = r.required("DMS_SMTP_PASSWORD")
+	}
+	return m
 }
 
 // LoadMigrationURL reads the database URL of the schema owner.
@@ -113,13 +141,11 @@ func LoadTenantctl() (Tenantctl, error) {
 		FileKeys:       r.fileKeys(),
 		KeycloakClient: r.required("DMS_KEYCLOAK_CLIENT"),
 		KeycloakSecret: r.required("DMS_KEYCLOAK_SECRET"),
-		SMTP: map[string]string{
-			"host": r.required("DMS_SMTP_HOST"), "port": r.optional("DMS_SMTP_PORT", "587"),
-			"from": r.required("DMS_SMTP_FROM"), "starttls": r.optional("DMS_SMTP_STARTTLS", "true"),
-		},
 	}
-	if user := r.value("DMS_SMTP_USER"); user != "" {
-		c.SMTP["auth"], c.SMTP["user"], c.SMTP["password"] = "true", user, r.required("DMS_SMTP_PASSWORD")
+	m := r.mail(c.BaseURL)
+	c.SMTP = map[string]string{"host": m.Host, "port": m.Port, "from": m.From, "starttls": strconv.FormatBool(m.StartTLS)}
+	if m.User != "" {
+		c.SMTP["auth"], c.SMTP["user"], c.SMTP["password"] = "true", m.User, m.Password
 	}
 	return c, errors.Join(r.errs...)
 }
@@ -135,19 +161,22 @@ func (r *reader) required(name string) string {
 }
 
 func (r *reader) login() Login {
-	l := Login{BaseURL: &url.URL{}, RealmsURL: strings.TrimRight(r.url("DMS_REALMS_URL", "http", "https"), "/")}
+	return Login{BaseURL: r.baseURL(), RealmsURL: strings.TrimRight(r.url("DMS_REALMS_URL", "http", "https"), "/"), Keys: r.keys("DMS_SECRET")}
+}
+
+func (r *reader) baseURL() *url.URL {
+	base := &url.URL{}
 	if v := r.url("DMS_BASE_URL", "http", "https"); v != "" {
-		l.BaseURL, _ = url.Parse(v)
-		if strings.Trim(l.BaseURL.Path, "/") != "" {
+		base, _ = url.Parse(v)
+		if strings.Trim(base.Path, "/") != "" {
 			r.fail("DMS_BASE_URL must not contain a path")
 		}
 		// Without HTTPS a session cookie can be read on the way.
-		if l.BaseURL.Scheme == "http" && l.BaseURL.Hostname() != "localhost" {
+		if base.Scheme == "http" && base.Hostname() != "localhost" {
 			r.fail("DMS_BASE_URL must use https, except on localhost")
 		}
 	}
-	l.Keys = r.keys("DMS_SECRET")
-	return l
+	return base
 }
 
 func (r *reader) keys(name string) *secret.Keys {

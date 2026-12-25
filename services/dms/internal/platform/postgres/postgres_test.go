@@ -317,6 +317,9 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`INSERT INTO workflow_tasks (id, tenant_id, instance_id, step_id, kind, user_id, for_user_id, position, state) VALUES ($2, $1, $2, $2, 'approve', $2, $2, 0, 'open')`,
 		`INSERT INTO workflow_events (id, tenant_id, instance_id, kind) VALUES ($2, $1, $2, 'started')`,
 		`INSERT INTO workflow_timers (tenant_id, step_id, instance_id, fires_at) VALUES ($1, $2, $2, now())`,
+		`INSERT INTO notifications (id, tenant_id, user_id, kind, document_id, instance_id) VALUES ($2, $1, $2, 'finished', $2, $2)`,
+		`INSERT INTO notification_emails (tenant_id, notification_id) VALUES ($1, $2)`,
+		`INSERT INTO notification_preferences (tenant_id, user_id, email_tasks, email_results) VALUES ($1, $2, true, true)`,
 		`WITH deputy AS (INSERT INTO users (id, tenant_id, email) VALUES (gen_random_uuid(), $1, 'deputy@example.org') RETURNING id)
 			INSERT INTO absences (tenant_id, user_id, deputy_id, first_day, last_day) SELECT $1, $2, id, now(), now() FROM deputy`,
 	} {
@@ -358,7 +361,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 			}
 		}
 	}
-	if err := rows.Err(); err != nil || tables < 31 {
+	if err := rows.Err(); err != nil || tables < 34 {
 		t.Fatalf("%d tables, %v", tables, err)
 	}
 	err = roles[0].InTenant(t.Context(), a, func(tx pgx.Tx) error {
@@ -388,6 +391,8 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 	d.Exec(t, `INSERT INTO workflow_steps (id, tenant_id, instance_id, round, key, name, type) VALUES ($1, $1, $1, 1, 's', 'S', 'approval')`, id)
 	d.Exec(t, `INSERT INTO workflow_tasks (id, tenant_id, instance_id, step_id, kind, user_id, for_user_id, position, state) VALUES ($1, $1, $1, $1, 'approve', $1, $1, 0, 'open')`, id)
 	d.Exec(t, `INSERT INTO workflow_events (id, tenant_id, instance_id, kind) VALUES ($1, $1, $1, 'started')`, id)
+	d.Exec(t, `INSERT INTO notifications (id, tenant_id, user_id, kind, document_id, instance_id) VALUES ($1, $1, $1, 'finished', $1, $1)`, id)
+	d.Exec(t, `INSERT INTO notification_emails (tenant_id, notification_id) VALUES ($1, $1)`, id)
 	for role, statements := range map[string][]string{
 		"dms_app": {
 			`UPDATE uploads SET state = 'stored'`,
@@ -409,6 +414,8 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`UPDATE workflow_steps SET key = 'x'`, `DELETE FROM workflow_steps`,
 			`UPDATE workflow_tasks SET user_id = for_user_id`, `UPDATE workflow_tasks SET for_user_id = user_id`, `DELETE FROM workflow_tasks`,
 			`UPDATE workflow_events SET kind = 'x'`, `DELETE FROM workflow_events`,
+			`UPDATE notifications SET user_id = id`, `DELETE FROM notifications`, `SELECT * FROM notification_emails`, `UPDATE notification_emails SET state = 'waiting'`,
+			`SELECT notification_emails_due()`, `SELECT * FROM claim_notification_email(gen_random_uuid(), interval '1 hour')`,
 		},
 		"dms_worker": {
 			`SELECT * FROM users`, `SELECT * FROM sessions`, `SELECT * FROM audit_logs`,
@@ -422,6 +429,8 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`INSERT INTO workflow_instances SELECT * FROM workflow_instances`, `UPDATE workflow_tasks SET user_id = for_user_id`, `DELETE FROM absences`,
 			`SELECT * FROM storage_usage`, `DELETE FROM storage_findings`, `DELETE FROM storage_checks`,
 			`SELECT * FROM find_active_tenant('tenant-a')`,
+			`UPDATE notifications SET read_at = now()`, `DELETE FROM notifications`, `DELETE FROM notification_emails`, `UPDATE notification_emails SET attempts = 0`,
+			`UPDATE notification_preferences SET email_tasks = true`, `UPDATE document_shares SET can_edit = true`, `INSERT INTO document_shares SELECT * FROM document_shares`,
 		},
 	} {
 		db := d.As(t, role, 1)

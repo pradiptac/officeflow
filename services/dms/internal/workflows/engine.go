@@ -11,7 +11,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/access"
 	"github.com/pradiptac/officeflow/services/dms/internal/audit"
+	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 )
 
@@ -43,6 +45,7 @@ type task struct {
 	position       int
 	escalated      bool
 	state          string
+	from           *uuid.UUID // who gives it to them; nil: the workflow
 }
 
 // run is one instance inside a transaction that has locked it. Whatever is done to it
@@ -232,7 +235,27 @@ func (r *run) begin(s *Step) (*active, error) {
 			return nil, err
 		}
 	}
+	if a.missing > 0 {
+		if err := r.stuck(a); err != nil {
+			return nil, err
+		}
+	}
 	return a, r.assign(s, a, people)
+}
+
+// stuck asks those for help who manage the workflows there.
+func (r *run) stuck(a *active) error {
+	who, err := access.Who(r, r.Tx, r.tenant, access.ManageWorkflows, r.facts.department)
+	if err != nil {
+		return err
+	}
+	return r.tell(notifications.Stuck, notifications.About{Step: &a.id}, who...)
+}
+
+// tell writes a message in the same transaction as everything else.
+func (r *run) tell(kind string, about notifications.About, users ...uuid.UUID) error {
+	about.Document, about.Instance = r.document, r.id
+	return notifications.Tell(r, r.Tx, r.tenant, r.actor, kind, about, users...)
 }
 
 // until tells when a wait ends: some days from now, or when the day in the field begins. An
@@ -267,9 +290,17 @@ func (r *run) assign(s *Step, a *active, people []assigned) error {
 }
 
 func (r *run) give(t task) error {
-	_, err := r.Exec(r, `INSERT INTO workflow_tasks (id, tenant_id, instance_id, step_id, kind, user_id, for_user_id, position, escalated, state) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		uuid.NewV7(), r.tenant, r.id, t.step, t.kind, t.user, t.meantFor, t.position, t.escalated, t.state)
-	return err
+	t.id = uuid.NewV7()
+	if _, err := r.Exec(r, `INSERT INTO workflow_tasks (id, tenant_id, instance_id, step_id, kind, user_id, for_user_id, position, escalated, state) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		t.id, r.tenant, r.id, t.step, t.kind, t.user, t.meantFor, t.position, t.escalated, t.state); err != nil || t.state != "open" {
+		return err
+	}
+	return r.ask(t)
+}
+
+// ask tells somebody that they have a task now.
+func (r *run) ask(t task) error {
+	return r.tell(notifications.Task, notifications.About{Step: t.step, Task: &t.id, From: t.from}, t.user)
 }
 
 func (r *run) tasks(where string, args ...any) ([]task, error) {
@@ -357,7 +388,10 @@ func (r *run) decided(s *Step) error {
 			return r.done(s)
 		}
 		if against == "" && next != nil && !slices.ContainsFunc(all, func(t task) bool { return t.state == "open" }) {
-			return r.setTask(next.id, "open", "")
+			if err := r.setTask(next.id, "open", ""); err != nil {
+				return err
+			}
+			return r.ask(*next)
 		}
 	}
 	if against != "" {
@@ -459,6 +493,9 @@ func (r *run) finish(state string) error {
 	if err := r.set(state); err != nil {
 		return err
 	}
+	if err := r.tell(notifications.Finished, notifications.About{}, r.startedBy, r.facts.owner); err != nil {
+		return err
+	}
 	return r.event("finished", "", map[string]any{"state": state, "version": r.version})
 }
 
@@ -527,7 +564,7 @@ func (r *run) ring(step uuid.UUID) error {
 func (r *run) overdue(s *Step) error {
 	a := r.steps[s.Key]
 	if len(s.EscalateTo) == 0 {
-		return r.event("overdue", s.Key, nil)
+		return r.late(s, nil)
 	}
 	people, _, err := r.people(s, s.EscalateTo, anyOf)
 	if err != nil {
@@ -541,7 +578,7 @@ func (r *run) overdue(s *Step) error {
 		return slices.ContainsFunc(before, func(t task) bool { return t.user == p.User })
 	})
 	if len(people) == 0 {
-		return r.event("overdue", s.Key, map[string]any{"people": people})
+		return r.late(s, map[string]any{"people": people})
 	}
 	if _, err := r.Exec(r, `UPDATE workflow_tasks SET state = 'closed', ended_at = now() WHERE tenant_id = $1 AND step_id = $2 AND state IN ('waiting', 'open')`, r.tenant, a.id); err != nil {
 		return err
@@ -554,4 +591,24 @@ func (r *run) overdue(s *Step) error {
 		return err
 	}
 	return r.assign(s, a, people)
+}
+
+// late reminds those who have not answered, and tells the person who has started it.
+func (r *run) late(s *Step, details map[string]any) error {
+	a := r.steps[s.Key]
+	open, err := r.tasks(`step_id = $3 AND state = 'open'`, a.id)
+	if err != nil {
+		return err
+	}
+	for _, t := range open {
+		if err := r.tell(notifications.Overdue, notifications.About{Step: &a.id, Task: &t.id}, t.user); err != nil {
+			return err
+		}
+	}
+	if !slices.ContainsFunc(open, func(t task) bool { return t.user == r.startedBy }) {
+		if err := r.tell(notifications.Overdue, notifications.About{Step: &a.id}, r.startedBy); err != nil {
+			return err
+		}
+	}
+	return r.event("overdue", s.Key, details)
 }

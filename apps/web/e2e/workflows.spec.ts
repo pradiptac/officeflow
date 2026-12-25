@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { accept, address, choose, command, open, openItem, openTab, row, run } from "./helpers";
+import { accept, address, choose, command, email, open, openItem, openTab, row, run } from "./helpers";
 
 // The tenant of scripts/smoke.py: it has storage.
 const tenant = "smoke-a";
@@ -8,6 +8,7 @@ const [ada, bob, cleo] = [mail("ada"), mail("bob"), mail("cleo")];
 const [contract, release] = [`Contract ${run}`, `Release ${run}`];
 
 const summary = (page: Page, text: string) => page.locator("summary").filter({ hasText: text });
+const inbox = (page: Page) => page.getByRole("banner").getByRole("link", { name: /^Messages/ });
 const slip = (page: Page) => page.getByRole("region", { name: "Workflow" });
 
 /** Sends a request to the API as the person who is signed in. */
@@ -135,6 +136,27 @@ test("a document on its way through a workflow", async ({ browser }) => {
     await expect(row(admin, title)).toContainText("In a workflow");
   });
 
+  await test.step("Bob learns about it, here and by email", async () => {
+    await lawyer.goto(address(tenant));
+    await expect(inbox(lawyer)).toHaveText("Messages 1 new");
+    await open(lawyer, inbox(lawyer), "Messages");
+    await expect(row(lawyer, title)).toContainText("Approve: Legal check");
+    await expect(row(lawyer, title)).toContainText("New");
+    const text = await email(browser, bob, title);
+    expect(text).toContain("Step: Legal check");
+    await lawyer.goto(text.match(/http:\/\/\S+\/documents\/\S+/)![0]);
+    await expect(lawyer.getByRole("region", { name: "Approve: Legal check" })).toBeVisible();
+    await expect(inbox(lawyer)).toHaveText("Messages"); // read, because he has opened the document
+    await open(lawyer, inbox(lawyer), "Messages");
+    await expect(row(lawyer, title).getByText("New", { exact: true })).toHaveCount(0);
+    await lawyer.getByRole("checkbox", { name: /has ended/ }).uncheck();
+    await lawyer.getByRole("button", { name: "Save" }).click();
+    await expect(lawyer.getByText("Saved.")).toBeVisible();
+    await lawyer.reload();
+    await expect(lawyer.getByRole("checkbox", { name: /has ended/ })).not.toBeChecked();
+    await expect(lawyer.getByRole("checkbox", { name: /something to do/ })).toBeChecked();
+  });
+
   await test.step("sent back with a reason, and corrected", async () => {
     await lawyer.goto(address(tenant));
     await expect(lawyer.getByRole("heading", { name: "Waiting for you" })).toBeVisible();
@@ -190,6 +212,9 @@ test("a document on its way through a workflow", async ({ browser }) => {
   });
 
   await test.step("approved, with a history that tells everything", async () => {
+    await boss.reload();
+    await open(boss, inbox(boss), "Messages");
+    await expect(row(boss, title)).toContainText(`Approve: Legal check, given to you by Bob Test${run}`);
     await openTab(boss, "Tasks");
     await expect(row(boss, title)).toContainText("instead of Bob");
     await openItem(boss, title);
@@ -198,6 +223,13 @@ test("a document on its way through a workflow", async ({ browser }) => {
     await boss.goto(paper);
     await expect(boss.getByRole("heading", { name: "This does not exist" })).toBeVisible(); // nothing more to do for them
 
+    await openTab(admin, "Documents");
+    await admin.reload();
+    await expect(inbox(admin)).toContainText("new");
+    await open(admin, inbox(admin), "Messages");
+    await expect(row(admin, "The workflow has ended: approved")).toContainText(title);
+    await admin.getByRole("button", { name: /^Mark all as read/ }).click();
+    await expect(inbox(admin)).toHaveText("Messages");
     await admin.goto(paper);
     await expect(row(admin, release)).toContainText("Approved");
     await expect(summary(admin, "Title and description")).toBeVisible();
@@ -237,6 +269,8 @@ test("a document on its way through a workflow", async ({ browser }) => {
     await admin.goto(paper);
     await narrow();
     await openTab(admin, "Tasks");
+    await narrow();
+    await open(admin, inbox(admin), "Messages");
     await narrow();
   });
   await Promise.all([admin, lawyer, boss].map((page) => page.close()));

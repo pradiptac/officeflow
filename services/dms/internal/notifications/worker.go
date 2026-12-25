@@ -1,0 +1,236 @@
+package notifications
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"time"
+	"uuid"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
+	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
+)
+
+const longestSubject = 150
+
+const (
+	lease          = 2 * time.Minute // more than sending one email can take
+	longestPause   = time.Minute     // while the mail server is away
+	triesIfRefused = 3               // if it says that it will never take this one
+	triesAtMost    = 30              // more than a day
+	perConnection  = 50              // some servers want a new one from time to time
+)
+
+// Worker sends the emails of the outbox. It writes down that one was sent after the mail
+// server has taken it. If it dies just between, the email is sent again with the same ID.
+type Worker struct {
+	db     *postgres.DB
+	server Server
+	base   *url.URL
+	log    *slog.Logger
+	away   atomic.Pointer[error] // why the mail server cannot be reached
+}
+
+// NewWorker needs a database connection with the role dms_worker.
+func NewWorker(db *postgres.DB, server Server, base *url.URL, log *slog.Logger) *Worker {
+	return &Worker{db: db, server: server, base: base, log: log}
+}
+
+// Check tells whether the mail server could be used the last time. It does not ask it.
+func (w *Worker) Check(context.Context) error {
+	if err := w.away.Load(); err != nil {
+		return *err
+	}
+	return nil
+}
+
+// Run looks for emails until ctx ends.
+func (w *Worker) Run(ctx context.Context, every time.Duration) {
+	pause := every
+	for ctx.Err() == nil {
+		if err := w.Look(ctx); err != nil && ctx.Err() == nil {
+			pause = min(2*pause, max(every, longestPause))
+			w.log.WarnContext(ctx, "emails wait", "error", err, "next_try_seconds", int(pause.Seconds()))
+		} else {
+			pause = every
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(pause):
+		}
+	}
+}
+
+// Look sends all emails that are due. While the mail server is away it changes nothing, so
+// that they leave as soon as it is back. Several workers can do this at once.
+func (w *Worker) Look(ctx context.Context) error {
+	var last uuid.UUID // the tenant whose turn it was
+	for {
+		due, err := w.db.EmailsDue(ctx)
+		if err != nil || !due {
+			return err
+		}
+		c, err := w.server.connect(ctx)
+		if err != nil {
+			err = fmt.Errorf("the mail server cannot be used: %w", err)
+			w.away.Store(&err)
+			return err
+		}
+		w.away.Store(nil)
+		var more bool
+		for range perConnection {
+			var e postgres.Email
+			if e, err = w.db.ClaimEmail(ctx, last, lease); errors.Is(err, pgx.ErrNoRows) {
+				more, err = false, nil
+				break
+			}
+			if err == nil {
+				more, last = true, e.Tenant
+				err = w.deliver(ctx, c, e)
+			}
+			if err != nil {
+				break
+			}
+		}
+		c.close()
+		if err != nil || !more {
+			return err
+		}
+	}
+}
+
+// deliver returns an error if the connection or the database cannot be used any more.
+func (w *Worker) deliver(ctx context.Context, c *connection, e postgres.Email) error {
+	to, content, err := w.compose(ctx, e)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil { // one that cannot be written must not hold up the others
+		w.log.ErrorContext(ctx, "an email cannot be written", "tenant_id", e.Tenant, "notification_id", e.Notification, "error", err)
+		return w.again(ctx, e, "it could not be written", false)
+	}
+	if to == "" {
+		return w.settle(ctx, e, `state = 'dropped', ended_at = now()`)
+	}
+	ctx = context.WithoutCancel(ctx) // from here on it is finished, even if the worker should stop
+	err = c.send(to, content)
+	if err == nil {
+		return w.settle(ctx, e, `state = 'sent', ended_at = now(), problem = ''`)
+	}
+	if answer, ok := errors.AsType[refused](err); ok {
+		return w.again(ctx, e, answer.Error(), answer.forever())
+	}
+	return errors.Join(err, w.again(ctx, e, "the connection to the mail server broke", false))
+}
+
+// again tries an email later, after longer and longer pauses, or gives up.
+func (w *Worker) again(ctx context.Context, e postgres.Email, problem string, forever bool) error {
+	if forever && e.Attempt >= triesIfRefused || e.Attempt >= triesAtMost {
+		return w.settle(ctx, e, `state = 'failed', ended_at = now(), problem = $4`, problem)
+	}
+	return w.settle(ctx, e, `next_try_at = now() + least(interval '1 minute' * 2 ^ least(attempts - 1, 10), interval '1 hour'), problem = $4`, problem)
+}
+
+// settle writes down what became of an email, unless another worker has it now.
+func (w *Worker) settle(ctx context.Context, e postgres.Email, change string, args ...any) error {
+	return w.db.InTenant(ctx, e.Tenant, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE notification_emails SET `+change+` WHERE tenant_id = $1 AND notification_id = $2 AND attempts = $3 AND state = 'waiting'`,
+			append([]any{e.Tenant, e.Notification, e.Attempt}, args...)...)
+		return err
+	})
+}
+
+// compose writes the email, or returns no address if nobody needs it any more: the person has
+// read the message or does not want emails, somebody else was faster, or they may no
+// longer see the document.
+func (w *Worker) compose(ctx context.Context, e postgres.Email) (to string, content []byte, err error) {
+	err = w.db.InTenant(ctx, e.Tenant, func(tx pgx.Tx) error {
+		var user uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT user_id FROM notifications WHERE tenant_id = $1 AND id = $2`, e.Tenant, e.Notification).Scan(&user); err != nil {
+			return err
+		}
+		args := []any{e.Tenant, e.Notification}
+		may, err := visible(ctx, tx, e.Tenant, user, &args)
+		if err != nil {
+			return err
+		}
+		var f facts
+		var created time.Time
+		err = tx.QueryRow(ctx, `
+			SELECT n.kind, n.created_at, coalesce(k.kind, ''), coalesce(k.escalated, false), i.state, coalesce(s.name, ''), d.number, CASE d.classification WHEN 'internal' THEN d.title ELSE '' END,
+				coalesce(to_char(s.due_at AT TIME ZONE coalesce((SELECT time_zone FROM document_settings WHERE tenant_id = $1), 'UTC'), 'FMDD FMMonth YYYY'), ''), n.document_id, n.instance_id
+			FROM notifications n`+joins+`
+			JOIN users u ON u.tenant_id = n.tenant_id AND u.id = n.user_id
+			LEFT JOIN notification_preferences p ON p.tenant_id = n.tenant_id AND p.user_id = n.user_id
+			WHERE n.tenant_id = $1 AND n.id = $2 AND n.read_at IS NULL AND u.status <> 'disabled'
+				AND coalesce(CASE n.kind WHEN 'finished' THEN p.email_results ELSE p.email_tasks END, true) AND `+current+` AND `+may, args...).
+			Scan(&f.kind, &created, &f.task, &f.escalated, &f.state, &f.step, &f.number, &f.title, &f.due, &f.document, &f.instance)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		f.tenant, f.url = e.TenantName, func(path string) string { return tenancy.URL(w.base, e.Slug, path) }
+		subject, text := f.words()
+		to = e.Address
+		content, err = email{ID: e.Notification.String() + "@" + w.base.Hostname(), From: w.server.From, FromName: e.TenantName, To: to, Subject: subject, Text: text, Date: created}.bytes()
+		return err
+	})
+	return to, content, err
+}
+
+// facts are what an email can mention. The title is empty for confidential documents:
+// emails are not encrypted on their whole way, and other people may see them.
+type facts struct {
+	kind, task, state  string
+	escalated          bool
+	step               string
+	number, title      string
+	due, tenant        string
+	document, instance uuid.UUID
+	url                func(path string) string
+}
+
+func (f facts) words() (string, string) {
+	var subject []rune
+	paper, path := strings.TrimSpace(f.number+" "+f.title), "/documents/"+f.document.String()
+	var what, sentence string
+	switch f.kind {
+	case Task, Overdue:
+		what, sentence = "To "+f.task, "Please "+map[string]string{"approve": "approve this document, or say why not.", "review": "review this document.", "correct": "correct this document. It was sent back to you."}[f.task]
+		switch {
+		case f.task == "": // for the person who has started it
+			what, sentence = "Overdue", "An answer about this document is overdue."
+		case f.kind == Overdue:
+			what, sentence = "Overdue, to "+f.task, "This is overdue. "+sentence
+		case f.escalated:
+			sentence += " It comes to you because others have not answered in time."
+		}
+	case Stuck:
+		path = "/workflows/" + f.instance.String()
+		what, sentence = "Nobody found", "The DMS did not find enough people for a step of a workflow. Please add somebody."
+	case Finished:
+		what = map[string]string{"approved": "Approved", "completed": "Completed", "rejected": "Rejected", "cancelled": "Cancelled"}[f.state]
+		sentence = "The workflow of this document has ended: " + strings.ToLower(what) + "."
+	}
+	lines := []string{sentence, "", "Document: " + paper}
+	if f.step != "" {
+		lines = append(lines, "Step: "+f.step)
+	}
+	if f.due != "" {
+		lines = append(lines, "Due on: "+f.due)
+	}
+	lines = append(lines, "", "Open it: "+f.url(path), "", "-- ", f.tenant+", document management", "Choose which emails you get: "+f.url("/messages"))
+	subject = []rune(what + ": " + paper)
+	if len(subject) > longestSubject { // the text has the whole title
+		subject = append(subject[:longestSubject-1], '…')
+	}
+	return string(subject), strings.Join(lines, "\r\n") + "\r\n"
+}

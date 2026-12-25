@@ -230,6 +230,25 @@ export type MyTask = Task & {
   can_return: boolean;
 };
 
+/** Something that the signed-in person should know. */
+export type Message = {
+  id: string;
+  kind: "task" | "overdue" | "stuck" | "finished";
+  created_at: string;
+  unread: boolean;
+  current: boolean; // false: it has been settled meanwhile
+  document: Instance["document"] | null; // null: they can no longer see it
+  instance_id: string;
+  workflow: string;
+  state: WorkflowState;
+  step: string;
+  due_at: string | null;
+  task: Pick<Task, "kind" | "escalated" | "for"> | null;
+  from: Named | null; // who gave them the task
+};
+
+export type NotificationSettings = { email_tasks: boolean; email_results: boolean };
+
 export type Absence = { deputy: Named; first_day: string; last_day: string };
 
 export type Tag = {

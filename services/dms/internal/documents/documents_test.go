@@ -19,10 +19,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/access"
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
 	"github.com/pradiptac/officeflow/services/dms/internal/keycloak/keycloaktest"
+	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
 	"github.com/pradiptac/officeflow/services/dms/internal/opencloud/opencloudtest"
 	"github.com/pradiptac/officeflow/services/dms/internal/organization"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
@@ -56,7 +58,7 @@ func start(t *testing.T) *system {
 	users := identity.New(db, tenancy.NewDirectory(db, base), base, kc.RealmsURL(), keys, log)
 	content := files.New(db, nil, files.NewPlatforms(kc.RealmsURL(), keys), 1<<20, log)
 	s.routes = documents.New(db, content).Routes()
-	more := slices.Concat(templates.New(db).Routes(), workflows.New(db).Routes(), tags.New(db).Routes(), organization.New(db, base, kc.RealmsURL(), keys, log).Routes())
+	more := slices.Concat(templates.New(db).Routes(), workflows.New(db).Routes(), tags.New(db).Routes(), notifications.New(db).Routes(), organization.New(db, base, kc.RealmsURL(), keys, log).Routes())
 	s.api = httpapi.NewHandler(log, users.Guard, slices.Concat(users.Routes(), s.routes, more))
 	return s
 }
@@ -768,6 +770,24 @@ func TestAccessAgreesWithTheRules(t *testing.T) {
 				if got["can_edit"] != rule(p, d, "documents.edit") || got["can_manage"] != rule(p, d, "documents.manage") {
 					t.Errorf("flags: %v", got)
 				}
+			}
+		}
+	}
+	// The other way round: everybody who may do something in a place.
+	db := s.db.App(t, 1)
+	for _, permission := range permissions {
+		for _, place := range departments {
+			if err := db.InTenant(t.Context(), a.id, func(tx pgx.Tx) error {
+				who, err := access.Who(t.Context(), tx, a.id, permission, place)
+				for _, p := range people {
+					can, err := access.Can(t.Context(), tx, a.id, p.id, permission, place)
+					if err != nil || can != slices.Contains(who, p.id) {
+						t.Errorf("%s in %v: %v, %v", permission, place, can, err)
+					}
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
 			}
 		}
 	}

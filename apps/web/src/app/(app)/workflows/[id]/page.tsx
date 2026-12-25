@@ -3,24 +3,27 @@ import Link from "next/link";
 import { ApiForm } from "@/components/api-form";
 import { Fold } from "@/components/fold";
 import { LocalDate } from "@/components/local-date";
+import { MarkRead } from "@/components/mark-read";
 import { PersonField } from "@/components/person-field";
 import styles from "@/components/ui.module.css";
 import { CancelWorkflow, GiveTask, InstanceMarks, WorkflowHistory, WorkflowProgress } from "@/components/workflow-progress";
-import { load } from "@/lib/api";
+import { load, tryLoad } from "@/lib/api";
 import { signedIn } from "@/lib/me";
-import type { InstanceDetails, Task } from "@/lib/types";
+import type { InstanceDetails, Message, Page, Task } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Workflow" };
 
 export default async function WorkflowPage({ params }: { params: Promise<{ id: string }> }) {
   const [instance] = await Promise.all([load<InstanceDetails>(`/workflow-instances/${encodeURIComponent((await params).id)}`), signedIn()]);
   const { document: about } = instance;
+  const messages = await tryLoad<Page<"notifications", Message>>(`/notifications?show=unread&limit=1&document=${about.id}`);
   const active = instance.steps.filter((s) => s.state === "active" && (s.type === "approval" || s.type === "review"));
   const open = (tasks: Task[]) => tasks.filter((t) => t.state === "open" || t.state === "waiting");
   return (
     <>
       {instance.can_open ? <Link href={`/documents/${about.id}`} className={styles.back}>{about.title}</Link> : <Link href="/workflows" className={styles.back}>All workflows</Link>}
       <h1>{instance.name}</h1>
+      {messages !== null && messages.notifications.length > 0 && <MarkRead document={about.id} />}
       <p className={styles.intro}>
         For {about.title}, {about.number}, version {instance.document_version}. {instance.started_by.name} started it on <LocalDate value={instance.started_at} />
         {instance.ended_at && <>. It ended on <LocalDate value={instance.ended_at} /></>}.

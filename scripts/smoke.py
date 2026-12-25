@@ -398,6 +398,37 @@ check(state()["state"] == "approved" and [e["kind"] for e in state()["events"]] 
 check(get(user, paper)[0] == 404, "afterwards the access ends")
 check(b.api("smoke-b", "GET", f"/workflow-instances/{running['id']}")[0] == 404, "another tenant finds nothing")
 
+print("\n## Messages")
+number = get(a, paper)[1]["number"]
+short = a.api("smoke-a", "POST", "/workflow-templates", {"name": f"Short {key}"})[1]["id"]
+a.api("smoke-a", "PATCH", f"/workflow-templates/{short}", {"revision": 1, "draft": {"template_id": None, "steps": [approve("only")]}})
+a.api("smoke-a", "POST", f"/workflow-templates/{short}/publish", {"revision": 2})
+
+
+def emails():
+    """All emails to the user about this document."""
+    found = json.loads(http("/api/v1/search?query=" + urllib.parse.quote('to:"user@smoke-a.example"'), MAIL)[1])["messages"]
+    return [json.loads(http(f"/api/v1/message/{m['ID']}", MAIL)[1]) for m in found if number in m["Subject"]]
+
+
+compose("stop", "-t", "2", "mail")
+try:
+    asked = a.api("smoke-a", "POST", f"/documents{paper}/workflows", {"workflow_id": short})[1]["id"]
+    message = user.api("smoke-a", "GET", "/notifications?show=unread")[1]["notifications"][0]
+    check((message["instance_id"], message["kind"], message["document"]["number"]) == (asked, "task", number), "without the mail server the message is in the DMS", message)
+    time.sleep(8)  # the worker tries it
+finally:
+    compose("start", "mail")
+end = time.time() + 60
+while time.time() < end and not (http("/", MAIL)[0] == 200 and emails()):
+    time.sleep(0.5)
+time.sleep(6)
+got = emails()
+check(len(got) == 1 and got[0]["Subject"] == f"To approve: {number}" and f"http://smoke-a.{HOST}/documents{paper}" in got[0]["Text"], "when it is back, the email arrives once", got)
+check("contract" not in str(got).lower(), "the title of a confidential document is not in it", got)
+check(b.api("smoke-b", "GET", "/notifications")[1]["notifications"] == [], "another tenant gets none")
+a.api("smoke-a", "POST", f"/workflow-instances/{asked}/cancel", {"reason": "enough"})
+
 print("\n## Quota and daily check")
 sql = lambda q: compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "dms", "-Atc", q).strip()
 storage = lambda: a.api("smoke-a", "GET", "/storage")[1]

@@ -10,6 +10,22 @@ export const address = (tenant: string) => `http://${tenant}.localhost:8080`;
 /** Runs a command in the root of the repository. */
 export const command = (program: string, ...args: string[]) => execFileSync(program, args, { cwd: "../..", stdio: "pipe" });
 
+/** Waits for an email with this subject and returns its text. */
+export async function email(browser: Browser, to: string, subject: string): Promise<string> {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto("http://mail.localhost:8080");
+  let text = "";
+  await expect(async () => {
+    text = await page.evaluate(async ([address, wanted]) => {
+      const { messages } = await (await fetch(`/api/v1/search?query=${encodeURIComponent(`to:"${address}"`)}`)).json();
+      const found = messages.find((m: { Subject: string }) => m.Subject.includes(wanted));
+      return (await (await fetch(`/api/v1/message/${found.ID}`)).json()).Text;
+    }, [to, subject] as const);
+  }).toPass({ timeout: 20_000 });
+  await page.close();
+  return text;
+}
+
 /** Opens the invitation from the mail and signs in for the first time. */
 export async function accept(browser: Browser, tenant: string, email: string, first: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
