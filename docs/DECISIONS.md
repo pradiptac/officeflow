@@ -607,7 +607,7 @@ gets slow with that. Numbers in the usual form of Solr would be rounded, which i
   were the same currency.
 - Search words are in the history of the browser. A proxy in front of the DMS must not log the query part of addresses.
 
-## ADR-029: Links for people outside the organization — Proposed
+## ADR-029: Links for people outside the organization — Accepted (owner, 2026-12-25)
 **Decision.**
 - *One link, one document.* The person who makes it gets an address such as `https://acme.dms.example/link#SECRET` and sends it
   themselves. The secret is random, with more than 256 bits. Only its hash is stored, so the address is shown once.
@@ -637,3 +637,33 @@ cannot be forgotten when somebody leaves. Codes by email need no accounts for st
 - IP addresses of visitors are not stored, to keep personal data small. The log cannot tell two unknown visitors apart.
 - A file that was loaded stays with the visitor. View only, with a watermark, comes in part B.
 - The DMS does not send the link itself.
+
+## ADR-030: Reading without a download — Proposed
+**Decision.**
+- *Three levels.* A share inside the organization lets people only read, or also download, or also edit. A link for people
+  outside lets them only read, or also download. Everything that existed before keeps its download.
+- *The strongest way wins.* Owner, department, roles and running workflows give the download as before. "Only read" counts
+  for somebody who reaches the document in no better way. The level counts for all versions.
+- *Pages as pictures.* Who may only read gets no file and no preview of it. The server turns each page into a picture of at
+  most 2,000 points and sends one at a time.
+- *The name of the reader stands across each page*, with the time in UTC: the email address, for a visitor the confirmed
+  one, otherwise a code that also stands in the list of visits. The server draws it into the picture, so the browser never has one without it.
+- *PDF, PNG, JPEG, GIF and WebP.* A link only for reading is refused for other files. A share only for reading then shows
+  the details, and says so.
+- *PDFium, the PDF program of Chrome, draws PDF files.* It runs inside the worker as WebAssembly, a closed box without
+  files, network or passwords and with at most 512 MB, new for every file and stopped after 30 seconds for a page.
+- *Drawn on demand and kept for 7 days* after the last use, in the staging area. If pictures are lost, they are drawn again.
+  At most 1,000 pages of a file, and files up to 100 MB.
+- *Log.* Reading is in the audit log, once an hour for each person and file. For a link it counts like a download.
+**Why.** A picture with a name on it makes people think before they pass it on, and shows where it came from. Tika could draw pages
+too, but needs much more memory and separates hostile files less well. Office files would need LibreOffice, which
+is a large program of its own; part D decides about it.
+**Consequence.**
+- Nobody can prevent a photo of the screen. This makes it harder to pass a document on and easier to find out who did; it is no guarantee.
+- People who may only read a document still find it in the search, also by words in its text, and see the lines around them.
+- Pictures cannot be read by a screen reader. People who need one must get the download.
+- PDFium needs regular updates, because holes are found in it often. Our scan for vulnerabilities does not know
+  what is inside the WebAssembly file, so somebody must update `go-pdfium` at least once a month.
+- A hostile PDF can make the worker use more than 1 GB for a moment. The worker draws one file at a time, unless
+  `DMS_PAGES_PARALLEL` says more.
+- Whoever destroys a file (M9) must also remove its pictures.

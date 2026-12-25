@@ -40,6 +40,7 @@ export type Version = {
   size: number;
   media_type: string;
   preview: "image" | "pdf" | "text" | "";
+  pages: boolean; // whether it can be shown without giving the file away
   text: { state: "waiting" | "read" | "nothing" | "failed"; problem: string; incomplete: boolean }; // whether the search knows it
   comment: string;
   created_by: { id: string; name: string };
@@ -64,9 +65,13 @@ export type Document = {
   fields?: Values; // these two only for a single document
   references?: Record<string, string>; // names by ID
   workflow: { id: string; name: string; state: WorkflowState; document_version: number } | null; // the newest
+  can_download: boolean; // false: only read the pages
   can_edit: boolean;
   can_manage: boolean;
 };
+
+/** How far the pictures of the pages are. */
+export type FilePages = { state: "waiting" | "ready" | "failed"; pages: number | null; ready: number; incomplete: boolean; problem: string };
 
 export type SearchResults = Page<"results", {
   document: Document;
@@ -272,6 +277,7 @@ export type Share = {
   id: string;
   kind: "user" | "group" | "department";
   with: { id: string; name: string };
+  can_download: boolean;
   can_edit: boolean;
   expires_at: string | null;
   created_by: { id: string; name: string };
@@ -287,6 +293,7 @@ export type OutsideLink = {
   version: number | null; // null: always the newest one
   password: boolean;
   emails: string[];
+  can_download: boolean;
   expires_at: string;
   max_loads: number | null;
   loads: number;
@@ -297,7 +304,7 @@ export type OutsideLink = {
   problem: "" | "revoked" | "expired" | "used_up" | "off" | "creator" | "trash" | "confidential";
 };
 
-export type Visit = { id: string; email: string; created_at: string; last_at: string; views: number; downloads: number };
+export type Visit = { id: string; code: string; email: string; created_at: string; last_at: string; views: number; downloads: number };
 
 /** What a visitor sees who has opened a link. */
 export type Opened = {
@@ -305,7 +312,8 @@ export type Opened = {
   title: string;
   from: string;
   expires_at: string;
-  file: { name: string; size: number; preview: Version["preview"]; created_at: string };
+  can_download: boolean;
+  file: { name: string; size: number; preview: Version["preview"]; pages: boolean; created_at: string };
 };
 
 export type Upload = {

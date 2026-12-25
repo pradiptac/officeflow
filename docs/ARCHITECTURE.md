@@ -1,6 +1,6 @@
 # Architecture
 
-State: M8, part A. What is built is listed in `docs/STATUS.md`.
+State: M8, part B. What is built is listed in `docs/STATUS.md`.
 Reasons for each choice are in `docs/DECISIONS.md`; threats are in `docs/SECURITY.md`.
 
 ## Overview
@@ -45,14 +45,14 @@ are on private networks.
 | Solr | search index | rebuild from PostgreSQL |
 | Reader | nothing | not needed |
 | Valkey | cache, rate limits, short locks | starts empty |
-| Staging bucket | uploads not yet accepted | user uploads again |
+| Staging bucket | uploads not yet accepted, pictures of pages | user uploads again; pictures are drawn again |
 
 ## Processes
 
 | Process | Task |
 |---|---|
 | `api` | login, sessions, authorization, all business rules, file streaming |
-| `worker` | malware scan, storing files, removing leftovers, daily comparison with OpenCloud, timers of workflows, emails, text of files, search index |
+| `worker` | malware scan, storing files, removing leftovers, daily comparison with OpenCloud, timers of workflows, emails, text of files, pictures of pages, search index |
 | `reader` | Apache Tika with Tesseract: gets one file from the worker and answers with its text |
 | `dms-worker-integrations` | planned: tenant provisioning, connections to other systems |
 | `dms-scheduler` | planned: starts due jobs: retention, timers |
@@ -174,6 +174,16 @@ sequenceDiagram
 - `deployments/reader/config.json` holds the limits. The languages are listed twice, in `internal/texts/languages.go` and
   in the image; `TestRealReader` compares them.
 
+## Pages as pictures
+
+- `internal/pages` answers for documents and links; `internal/pages/render` draws in the worker (ADR-030). The caller
+  decides whether somebody may look, `pages.Look` whether the page is there, and `pages.Send` draws the name across it.
+- The first question for the pages of a file adds a row to `file_pages`: the job, and later the state of the pictures.
+  Pages appear one after the other, so people can start to read. The website asks again until the state is not `waiting`.
+- The pictures are in the staging bucket under `pages/TENANT/FILE/`. They are a cache: if one is missing, the
+  whole file is drawn again.
+- Whether a person has the download is one condition in SQL, `access.Scope.WhereDownload`, next to the one for seeing.
+
 ## Failure behaviour
 
 | Failure | Behaviour | Basis |
@@ -190,6 +200,7 @@ sequenceDiagram
 | Solr down | search is unavailable; documents still work; changes are indexed later | tested, `make smoke` |
 | Reader down | documents work; new texts are found later | tested, `make smoke` |
 | A file breaks the reader | only its own process ends; three attempts, then it is listed for operators | tested, `TestReadingDuringFailures` |
+| A file breaks the drawing of pages | only its closed box ends; three attempts, then it is listed for operators | tested, `TestDrawingPages`, `TestPDFThatNeverEnds` |
 | Index lost or wrong | it never shows more than PostgreSQL allows; the hourly comparison or `tenantctl reindex` repairs it | tested, `make smoke` |
 | Valkey down | slower; rate limits fail closed for login and public links | planned |
 | Restore from backup | reconcile files, then repeat later destructions (ADR-010) | restore proven, `poc/tenant-lifecycle` |

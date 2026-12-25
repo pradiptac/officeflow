@@ -434,8 +434,8 @@ print("\n## Links for people outside")
 MAILBOX = f"visitor-{key}@else.example"
 visitor = Browser()
 outside = lambda method, path, data=None: visitor.api("smoke-a", method, "/external-links" + path, data)
-until = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600))
-code, link = a.api("smoke-a", "POST", f"/documents{paper}/external-links", {"expires_at": until, "emails": [MAILBOX]})
+until_link = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600))
+code, link = a.api("smoke-a", "POST", f"/documents{paper}/external-links", {"expires_at": until_link, "emails": [MAILBOX]})
 address, _, token = link.get("url", "").partition("#")
 check(code == 201 and address == f"http://smoke-a.{HOST}/link" and len(token) >= 52, "an administrator makes a link to a confidential document", code)
 visitor.open(address)
@@ -554,6 +554,50 @@ tenantctl("reread", "smoke-a")
 time.sleep(3)
 check(state() == "failed HAS_PASSWORD true" and a.open(f"http://smoke-a.{HOST}/api/v1/documents/{locked}/content").code == 200, "it can be tried again, and can still be downloaded")
 
+print("\n## Reading without a download")
+
+
+def pages_of(who, path, tenant="smoke-a", seconds=60):
+    """Asks for the pages until the worker has drawn them."""
+    end = time.time() + seconds
+    while (got := who.api(tenant, "GET", path))[0] == 200 and got[1]["state"] == "waiting" and time.time() < end:
+        time.sleep(0.3)
+    return got
+
+
+shown = settle(upload((samples / "scan.pdf").read_bytes(), "shown.pdf"))["document_id"]
+a.api("smoke-a", "POST", f"/documents/{shown}/shares", {"user_id": me, "can_download": False})
+codes = []
+for part in ("content", "versions/1/content", "versions/1/preview"):
+    user.open(f"http://smoke-a.{HOST}/api/v1/documents/{shown}/{part}")
+    codes.append(user.code)
+check(codes == [403] * 3 and get(user, f"/{shown}")[1]["can_download"] is False, "somebody who may only read a document does not get the file", codes)
+code, out = pages_of(user, f"/documents/{shown}/versions/1/pages")
+check(code == 200 and out["state"] == "ready" and out["pages"] == out["ready"] >= 1, "the worker draws its pages", out)
+first_page = f"http://smoke-a.{HOST}/api/v1/documents/{shown}/versions/1/pages/1"
+user.open(first_page)
+picture = user.raw
+check(user.code == 200 and picture[:3] == b"\xff\xd8\xff" and user.headers["Content-Type"] == "image/jpeg" and user.headers["Cache-Control"] == "no-store", "a page comes as a picture that nobody keeps", (user.code, dict(user.headers)))
+a.open(first_page)
+check(a.code == 200 and a.raw != picture, "with another name on it for somebody else", a.code)
+check(b.api("smoke-b", "GET", f"/documents/{shown}/versions/1/pages")[0] == 404 and b.api("smoke-b", "GET", f"/documents/{shown}/versions/1/pages/1")[0] == 404, "another tenant gets no page")
+code, out = pages_of(a, f"/documents/{locked}/versions/1/pages")
+check((code, out["state"], out["problem"]) == (200, "failed", "HAS_PASSWORD"), "a file with a password has no pages, and one learns why", out)
+code, link = a.api("smoke-a", "POST", f"/documents/{shown}/external-links", {"expires_at": until_link, "password": key + "secret", "can_download": False})
+code, out = outside("POST", "/open", {"token": link["url"].partition("#")[2], "password": key + "secret"})
+visit = f"/external-links/visits/{out['visit']['id']}"
+visitor.open(f"http://smoke-a.{HOST}/api/v1{visit}/content")
+check(visitor.code == 403 and out["visit"]["can_download"] is False, "a link only for reading does not give the file either", visitor.code)
+code, out = pages_of(visitor, visit + "/pages")
+visitor.open(f"http://smoke-a.{HOST}/api/v1{visit}/pages/1")
+check((code, out["state"], visitor.code, visitor.raw[:3]) == (200, "ready", 200, b"\xff\xd8\xff") and visitor.raw != picture, "but its pages", (out, visitor.code))
+a.api("smoke-a", "DELETE", f"/documents/{shown}/external-links/{link['id']}")
+visitor.open(f"http://smoke-a.{HOST}/api/v1{visit}/pages/1")
+check(visitor.code == 404, "after the link is revoked, not once more", visitor.code)
+a.api("smoke-a", "DELETE", f"/documents/{shown}/shares/{get(a, f'/{shown}/shares')[1]['shares'][0]['id']}")
+user.open(first_page)
+check(user.code == 404, "and no page either when the sharing stops", user.code)
+
 print("\n## Quota and daily check")
 storage = lambda: a.api("smoke-a", "GET", "/storage")[1]
 now = storage()
@@ -630,7 +674,7 @@ for name, u in (("scanner", unchecked), ("OpenCloud", early), ("object storage",
     check(same(u), f"no file is lost: {name}", u)
 check(same(first), "the first file is still unchanged")
 got = sql(f"SELECT count(*), count(DISTINCT file_id) FROM uploads WHERE name LIKE '{MARK}%' AND state = 'stored'")
-check(got == "11|11", "every file is registered exactly once", got)
+check(got == "12|12", "every file is registered exactly once", got)
 got = sql("SELECT count(*) FROM files f LEFT JOIN uploads u ON u.file_id = f.id WHERE u.id IS NULL")
 check(got == "0", "no file is registered without its upload", got)
 docker("stop", FILES)

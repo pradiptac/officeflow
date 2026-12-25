@@ -5,6 +5,7 @@ import { call } from "@/lib/form";
 import { size } from "@/lib/storage";
 import type { Opened } from "@/lib/types";
 import { LocalDate } from "./local-date";
+import { Pages } from "./pages";
 import { Preview } from "./preview";
 import styles from "./ui.module.css";
 
@@ -181,6 +182,7 @@ function Shown({ visit, onEnd }: { visit: Opened; onEnd: (problem: string) => vo
       <p className={styles.intro}>
         {visit.from && <>{visit.from} shares this document with you. </>}
         The link works until <LocalDate value={visit.expires_at} />.
+        {!visit.can_download && (visit.file.pages ? " You can read it here, but not download it." : " It is only for reading here, but this type of file cannot be shown. Ask the person who sent you the link.")}
       </p>
       <dl className={styles.facts}>
         <div><dt>File</dt><dd>{visit.file.name}</dd></div>
@@ -188,10 +190,12 @@ function Shown({ visit, onEnd }: { visit: Opened; onEnd: (problem: string) => vo
         <div><dt>Added</dt><dd><LocalDate value={visit.file.created_at} /></dd></div>
       </dl>
       <div className={styles.actions}>
-        <button type="button" className={styles.primary} onClick={async () => { if (await still()) { open(`${path}/content`, "_self"); } }}>Download</button>
-        {visit.file.preview && !looking && <button type="button" className={styles.quiet} onClick={async () => setLooking(await still())}>Show it here</button>}
+        {visit.can_download && <button type="button" className={styles.primary} onClick={async () => { if (await still()) { open(`${path}/content`, "_self"); } }}>Download</button>}
+        {!visit.can_download && visit.file.pages && !looking && <button type="button" className={styles.primary} onClick={async () => setLooking(await still())}>Read the document</button>}
+        {visit.can_download && visit.file.preview && !looking && <button type="button" className={styles.quiet} onClick={async () => setLooking(await still())}>Show it here</button>}
       </div>
-      {looking && <section aria-label="Preview" className={styles.section}><Preview path={`${path}/preview`} version={visit.file} /></section>}
+      {looking && visit.can_download && <section aria-label="Preview" className={styles.section}><Preview path={`${path}/preview`} version={visit.file} /></section>}
+      {looking && !visit.can_download && <section aria-label="Document" className={styles.section}><Pages path={`/external-links/visits/${visit.id}/pages`} name={visit.file.name} onProblem={still} /></section>}
     </>
   );
 }

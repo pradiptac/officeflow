@@ -15,8 +15,8 @@ export const linkProblems: Record<OutsideLink["problem"], string> = {
 /** What a link gives and who can use it, in a few words. */
 export function describeLink(link: OutsideLink): string {
   const who = link.emails.length > 0 ? `code by email to ${link.emails.join(", ")}` : link.password ? "with a password" : "for everyone who has the link";
-  const loads = link.max_loads === null ? "" : `, loaded by ${link.loads} of ${link.max_loads} visitors`;
-  return `${link.version === null ? "Always the newest version" : `Version ${link.version}`}, ${who}${loads}`;
+  const loads = link.max_loads === null ? "" : `, ${link.can_download ? "loaded" : "read"} by ${link.loads} of ${link.max_loads} visitors`;
+  return `${link.version === null ? "Always the newest version" : `Version ${link.version}`}${link.can_download ? "" : ", only for reading"}, ${who}${loads}`;
 }
 
 /** A day as a date field wants it, some days from now, in the time zone of the reader. */

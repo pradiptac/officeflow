@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.16.0
+  version: 0.17.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -631,6 +631,34 @@ paths:
           content: { "*/*": { schema: { type: string, format: binary } } }
         "304": { description: The browser has this file already }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/versions/{number}/pages:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+      - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      operationId: askForPages
+      summary: How many pages of a version can be shown as pictures
+      description: |
+        For people who may see the document, also without can_download. The first request has
+        the pages drawn; ask again until the state is not waiting any more. Only for PDF, PNG,
+        JPEG, GIF and WebP; everything else is 415 NO_PAGES.
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Pages" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/versions/{number}/pages/{page}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+      - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      - { $ref: "#/components/parameters/page" }
+    get:
+      operationId: showPage
+      summary: One page as a picture
+      description: |
+        The email address of the user and the time are a part of the picture. 409 PAGE_NOT_READY
+        if it is not drawn yet. Reading on within an hour makes no new entry in the audit log.
+      responses:
+        "200": { $ref: "#/components/responses/Page" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/documents/{id}/shares:
     parameters:
       - { $ref: "#/components/parameters/id" }
@@ -653,8 +681,9 @@ paths:
       operationId: shareDocument
       summary: Share a document with a person, a group or a department
       description: |
-        Only for people who may manage the document. Whoever it is shared with can see and
-        download it, also if it is confidential, unless a role denies it. Sharing again with
+        Only for people who may manage the document. Whoever it is shared with can see it, also
+        if it is confidential, unless a role denies it. Without can_download they see only its
+        pages as pictures, unless they can reach the document in another way. Sharing again with
         the same person, group or department replaces the earlier share. A department means
         its own members, not those of departments below it.
       requestBody:
@@ -668,7 +697,8 @@ paths:
                 user_id: { type: [string, "null"], format: uuid }
                 group_id: { type: [string, "null"], format: uuid }
                 department_id: { type: [string, "null"], format: uuid }
-                can_edit: { type: boolean, default: false, description: "Also change title and description, and add versions" }
+                can_download: { type: boolean, default: true, description: "false: only see the pages" }
+                can_edit: { type: boolean, default: false, description: "Also change title and description, and add versions. Not without can_download" }
                 expires_at: { type: [string, "null"], format: date-time }
       responses:
         "204": { description: Shared }
@@ -725,7 +755,8 @@ paths:
                 password: { type: [string, "null"], minLength: 8, maxLength: 200 }
                 emails: { type: array, maxItems: 20, items: { type: string, format: email }, description: "Only these people, with a code by email. Required if the document is confidential, and not together with a password" }
                 expires_at: { type: string, format: date-time }
-                max_loads: { type: [integer, "null"], minimum: 1, maximum: 10000, description: Visits in which the file can be loaded }
+                can_download: { type: boolean, default: true, description: "false: visitors only see the pages. Not possible if there can be none, see pages in Version" }
+                max_loads: { type: [integer, "null"], minimum: 1, maximum: 10000, description: Visits in which the file or its pages can be loaded }
       responses:
         "201":
           description: Made
@@ -773,13 +804,14 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [id, email, created_at, last_at, views, downloads]
+                      required: [id, code, email, created_at, last_at, views, downloads]
                       properties:
                         id: { type: string, format: uuid }
+                        code: { type: string, description: Stands on the pages if there is no email address }
                         email: { type: string, description: "Confirmed with a code. Empty if the link needs none" }
                         created_at: { type: string, format: date-time }
                         last_at: { type: string, format: date-time }
-                        views: { type: integer }
+                        views: { type: integer, description: Previews of the file. Reading its pages is one }
                         downloads: { type: integer }
                   next_cursor: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Error" }
@@ -858,7 +890,7 @@ paths:
     get:
       operationId: downloadExternalLinkVisit
       summary: Download the file of a visit
-      description: The first download or preview of a visit counts for max_loads.
+      description: The first download, preview or page of a visit counts for max_loads. 403 DOWNLOAD_NOT_ALLOWED if the link is only for reading.
       security: [{ visit: [] }]
       responses:
         "200": { description: The content, content: { "*/*": { schema: { type: string, format: binary } } } }
@@ -877,6 +909,29 @@ paths:
       responses:
         "200": { description: The content with its own type, content: { "*/*": { schema: { type: string, format: binary } } } }
         "304": { description: The browser has this file already }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/external-links/visits/{visit}/pages:
+    parameters:
+      - { $ref: "#/components/parameters/visit" }
+    get:
+      operationId: askForPagesOfVisit
+      summary: How many pages of the file of a visit can be shown
+      description: Like askForPages.
+      security: [{ visit: [] }]
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Pages" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/external-links/visits/{visit}/pages/{page}:
+    parameters:
+      - { $ref: "#/components/parameters/visit" }
+      - { $ref: "#/components/parameters/page" }
+    get:
+      operationId: showPageOfVisit
+      summary: One page of the file of a visit as a picture
+      description: Like showPage, with the confirmed email address of the visitor, or otherwise the code of the visit.
+      security: [{ visit: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/Page" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/external-link-settings:
     get:
@@ -1411,6 +1466,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
 components:
   parameters:
+    page: { name: page, in: path, required: true, schema: { type: integer, minimum: 1 } }
     id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     user: { name: user, in: path, required: true, schema: { type: string, format: uuid } }
     visit: { name: visit, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1437,6 +1493,9 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    Page:
+      description: The picture, at most 2000 points wide and high, never kept by the browser
+      content: { image/jpeg: { schema: { type: string, format: binary } } }
   schemas:
     Name: { type: string, minLength: 1, maxLength: 200 }
     Named:
@@ -1605,13 +1664,14 @@ components:
         next_cursor: { type: [string, "null"] }
     Version:
       type: object
-      required: [number, name, size, media_type, preview, sha256, text, comment, created_by, created_at]
+      required: [number, name, size, media_type, preview, pages, sha256, text, comment, created_by, created_at]
       properties:
         number: { type: integer, minimum: 1 }
         name: { type: string, description: Name of the uploaded file }
         size: { type: integer }
         media_type: { type: string, description: Recognized from the content }
         preview: { enum: [image, pdf, text, ""], description: "How a page can show it. Empty: only as a download" }
+        pages: { type: boolean, description: Whether there can be pictures of its pages }
         sha256: { type: string }
         text:
           type: object
@@ -1626,7 +1686,7 @@ components:
         created_at: { type: string, format: date-time }
     Document:
       type: object
-      required: [id, number, title, description, classification, department, owner, created_at, updated_at, deleted_at, revision, version, template, tags, workflow, can_edit, can_manage]
+      required: [id, number, title, description, classification, department, owner, created_at, updated_at, deleted_at, revision, version, template, tags, workflow, can_download, can_edit, can_manage]
       properties:
         id: { type: string, format: uuid }
         number: { type: string, description: Unique in the tenant and never changed or used again }
@@ -1669,6 +1729,7 @@ components:
           type: object
           description: Names of the people, departments, groups and documents in fields, by ID. One is missing if it no longer exists or the user may not see it
           additionalProperties: { type: string }
+        can_download: { type: boolean, description: "false: the document is only shared with the user for reading, so there are only pages" }
         can_edit: { type: boolean }
         can_manage: { type: boolean }
     DocumentPage:
@@ -1963,11 +2024,12 @@ components:
         last_day: { type: string, format: date }
     Share:
       type: object
-      required: [id, kind, with, can_edit, expires_at, created_by, created_at]
+      required: [id, kind, with, can_download, can_edit, expires_at, created_by, created_at]
       properties:
         id: { type: string, format: uuid }
         kind: { enum: [user, group, department] }
         with: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }
+        can_download: { type: boolean }
         can_edit: { type: boolean }
         expires_at: { type: [string, "null"], format: date-time }
         created_by: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }
@@ -1981,16 +2043,17 @@ components:
         protected: { type: boolean, description: New links need a password or email addresses }
     ExternalLink:
       type: object
-      required: [id, name, version, password, emails, expires_at, max_loads, loads, visits, last_visit, created_by, created_at, problem]
+      required: [id, name, version, password, emails, can_download, expires_at, max_loads, loads, visits, last_visit, created_by, created_at, problem]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         version: { type: [integer, "null"], description: "null: always the newest one" }
         password: { type: boolean, description: Whether it needs one }
         emails: { type: array, items: { type: string, format: email } }
+        can_download: { type: boolean, description: "false: visitors only see the pages" }
         expires_at: { type: string, format: date-time }
         max_loads: { type: [integer, "null"] }
-        loads: { type: integer, description: Visits in which the file was loaded }
+        loads: { type: integer, description: Visits in which the file or its pages were loaded }
         visits: { type: integer }
         last_visit: { type: [string, "null"], format: date-time }
         created_by: { $ref: "#/components/schemas/Person" }
@@ -2000,21 +2063,32 @@ components:
           description: |
             Why it does not work now. creator: whoever made it could not make it any more.
             confidential: the document became confidential, and the link has no email addresses.
+    Pages:
+      type: object
+      required: [state, pages, ready, incomplete, problem]
+      properties:
+        state: { enum: [waiting, ready, failed] }
+        pages: { type: [integer, "null"], description: "In the file. null: not known yet" }
+        ready: { type: integer, description: "So many can be shown, from the first one on, in every state" }
+        incomplete: { type: boolean, description: "The file has more pages than are drawn, which is 1000" }
+        problem: { type: string, description: "With failed: HAS_PASSWORD, CANNOT_BE_READ, TOO_LARGE or DRAWING_STOPPED" }
     ExternalLinkVisit:
       type: object
-      required: [id, title, from, expires_at, file]
+      required: [id, title, from, expires_at, can_download, file]
       properties:
         id: { type: string, format: uuid }
         title: { type: string }
         from: { type: string, description: "Name of the person who made the link, or empty" }
         expires_at: { type: string, format: date-time, description: When the link ends }
+        can_download: { type: boolean, description: "false: only the pages" }
         file:
           type: object
-          required: [name, size, preview, created_at]
+          required: [name, size, preview, pages, created_at]
           properties:
             name: { type: string }
             size: { type: integer }
             preview: { enum: [image, pdf, text, ""] }
+            pages: { type: boolean, description: Whether there can be pictures of its pages }
             created_at: { type: string, format: date-time }
     DocumentSettings:
       type: object

@@ -47,6 +47,8 @@ func TestProblems(t *testing.T) {
 	db.Exec(t, `UPDATE search_entries SET next_try_at = now() - interval '2 hours' WHERE tenant_id = $1 AND attempts = 0`, id)
 	db.Exec(t, `UPDATE file_texts SET state = 'failed', problem = 'HAS_PASSWORD', finished_at = now() WHERE file_id = $1`, id)
 	db.Exec(t, `UPDATE file_texts SET next_try_at = now() - interval '2 hours' WHERE state = 'waiting'`)
+	db.Exec(t, `INSERT INTO file_pages (tenant_id, file_id, state, problem, finished_at, requested_at) SELECT $1, file_id, CASE n WHEN 3 THEN 'waiting' ELSE 'failed' END, CASE n WHEN 1 THEN 'DRAWING_STOPPED' WHEN 2 THEN 'HAS_PASSWORD' ELSE '' END, now(), now() - interval '2 hours'
+		FROM (SELECT file_id, row_number() OVER (ORDER BY file_id = $1 DESC) AS n FROM document_versions) v`, id)
 	problems, err := s.Problems(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -58,12 +60,13 @@ func TestProblems(t *testing.T) {
 	for _, want := range []string{"acme", "waiting to be stored", "infected: EICAR", "STORAGE_UNAVAILABLE", "does not let go",
 		"unknown file in OpenCloud: day/strange", "not complete: no answer", "no storage check since", "1 files were not read back", "cannot go on by itself, 3 tries",
 		"2 emails are waiting", "1 emails to user", "answered 550", "refuses 1 documents, such as " + id + ": the search index answered 400", "2 documents are waiting for the search index", "was not compared since",
-		"the text of 1 files could not be read, such as file " + id + ": HAS_PASSWORD", "2 files are waiting for their text"} {
+		"the text of 1 files could not be read, such as file " + id + ": HAS_PASSWORD", "2 files are waiting for their text",
+		"the pages of 1 files could not be drawn, such as file " + id + ": DRAWING_STOPPED", "1 files are waiting for their pages"} {
 		if !strings.Contains(text.String(), want) {
 			t.Errorf("%q is missing", want)
 		}
 	}
-	if len(problems) != 16 {
+	if len(problems) != 18 {
 		t.Errorf("got:\n%s", &text)
 	}
 }

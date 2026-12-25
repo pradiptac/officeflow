@@ -20,6 +20,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
+	"github.com/pradiptac/officeflow/services/dms/internal/pages"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/text"
@@ -31,10 +32,13 @@ import (
 type Service struct {
 	db    *postgres.DB
 	files *files.Service
+	pages *pages.Service
 }
 
 // New returns the service.
-func New(db *postgres.DB, content *files.Service) *Service { return &Service{db, content} }
+func New(db *postgres.DB, content *files.Service, pictures *pages.Service) *Service {
+	return &Service{db, content, pictures}
+}
 
 // Routes returns the endpoints of this package. All need a session.
 func (s *Service) Routes() []httpapi.Route {
@@ -50,6 +54,8 @@ func (s *Service) Routes() []httpapi.Route {
 		{Pattern: "POST /api/v1/documents/{id}/versions", Handler: s.addVersion},
 		{Pattern: "GET /api/v1/documents/{id}/versions/{number}/content", Handler: s.download},
 		{Pattern: "GET /api/v1/documents/{id}/versions/{number}/preview", Handler: s.preview},
+		{Pattern: "GET /api/v1/documents/{id}/versions/{number}/pages", Handler: s.askPages},
+		{Pattern: "GET /api/v1/documents/{id}/versions/{number}/pages/{page}", Handler: s.page},
 		{Pattern: "GET /api/v1/documents/{id}/shares", Handler: s.listShares},
 		{Pattern: "POST /api/v1/documents/{id}/shares", Handler: s.share},
 		{Pattern: "DELETE /api/v1/documents/{id}/shares/{share}", Handler: s.unshare},
@@ -69,6 +75,7 @@ var (
 	errTooManyShares = problem(http.StatusConflict, "TOO_MANY_SHARES", "This document is shared with too many people. Use a group instead.")
 	errInWorkflow    = problem(http.StatusConflict, "IN_WORKFLOW", "A workflow is running for this document. It can be changed when the workflow has ended or sends it back.")
 	errNoPreview     = problem(http.StatusUnsupportedMediaType, "NO_PREVIEW", "This type of file can only be downloaded.")
+	errOnlyLook      = problem(http.StatusForbidden, "DOWNLOAD_NOT_ALLOWED", "This document is only shared with you for reading here.")
 	errUploadEnded   = problem(http.StatusConflict, "UPLOAD_NOT_USABLE", "This upload was refused or not finished. Upload the file again.")
 )
 
@@ -116,8 +123,9 @@ type Document struct {
 	Fields     map[string]any       `json:"fields,omitempty"`
 	References map[uuid.UUID]string `json:"references,omitempty"`
 	// For the website, to show only what works. Every request is checked again.
-	CanEdit   bool `json:"can_edit"`
-	CanManage bool `json:"can_manage"`
+	CanDownload bool `json:"can_download"` // false: only the pages as pictures
+	CanEdit     bool `json:"can_edit"`
+	CanManage   bool `json:"can_manage"`
 }
 
 type named struct {
@@ -140,6 +148,7 @@ type Version struct {
 	Size      int64     `json:"size"`
 	MediaType string    `json:"media_type"`
 	Preview   string    `json:"preview"` // how a page can show it: image, pdf, text or empty
+	Pages     bool      `json:"pages"`   // whether there can be pictures of its pages
 	SHA256    string    `json:"sha256"`
 	Text      fileText  `json:"text"`
 	Comment   string    `json:"comment"`
@@ -168,18 +177,21 @@ func (v *Version) fields() []any {
 // those that they may restore. filter may use the arguments $1 (tenant) and those in args.
 func (c call) find(filter string, args ...any) ([]Document, error) {
 	args = append([]any{c.tenant}, args...)
-	may := map[string]string{}
+	may, download := map[string]string{}, ""
 	for _, permission := range []string{access.ViewDocuments, access.EditDocuments, access.ManageDocuments} {
 		scope, err := access.Documents(c, c.Tx, c.tenant, c.user, permission)
 		if err != nil {
 			return nil, err
 		}
 		may[permission] = scope.Where(&args)
+		if permission == access.ViewDocuments {
+			download = scope.WhereDownload(&args)
+		}
 	}
 	manage := may[access.ManageDocuments]
 	rows, err := c.Query(c, `
 		SELECT d.id, d.number, d.title, d.description, d.classification, d.department_id, p.name, d.owner_id, coalesce(nullif(o.display_name, ''), o.email),
-			d.created_at, d.updated_at, d.deleted_at, d.revision, `+may[access.EditDocuments]+`, `+manage+`,
+			d.created_at, d.updated_at, d.deleted_at, d.revision, `+download+`, `+may[access.EditDocuments]+`, `+manage+`,
 			d.template_id, t.name, d.template_version, t.current_version, d.fields,
 			(SELECT coalesce(json_agg(json_build_object('id', x.tag_id, 'name', n.name) ORDER BY lower(n.name)), '[]') FROM document_tags x
 				JOIN tag_names n ON n.tenant_id = x.tenant_id AND n.tag_id = x.tag_id AND n.main WHERE x.tenant_id = d.tenant_id AND x.document_id = d.id),
@@ -201,9 +213,10 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 		var name, kindName *string
 		var version, latest *int
 		err = row.Scan(append([]any{&d.ID, &d.Number, &d.Title, &d.Description, &d.Classification, &dep, &name, &d.Owner.ID, &d.Owner.Name,
-			&d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Revision, &d.CanEdit, &d.CanManage,
+			&d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Revision, &d.CanDownload, &d.CanEdit, &d.CanManage,
 			&kind, &kindName, &version, &latest, &d.Fields, &d.Tags, &d.Workflow}, d.Version.fields()...)...)
-		d.Version.Preview, _ = Preview(d.Version.MediaType)
+		d.CanDownload = d.CanDownload || d.CanEdit || d.CanManage // they could replace or share it
+		d.Version.shown()
 		if dep != nil {
 			d.Department = &named{*dep, *name}
 		}
@@ -367,7 +380,7 @@ func (s *Service) listVersions(w http.ResponseWriter, r *http.Request) error {
 		}
 		versions, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (v Version, err error) {
 			err = row.Scan(v.fields()...)
-			v.Preview, _ = Preview(v.MediaType)
+			v.shown()
 			return v, err
 		})
 		return err
@@ -377,6 +390,11 @@ func (s *Service) listVersions(w http.ResponseWriter, r *http.Request) error {
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"versions": versions})
 	return nil
+}
+
+func (v *Version) shown() {
+	v.Preview, _ = Preview(v.MediaType)
+	v.Pages = pages.Drawable(v.MediaType)
 }
 
 // Preview tells how a page can show a type of file, and the type that the browser is told.
@@ -414,40 +432,101 @@ func (s *Service) preview(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Service) send(w http.ResponseWriter, r *http.Request, action string, as func(mediaType string) (string, error)) error {
-	number := 0
-	if v := r.PathValue("number"); v != "" {
-		var err error
-		if number, err = strconv.Atoi(v); err != nil || number < 1 || number > 1<<30 {
-			return httpapi.ErrNotFound
-		}
-	}
-	var file uuid.UUID
-	var name, mediaType, show string
+	var f content
+	var show string
 	err := s.in(r, func(c call) error {
 		d, err := c.usable(r)
 		if err != nil {
 			return err
 		}
-		if number == 0 {
-			number = d.Version.Number
+		if !d.CanDownload {
+			return errOnlyLook
 		}
-		err = c.QueryRow(c, `SELECT v.file_id, v.name, f.media_type FROM document_versions v JOIN files f ON f.tenant_id = v.tenant_id AND f.id = v.file_id
-			WHERE v.tenant_id = $1 AND v.document_id = $2 AND v.number = $3`, c.tenant, d.ID, number).Scan(&file, &name, &mediaType)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return httpapi.ErrNotFound
-		}
-		if err != nil {
+		if f, err = c.content(r, d); err != nil {
 			return err
 		}
-		if show, err = as(mediaType); err != nil {
+		if show, err = as(f.mediaType); err != nil {
 			return err
 		}
-		return c.audit(action, d.ID, map[string]any{"version": number})
+		return c.audit(action, d.ID, map[string]any{"version": f.number})
 	})
 	if err != nil {
 		return err
 	}
-	return s.files.Send(w, r, file, name, show)
+	return s.files.Send(w, r, f.file, f.name, show)
+}
+
+// content is what a version consists of.
+type content struct {
+	number          int
+	file            uuid.UUID
+	name, mediaType string
+}
+
+// content returns the version in the address, or the current one.
+func (c call) content(r *http.Request, d Document) (f content, err error) {
+	f.number = d.Version.Number
+	if v := r.PathValue("number"); v != "" {
+		if f.number, err = strconv.Atoi(v); err != nil || f.number < 1 || f.number > 1<<30 {
+			return f, httpapi.ErrNotFound
+		}
+	}
+	err = c.QueryRow(c, `SELECT v.file_id, v.name, f.media_type FROM document_versions v JOIN files f ON f.tenant_id = v.tenant_id AND f.id = v.file_id
+		WHERE v.tenant_id = $1 AND v.document_id = $2 AND v.number = $3`, c.tenant, d.ID, f.number).Scan(&f.file, &f.name, &f.mediaType)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = httpapi.ErrNotFound
+	}
+	return f, err
+}
+
+// askPages tells how far the pictures of the pages of a version are, and has them drawn.
+func (s *Service) askPages(w http.ResponseWriter, r *http.Request) error {
+	var out pages.Pages
+	err := s.in(r, func(c call) error {
+		d, err := c.usable(r)
+		if err != nil {
+			return err
+		}
+		f, err := c.content(r, d)
+		if err != nil {
+			return err
+		}
+		out, err = pages.Ask(c, c.Tx, c.tenant, f.file, f.mediaType)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// page sends the picture of one page with the email address of the reader on it.
+func (s *Service) page(w http.ResponseWriter, r *http.Request) error {
+	var f content
+	var number int
+	var who string
+	err := s.in(r, func(c call) error {
+		d, err := c.usable(r)
+		if err != nil {
+			return err
+		}
+		if f, err = c.content(r, d); err != nil {
+			return err
+		}
+		var first bool
+		if number, first, err = pages.Look(c, c.Tx, c.tenant, c.user, f.file, f.mediaType, r.PathValue("page")); err != nil {
+			return err
+		}
+		if err := c.QueryRow(c, `SELECT email FROM users WHERE tenant_id = $1 AND id = $2`, c.tenant, c.user).Scan(&who); err != nil || !first {
+			return err
+		}
+		return c.audit("document.read", d.ID, map[string]any{"version": f.number})
+	})
+	if err != nil {
+		return err
+	}
+	return s.pages.Send(w, r, f.file, number, who)
 }
 
 // optional tells a missing field from null.

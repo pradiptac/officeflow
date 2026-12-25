@@ -70,6 +70,7 @@ type Worker struct {
 	Parallel     int    // uploads at the same time
 	ReaderURL    string // Tika, which reads the text in files
 	Readers      int    // files that are read at the same time
+	Drawing      int    // files whose pages are drawn at the same time; each can take more than 1 GB of memory
 	BaseURL      *url.URL
 	Mail         Mail
 	Files
@@ -88,6 +89,7 @@ func LoadWorker() (Worker, error) {
 		Parallel:     r.number("DMS_WORKER_PARALLEL", 4, 64),
 		ReaderURL:    r.url("DMS_READER_URL", "http", "https"),
 		Readers:      r.number("DMS_READER_PARALLEL", 2, 16),
+		Drawing:      r.number("DMS_PAGES_PARALLEL", 1, 8),
 		BaseURL:      r.baseURL(),
 		Files:        r.files(),
 	}

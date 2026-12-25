@@ -1,5 +1,5 @@
 // Command worker checks uploads for malware, moves them into storage, has their text read,
-// keeps the time for workflows, sends emails, and keeps the search index up to date.
+// draws pages, keeps the time for workflows, sends emails, and keeps the search index up to date.
 package main
 
 import (
@@ -18,6 +18,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
+	"github.com/pradiptac/officeflow/services/dms/internal/pages/render"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
@@ -97,6 +98,7 @@ func run() error {
 	others.Go(func() { mailer.Run(ctx, 5*time.Second) })
 	others.Go(func() { indexer.Run(ctx, time.Second) })
 	others.Go(func() { texts.NewWorker(db, platforms, reader, texts.DefaultTimes, log).Run(ctx, cfg.Readers) })
+	others.Go(func() { render.NewWorker(db, platforms, area, render.DefaultTimes, cfg.Drawing, log).Run(ctx) })
 	files.NewWorker(db, area, scanner, platforms, documents.Stored, files.DefaultTimes, log).Run(ctx, cfg.Parallel)
 	log.Info("stopping")
 	<-checked

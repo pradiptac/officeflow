@@ -166,7 +166,7 @@ test("documents from upload to trash", async ({ browser }) => {
     await expect(bob.getByRole("heading", { name: "Shared with" })).toBeVisible();
     await choose(bob, cleoMail);
     await bob.getByRole("button", { name: "Share", exact: true }).click();
-    await expect(row(bob, "Cleo")).toContainText("Can view");
+    await expect(row(bob, "Cleo")).toContainText("Can download");
     await openTab(cleo, "Documents");
     await cleo.getByRole("link", { name: "Shared with me" }).click();
     await openItem(cleo, `Plan A ${run}`);
@@ -175,7 +175,7 @@ test("documents from upload to trash", async ({ browser }) => {
 
     // Sharing again changes what Cleo may do.
     await choose(bob, cleoMail);
-    await bob.getByLabel("Can also change").check();
+    await bob.getByLabel("What they can do").selectOption({ label: "Download it, change title and description, and add versions" });
     await bob.getByRole("button", { name: "Share", exact: true }).click();
     await expect(row(bob, "Cleo")).toHaveCount(1);
     await expect(row(bob, "Cleo")).toContainText("Can edit");

@@ -64,6 +64,12 @@ func (s *Service) Problems(ctx context.Context) ([]Problem, error) {
 		UNION ALL
 			SELECT tenant_id, min(next_try_at), format('%s files are waiting for their text to be read since %s', count(*), date_trunc('minute', min(next_try_at)))
 			FROM file_texts WHERE state = 'waiting' AND next_try_at < now() - interval '1 hour' GROUP BY tenant_id
+		UNION ALL
+			SELECT tenant_id, max(finished_at), format('the pages of %s files could not be drawn, such as file %s: %s', count(*), max(file_id::text), problem)
+			FROM file_pages WHERE state = 'failed' AND problem = 'DRAWING_STOPPED' GROUP BY tenant_id, problem
+		UNION ALL
+			SELECT tenant_id, min(requested_at), format('%s files are waiting for their pages to be drawn since %s', count(*), date_trunc('minute', min(requested_at)))
+			FROM file_pages WHERE state = 'waiting' AND requested_at < now() - interval '1 hour' GROUP BY tenant_id
 		) p ON p.tenant_id = t.id
 		ORDER BY t.slug, p.since`)
 	if err != nil {

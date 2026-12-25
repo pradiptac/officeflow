@@ -74,7 +74,14 @@ func (s Scope) Granted(args *[]any) string {
 }
 
 // Where returns the condition for a row d of the table documents. Its values are added to args.
-func (s Scope) Where(args *[]any) string {
+func (s Scope) Where(args *[]any) string { return s.where(args, "") }
+
+// WhereDownload is Where for people who may also get the file. It needs a scope for
+// ViewDocuments. Somebody who only has a share that is for looking may not; every other way to
+// the document is enough.
+func (s Scope) WhereDownload(args *[]any) string { return s.where(args, ` AND s.can_download`) }
+
+func (s Scope) where(args *[]any, ofShare string) string {
 	p := func(v any) string {
 		*args = append(*args, v)
 		return fmt.Sprintf("$%d", len(*args))
@@ -83,7 +90,7 @@ func (s Scope) Where(args *[]any) string {
 	// Shares allow to see a document, and some also to edit it. They never allow to manage it.
 	shared := `false`
 	if s.permission != ManageDocuments {
-		shared = `EXISTS (SELECT FROM document_shares s WHERE s.document_id = d.id AND ` + SharedWith("d.tenant_id", user)
+		shared = `EXISTS (SELECT FROM document_shares s WHERE s.document_id = d.id AND ` + SharedWith("d.tenant_id", user) + ofShare
 		if s.permission == EditDocuments {
 			shared += ` AND s.can_edit`
 		}

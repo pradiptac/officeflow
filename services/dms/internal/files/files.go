@@ -19,7 +19,7 @@ type Staging interface {
 	Put(ctx context.Context, key string, content io.Reader, size int64) error
 	Open(ctx context.Context, key string) (io.ReadCloser, error)
 	Remove(ctx context.Context, key string) error
-	Each(ctx context.Context, visit func(key string, stored time.Time) error) error
+	Each(ctx context.Context, prefix string, visit func(key string, stored time.Time) error) error
 }
 
 // States of an upload.

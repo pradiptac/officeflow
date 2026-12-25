@@ -7,10 +7,10 @@ import { dayFromNow } from "@/lib/links";
 import type { LinkSettings } from "@/lib/types";
 import styles from "./ui.module.css";
 
-type Props = { path: string; version: number; confidential: boolean; settings: LinkSettings };
+type Props = { path: string; version: number; pages: boolean; confidential: boolean; settings: LinkSettings };
 
 /** Makes a link for people outside and shows its address, which nobody can see again later. */
-export function LinkForm({ path, version, confidential, settings }: Props) {
+export function LinkForm({ path, version, pages, confidential, settings }: Props) {
   const router = useRouter();
   const [made, setMade] = useState<{ url: string; password: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -41,7 +41,7 @@ export function LinkForm({ path, version, confidential, settings }: Props) {
     <>
       {made && <Made key={made.url} {...made} />}
       <form onSubmit={onSubmit} className={styles.form}>
-        <Fragment key={round}><LinkFields version={version} confidential={confidential} settings={settings} /></Fragment>
+        <Fragment key={round}><LinkFields version={version} pages={pages} confidential={confidential} settings={settings} /></Fragment>
         <button className={styles.primary} aria-disabled={busy}>Create link</button>
         {problem && <p role="alert" className={styles.problem}>{problem}</p>}
       </form>
@@ -49,10 +49,21 @@ export function LinkForm({ path, version, confidential, settings }: Props) {
   );
 }
 
-function LinkFields({ version, confidential, settings }: Omit<Props, "path">) {
+function LinkFields({ version, pages, confidential, settings }: Omit<Props, "path">) {
   const [protection, setProtection] = useState(confidential ? "email" : settings.protected ? "password" : "none");
+  const [download, setDownload] = useState(true);
   return (
     <>
+      <label className={styles.field}>
+        What visitors can do
+        <select value={download ? "download" : "read"} onChange={(event) => setDownload(event.target.value === "download")}>
+          <option value="download">Read and download it</option>
+          <option value="read" disabled={!pages}>Only read it in the browser</option>
+        </select>
+      </label>
+      <input type="checkbox" name="can_download" checked={download} readOnly hidden />
+      {!pages && <p className={styles.hint}>Only PDF files and pictures can be shown without a download.</p>}
+      {!download && <p className={styles.hint}>They see the pages as pictures. Across each page stands their email address, or a code that you find in the list of visits.</p>}
       <label className={styles.field}>
         Who can open it
         <select value={protection} onChange={(event) => setProtection(event.target.value)}>
@@ -79,7 +90,7 @@ function LinkFields({ version, confidential, settings }: Omit<Props, "path">) {
         <input type="date" name="expires_at" required defaultValue={dayFromNow(Math.min(14, settings.max_days))} min={dayFromNow(0)} max={dayFromNow(settings.max_days)} suppressHydrationWarning />
       </label>
       <label className={styles.field}>
-        How many visitors can load the file (optional)
+        How many visitors can open the file (optional)
         <input type="number" name="max_loads" data-as="number" min={1} max={10000} />
       </label>
       <label className={styles.field}>

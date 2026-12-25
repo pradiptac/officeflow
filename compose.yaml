@@ -68,6 +68,8 @@ services:
     image: dms:dev
     pull_policy: never
     command: [/worker]
+    mem_limit: 3g # a hostile PDF can need more than one
+    memswap_limit: 3g
     environment:
       <<: [*files, *mail]
       DMS_BASE_URL: http://localhost:8080

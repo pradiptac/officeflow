@@ -326,6 +326,8 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`INSERT INTO external_links (id, tenant_id, document_id, token_hash, expires_at, created_by) VALUES ($2, $1, $2, sha256('x'), now(), $2)`,
 		`INSERT INTO external_link_visits (id, tenant_id, link_id, token_hash, expires_at) VALUES ($2, $1, $2, sha256('x'), now())`,
 		`INSERT INTO external_link_codes (id, tenant_id, link_id, address, code, expires_at, state) VALUES ($2, $1, $2, 'x@example.org', 'x', now(), 'waiting')`,
+		`INSERT INTO file_pages (tenant_id, file_id) SELECT tenant_id, id FROM files WHERE tenant_id = $1 AND $2::uuid IS NOT NULL`,
+		`INSERT INTO file_page_views (tenant_id, viewer, file_id) SELECT tenant_id, $2, id FROM files WHERE tenant_id = $1`,
 		`INSERT INTO search_checks (tenant_id, format, due_at) SELECT tenant_id, 0, now() FROM users WHERE tenant_id = $1 AND id = $2`,
 	} {
 		d.Exec(t, insert, b.String(), user.String())
@@ -366,7 +368,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 			}
 		}
 	}
-	if err := rows.Err(); err != nil || tables < 41 {
+	if err := rows.Err(); err != nil || tables < 43 {
 		t.Fatalf("%d tables, %v", tables, err)
 	}
 	err = roles[0].InTenant(t.Context(), a, func(tx pgx.Tx) error {
@@ -402,6 +404,8 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 	d.Exec(t, `INSERT INTO external_links (id, tenant_id, document_id, token_hash, expires_at, created_by) VALUES ($1, $1, $1, sha256('x'), now(), $1)`, id)
 	d.Exec(t, `INSERT INTO external_link_visits (id, tenant_id, link_id, token_hash, expires_at) VALUES ($1, $1, $1, sha256('x'), now())`, id)
 	d.Exec(t, `INSERT INTO external_link_codes (id, tenant_id, link_id, address, code, expires_at, state) VALUES ($1, $1, $1, 'x@example.org', 'x', now(), 'waiting')`, id)
+	d.Exec(t, `INSERT INTO file_pages (tenant_id, file_id) VALUES ($1, $1)`, id)
+	d.Exec(t, `INSERT INTO file_page_views (tenant_id, viewer, file_id) VALUES ($1, $1, $1)`, id)
 	for role, statements := range map[string][]string{
 		"dms_app": {
 			`UPDATE uploads SET state = 'stored'`,
@@ -430,6 +434,8 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`UPDATE external_links SET expires_at = now()`, `UPDATE external_links SET emails = '{}'`, `UPDATE external_links SET password = NULL`, `UPDATE external_links SET version = 1`,
 			`UPDATE external_links SET max_loads = NULL`, `DELETE FROM external_links`, `DELETE FROM external_link_visits`, `UPDATE external_link_visits SET email = 'x'`, `UPDATE external_link_visits SET expires_at = now()`,
 			`UPDATE external_link_codes SET address = 'y'`, `UPDATE external_link_codes SET state = 'sent'`, `SELECT external_link_codes_due()`, `SELECT * FROM claim_external_link_code(gen_random_uuid(), interval '1 hour')`,
+			`UPDATE external_links SET can_download = true`, `UPDATE file_pages SET pages = 1`, `UPDATE file_pages SET file_id = gen_random_uuid()`, `UPDATE file_pages SET lease = NULL`, `INSERT INTO file_pages SELECT * FROM file_pages`,
+			`DELETE FROM file_pages`, `DELETE FROM file_page_views`, `UPDATE file_page_views SET viewer = gen_random_uuid()`, `SELECT * FROM claim_file_pages(gen_random_uuid(), gen_random_uuid(), interval '1 hour')`,
 			`SELECT * FROM claim_search_entries(gen_random_uuid(), 1, interval '1 hour')`, `SELECT claim_search_check(1, interval '1 hour')`,
 		},
 		"dms_worker": {
@@ -449,6 +455,8 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`DELETE FROM search_entries`, `INSERT INTO search_entries SELECT * FROM search_entries`, `DELETE FROM search_checks`, `UPDATE tag_names SET name = 'x'`,
 			`SELECT * FROM external_links`, `SELECT * FROM external_link_visits`, `SELECT address FROM external_link_codes`, `SELECT code FROM external_link_codes`, `DELETE FROM external_link_codes`,
 			`UPDATE external_link_codes SET guesses = 0`,
+			`INSERT INTO file_pages (tenant_id, file_id) VALUES (current_tenant_id(), gen_random_uuid())`, `UPDATE file_pages SET used_at = now()`, `INSERT INTO file_page_views SELECT * FROM file_page_views`, `UPDATE file_page_views SET noted_at = now()`,
+			`UPDATE document_shares SET can_download = true`,
 			`DELETE FROM file_texts`, `INSERT INTO file_texts SELECT * FROM file_texts`, `UPDATE file_texts SET file_id = gen_random_uuid()`, `UPDATE document_settings SET text_languages = '{deu}'`,
 		},
 	} {

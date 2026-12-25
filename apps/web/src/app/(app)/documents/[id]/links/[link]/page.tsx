@@ -45,7 +45,7 @@ export default async function Visits({ params, searchParams }: Props) {
               <li key={v.id} className={styles.row}>
                 <span className={styles.what}>
                   {v.email || "Somebody with the link"}
-                  <small>{[...times(v.views, "Looked at"), ...times(v.downloads, "downloaded")].join(", ").replace(/^d/, "D") || "Opened the page, but not the file"}</small>
+                  <small>{!about.can_download && !v.email && `Visit ${v.code}, as on the pages. `}{[...times(v.views, "Looked at"), ...times(v.downloads, "downloaded")].join(", ").replace(/^d/, "D") || "Opened the page, but not the file"}</small>
                 </span>
                 <span className={styles.when}><LocalDate value={v.created_at} time /></span>
               </li>

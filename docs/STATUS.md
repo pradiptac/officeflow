@@ -115,16 +115,21 @@ M7, search, OCR and processing (`docs/milestones/M07-search.md`)
 
 ## Done in M8, part A
 - Links for people outside, for one document: with a password or a code by email, a last day, a limit of visitors,
-  revocation at once and a log of visits (ADR-029, proposed). The page for visitors is `/link`.
+  revocation at once and a log of visits (ADR-029). The page for visitors is `/link`.
 - New permission `documents.share_outside`, only for administrators by default. Settings for the whole tenant.
 - The list "Shared by link". Visitors have their own kind of actor in the audit log.
+
+## Done in M8, part B
+- Reading without a download, for shares and for links: pages as pictures with the name of the reader across them (ADR-030).
+- The worker draws the pages with PDFium in WebAssembly. `DMS_PAGES_PARALLEL` says how many files at once.
+- `can_download` on documents, shares and links in the API. The list of visits shows a code for unknown visitors.
 
 ## Blockers
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-After approval of ADR-029: M8, part B, viewing without download.
+After approval of ADR-030: M8, part C, comments on documents.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

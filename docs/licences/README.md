@@ -41,6 +41,11 @@ packages, some GPL or LGPL, and 157 Java packages. Of these, most are Apache-2.0
 EPL-2.0, `jhighlight` CDDL or LGPL-2.1. `junrar` may be used and passed on, but not to build a RAR packer. `boilerpipe`, `parso`
 and `isorelax` state no licence in their files; this must be resolved before the image is given to customers.
 
+**Pages as pictures** (ADR-030): `go-pdfium` is MIT, `wazero` and `go-commons-pool` Apache-2.0, `golang.org/x/image` BSD-3-Clause.
+`go-pdfium` brings PDFium as a WebAssembly file, which `make licences` does not see. PDFium is BSD-3-Clause and
+Apache-2.0, with parts under other permissive licences (FreeType, libjpeg-turbo, OpenJPEG, Little CMS, zlib and more); from
+general knowledge. Their texts must go with the image that is given to customers.
+
 [1] https://redis.io/legal/licenses/  [2] PyPI metadata of PyMuPDF
 [3] https://helpcenter.onlyoffice.com/docs/faq/docs-community.aspx
 

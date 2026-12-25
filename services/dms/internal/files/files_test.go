@@ -77,7 +77,7 @@ func (a *area) Remove(_ context.Context, key string) error {
 	return a.fail
 }
 
-func (a *area) Each(_ context.Context, visit func(string, time.Time) error) error {
+func (a *area) Each(_ context.Context, _ string, visit func(string, time.Time) error) error {
 	a.mu.Lock()
 	keys := slices.Collect(maps.Keys(a.content))
 	a.mu.Unlock()
@@ -801,11 +801,12 @@ func TestSweepKeepsWhatIsNeeded(t *testing.T) {
 	p, w := s.tenant("acme"), s.worker(quick)
 	id := p.upload("a.txt", "something")
 	orphan := p.tenant.String() + "/" + uuid.NewV7().String() + "/x"
-	s.staging.content[orphan], s.staging.content["unknown"] = "x", "x"
+	page := "pages/" + p.tenant.String() + "/" + uuid.NewV7().String() + "/1" // not for this one to judge
+	s.staging.content[orphan], s.staging.content["unknown"], s.staging.content[page] = "x", "x", "x"
 	if err := w.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, there := s.staging.content[orphan]; there || len(s.staging.content) != 2 {
+	if _, there := s.staging.content[orphan]; there || len(s.staging.content) != 3 {
 		t.Errorf("staging: %v", s.staging.content)
 	}
 	s.run(w)

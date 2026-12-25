@@ -57,6 +57,7 @@
     "sha256:570af5b6ac7fc91a78459073098200036e63d60a98ec92db5ed97d22d714d09e": "github.com/minio/minio-go/v7/NOTICE",
     "sha256:d64678da511cc3c76e1b20cd7074c102a62de0685d486eba144e3ff7b3ee60f3": "github.com/open-policy-agent/opa/internal/providers/aws/NOTICE.txt",
     "sha256:e0198a80f43b1fd34ce2a7d0fbc4fc293eb492538208b9a8c8304ed1ce5c789b": "github.com/opensearch-project/opensearch-go/v4/NOTICE.txt",
+    "sha256:e6f0c5c151a3ff1eba8f5930a31ec084ca6d7adda43c8675ab81f7d36af50b4f": "github.com/tetratelabs/wazero/NOTICE",
     "sha256:8548bfb2bc1913396df38c548a6ec60b8dbcac3b0800485a40569c8bdd184471": "github.com/prometheus/client_golang/NOTICE",
     "sha256:6c79faa15168885fb88a316ae0df18f486deafddefdc16826cdc56dfbd421e24": "github.com/prometheus/client_model/NOTICE",
     "sha256:600244c8052c8c1d307043fafacbc83b429c171dd8e08f5a537c0a54014585ee": "github.com/prometheus/common/NOTICE",

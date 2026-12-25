@@ -28,6 +28,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
 	"github.com/pradiptac/officeflow/services/dms/internal/opencloud/opencloudtest"
 	"github.com/pradiptac/officeflow/services/dms/internal/organization"
+	"github.com/pradiptac/officeflow/services/dms/internal/pages"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/testdb"
@@ -45,6 +46,7 @@ type system struct {
 	db     testdb.DB
 	oc     *opencloudtest.Server
 	solr   *solr
+	shelf  *shelf
 	keys   *secret.Keys
 	realms string
 	api    http.Handler
@@ -68,8 +70,10 @@ func start(t *testing.T) *system {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.routes = documents.New(db, content).Routes()
-	more := slices.Concat(templates.New(db).Routes(), workflows.New(db).Routes(), tags.New(db).Routes(), notifications.New(db).Routes(), search.New(db, index, keys, slog.New(slog.DiscardHandler)).Routes(), organization.New(db, base, kc.RealmsURL(), keys, log).Routes(), links.New(db, content, base, keys).Routes())
+	s.shelf = &shelf{pictures: map[string]string{}}
+	pictures := pages.New(db, s.shelf, slog.New(slog.DiscardHandler))
+	s.routes = documents.New(db, content, pictures).Routes()
+	more := slices.Concat(templates.New(db).Routes(), workflows.New(db).Routes(), tags.New(db).Routes(), notifications.New(db).Routes(), search.New(db, index, keys, slog.New(slog.DiscardHandler)).Routes(), organization.New(db, base, kc.RealmsURL(), keys, log).Routes(), links.New(db, content, pictures, base, keys).Routes())
 	s.api = httpapi.NewHandler(log, users.Guard, slices.Concat(users.Routes(), s.routes, more))
 	return s
 }

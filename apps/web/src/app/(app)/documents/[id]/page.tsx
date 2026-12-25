@@ -8,6 +8,7 @@ import { Fold } from "@/components/fold";
 import { LinkForm } from "@/components/link-form";
 import { LocalDate } from "@/components/local-date";
 import { MarkRead } from "@/components/mark-read";
+import { Pages } from "@/components/pages";
 import { PersonField } from "@/components/person-field";
 import { Preview } from "@/components/preview";
 import { ShareFields } from "@/components/share-fields";
@@ -90,7 +91,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
       <Link href={listPath({ place: department?.id })} className={styles.back}>{department?.name ?? "All documents"}</Link>
       <div className={styles.head}>
         <h1>{title}</h1>
-        <a className={styles.primary} href={`/api/v1${path}/versions/${shown.number}/content`} download>{old ? `Download version ${shown.number}` : "Download"}</a>
+        {document.can_download && <a className={styles.primary} href={`/api/v1${path}/versions/${shown.number}/content`} download>{old ? `Download version ${shown.number}` : "Download"}</a>}
       </div>
       {messages !== null && messages.notifications.length > 0 && <MarkRead document={document.id} />}
       {old && <p className={styles.intro}>This is version {shown.number}, not the current one. <Link href={path}>Show the current version</Link></p>}
@@ -109,7 +110,16 @@ export default async function DocumentPage({ params, searchParams }: Props) {
 
       <div className={styles.sheets}>
         <section aria-label="Preview">
-          <Preview key={shown.number} path={`/api/v1${path}/versions/${shown.number}/preview`} version={shown} />
+          {document.can_download ? (
+            <Preview key={shown.number} path={`/api/v1${path}/versions/${shown.number}/preview`} version={shown} />
+          ) : shown.pages ? (
+            <>
+              <p className={styles.hint}>You can read this document here, but not download it. Your email address stands across each page.</p>
+              <Pages key={shown.number} path={`${path}/versions/${shown.number}/pages`} name={shown.name} />
+            </>
+          ) : (
+            <p className={styles.blank}>This document is shared with you only for reading here, but this type of file cannot be shown. Ask {document.owner.name} if you need the file.</p>
+          )}
         </section>
         <section aria-label="Details">
           <dl className={`${styles.facts} ${styles.first}`}>
@@ -194,7 +204,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
                 {v.comment && <span className={styles.text}>{v.comment}</span>}
               </span>
               {v.number === document.version.number && <span className={styles.mark}>Current</span>}
-              <a href={`/api/v1${path}/versions/${v.number}/content`} download aria-label={`Download version ${v.number}`}>Download</a>
+              {document.can_download && <a href={`/api/v1${path}/versions/${v.number}/content`} download aria-label={`Download version ${v.number}`}>Download</a>}
             </li>
           ))}
         </ul>
@@ -216,7 +226,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
                       {s.expires_at && <>, until <LocalDate value={s.expires_at} /></>}
                     </small>
                   </span>
-                  <span className={styles.mark}>{s.can_edit ? "Can edit" : "Can view"}</span>
+                  <span className={styles.mark}>{s.can_edit ? "Can edit" : s.can_download ? "Can download" : "Can only read"}</span>
                   <ApiButton method="DELETE" path={`${path}/shares/${s.id}`} label="Stop sharing" about={shareName(s)} question={`Stop sharing ${title} with ${shareName(s)}?`} />
                 </li>
               ))}
@@ -224,8 +234,8 @@ export default async function DocumentPage({ params, searchParams }: Props) {
           )}
           <Fold title="Share this document">
             <ApiForm method="POST" path={`${path}/shares`} submit="Share" done="Shared.">
-              <ShareFields groups={groups} departments={paths} />
-              <p>They can also download it. They get no message about this, so tell them yourself.</p>
+              <ShareFields groups={groups} departments={paths} pages={document.version.pages} />
+              <p>They get no message about this, so tell them yourself.</p>
             </ApiForm>
           </Fold>
         </section>
@@ -265,7 +275,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
           )}
           {outside.can_create && (
             <Fold title="Create a link">
-              <LinkForm key={`${classification} ${outside.settings.protected}`} path={`${path}/external-links`} version={document.version.number} confidential={classification === "confidential"} settings={outside.settings} />
+              <LinkForm key={`${classification} ${outside.settings.protected} ${document.version.pages}`} path={`${path}/external-links`} version={document.version.number} pages={document.version.pages} confidential={classification === "confidential"} settings={outside.settings} />
             </Fold>
           )}
         </section>

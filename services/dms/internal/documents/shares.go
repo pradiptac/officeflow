@@ -16,13 +16,14 @@ const maxShares = 200
 
 // Share lets a person, or the members of a group or department, reach one document.
 type Share struct {
-	ID        uuid.UUID  `json:"id"`
-	Kind      string     `json:"kind"` // user, group or department
-	With      person     `json:"with"`
-	CanEdit   bool       `json:"can_edit"`
-	ExpiresAt *time.Time `json:"expires_at"`
-	CreatedBy person     `json:"created_by"`
-	CreatedAt time.Time  `json:"created_at"`
+	ID          uuid.UUID  `json:"id"`
+	Kind        string     `json:"kind"` // user, group or department
+	With        person     `json:"with"`
+	CanDownload bool       `json:"can_download"` // false: only the pages as pictures
+	CanEdit     bool       `json:"can_edit"`
+	ExpiresAt   *time.Time `json:"expires_at"`
+	CreatedBy   person     `json:"created_by"`
+	CreatedAt   time.Time  `json:"created_at"`
 }
 
 // sharing returns a document whose shares the user may see and change.
@@ -44,7 +45,7 @@ func (s *Service) listShares(w http.ResponseWriter, r *http.Request) error {
 		rows, err := c.Query(c, `
 			SELECT s.id, CASE WHEN s.user_id IS NOT NULL THEN 'user' WHEN s.group_id IS NOT NULL THEN 'group' ELSE 'department' END,
 				coalesce(s.user_id, s.group_id, s.department_id), coalesce(nullif(u.display_name, ''), u.email, g.name, p.name) AS name,
-				s.can_edit, s.expires_at, s.created_by, coalesce(nullif(a.display_name, ''), a.email), s.created_at
+				s.can_download, s.can_edit, s.expires_at, s.created_by, coalesce(nullif(a.display_name, ''), a.email), s.created_at
 			FROM document_shares s
 			LEFT JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
 			LEFT JOIN groups g ON g.tenant_id = s.tenant_id AND g.id = s.group_id
@@ -56,7 +57,7 @@ func (s *Service) listShares(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		shares, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (s Share, err error) {
-			return s, row.Scan(&s.ID, &s.Kind, &s.With.ID, &s.With.Name, &s.CanEdit, &s.ExpiresAt, &s.CreatedBy.ID, &s.CreatedBy.Name, &s.CreatedAt)
+			return s, row.Scan(&s.ID, &s.Kind, &s.With.ID, &s.With.Name, &s.CanDownload, &s.CanEdit, &s.ExpiresAt, &s.CreatedBy.ID, &s.CreatedBy.Name, &s.CreatedAt)
 		})
 		return err
 	})
@@ -73,6 +74,7 @@ func (s *Service) share(w http.ResponseWriter, r *http.Request) error {
 		UserID       *uuid.UUID `json:"user_id"`
 		GroupID      *uuid.UUID `json:"group_id"`
 		DepartmentID *uuid.UUID `json:"department_id"`
+		CanDownload  *bool      `json:"can_download"` // missing: true
 		CanEdit      bool       `json:"can_edit"`
 		ExpiresAt    *time.Time `json:"expires_at"`
 	}
@@ -90,6 +92,10 @@ func (s *Service) share(w http.ResponseWriter, r *http.Request) error {
 	}
 	if in.ExpiresAt != nil && !in.ExpiresAt.After(time.Now()) {
 		return httpapi.Invalid("expires_at must be in the future.")
+	}
+	download := in.CanDownload == nil || *in.CanDownload
+	if in.CanEdit && !download {
+		return httpapi.Invalid("People who can edit a document can also download it.")
 	}
 	err := s.in(r, func(c call) error {
 		d, err := c.sharing(r)
@@ -112,9 +118,9 @@ func (s *Service) share(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if _, err := c.Exec(c, `
-			INSERT INTO document_shares (id, tenant_id, document_id, user_id, group_id, department_id, can_edit, expires_at, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-			ON CONFLICT ON CONSTRAINT document_shares_unique DO UPDATE SET can_edit = excluded.can_edit, expires_at = excluded.expires_at, created_by = excluded.created_by, created_at = now()`,
-			uuid.NewV7(), c.tenant, d.ID, in.UserID, in.GroupID, in.DepartmentID, in.CanEdit, in.ExpiresAt, c.user); err != nil {
+			INSERT INTO document_shares (id, tenant_id, document_id, user_id, group_id, department_id, can_edit, expires_at, created_by, can_download) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			ON CONFLICT ON CONSTRAINT document_shares_unique DO UPDATE SET can_download = excluded.can_download, can_edit = excluded.can_edit, expires_at = excluded.expires_at, created_by = excluded.created_by, created_at = now()`,
+			uuid.NewV7(), c.tenant, d.ID, in.UserID, in.GroupID, in.DepartmentID, in.CanEdit, in.ExpiresAt, c.user, download); err != nil {
 			if postgres.Violates(err, "document_shares_group") || postgres.Violates(err, "document_shares_department") {
 				return httpapi.Invalid("This group or department does not exist.")
 			}
@@ -128,7 +134,7 @@ func (s *Service) share(w http.ResponseWriter, r *http.Request) error {
 			return errTooManyShares
 		}
 		return c.audit("document.shared", d.ID, map[string]any{"user_id": in.UserID, "group_id": in.GroupID, "department_id": in.DepartmentID,
-			"can_edit": in.CanEdit, "expires_at": in.ExpiresAt})
+			"can_download": download, "can_edit": in.CanEdit, "expires_at": in.ExpiresAt})
 	})
 	return noContent(w, err)
 }

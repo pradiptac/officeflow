@@ -16,6 +16,7 @@ import (
 
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
+	"github.com/pradiptac/officeflow/services/dms/internal/pages"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
@@ -40,6 +41,7 @@ var (
 	errCode      = problem(http.StatusForbidden, "WRONG_CODE", "This code is not right, or it has expired.")
 	errTooOften  = problem(http.StatusTooManyRequests, "TOO_MANY_ATTEMPTS", "There were too many attempts. Try again later.")
 	errNoVisit   = problem(http.StatusUnauthorized, "VISIT_ENDED", "Please open the link again.")
+	errOnlyLook  = problem(http.StatusForbidden, "DOWNLOAD_NOT_ALLOWED", "This document is only shared with you for reading here.")
 	errNoPreview = problem(http.StatusUnsupportedMediaType, "NO_PREVIEW", "This type of file can only be downloaded.")
 )
 
@@ -95,11 +97,12 @@ type opened struct {
 
 // Opened is what visitors see.
 type Opened struct {
-	ID        uuid.UUID `json:"id"`
-	Title     string    `json:"title"`
-	From      string    `json:"from"` // who made the link; empty if only the email address is known
-	ExpiresAt time.Time `json:"expires_at"`
-	File      File      `json:"file"`
+	ID          uuid.UUID `json:"id"`
+	Title       string    `json:"title"`
+	From        string    `json:"from"` // who made the link; empty if only the email address is known
+	ExpiresAt   time.Time `json:"expires_at"`
+	CanDownload bool      `json:"can_download"` // false: only the pages as pictures
+	File        File      `json:"file"`
 }
 
 // File is the version that the link gives.
@@ -107,6 +110,7 @@ type File struct {
 	Name      string    `json:"name"`
 	Size      int64     `json:"size"`
 	Preview   string    `json:"preview"`
+	Pages     bool      `json:"pages"` // whether there can be pictures of its pages
 	CreatedAt time.Time `json:"created_at"`
 
 	id        uuid.UUID
@@ -122,6 +126,7 @@ func (c call) file(l Link, d documents.Document) (f File, err error) {
 	err = c.QueryRow(c, `SELECT v.file_id, v.name, f.size, f.media_type, v.created_at FROM document_versions v JOIN files f ON f.tenant_id = v.tenant_id AND f.id = v.file_id
 		WHERE v.tenant_id = $1 AND v.document_id = $2 AND v.number = $3`, c.tenant, d.ID, f.number).Scan(&f.id, &f.Name, &f.Size, &f.mediaType, &f.CreatedAt)
 	f.Preview, _ = documents.Preview(f.mediaType)
+	f.Pages = pages.Drawable(f.mediaType)
 	return f, err
 }
 
@@ -130,7 +135,7 @@ func (c call) shown(visit uuid.UUID, l Link, d documents.Document) (*Opened, err
 	if err != nil {
 		return nil, err
 	}
-	out := &Opened{ID: visit, Title: d.Title, ExpiresAt: l.ExpiresAt, File: f}
+	out := &Opened{ID: visit, Title: d.Title, ExpiresAt: l.ExpiresAt, CanDownload: l.CanDownload, File: f}
 	return out, c.QueryRow(c, `SELECT display_name FROM users WHERE tenant_id = $1 AND id = $2`, c.tenant, l.CreatedBy.ID).Scan(&out.From)
 }
 
@@ -395,8 +400,7 @@ func (s *Service) preview(w http.ResponseWriter, r *http.Request) error {
 	})
 }
 
-// load sends the file. Whoever looks at it has it, so looking counts like downloading. A visit
-// counts once: a broken transfer can be repeated.
+// load sends the file. Whoever looks at it has it, so looking counts like downloading.
 func (s *Service) load(w http.ResponseWriter, r *http.Request, column, action string, as func(mediaType string) (string, error)) error {
 	var f File
 	var show string
@@ -407,29 +411,99 @@ func (s *Service) load(w http.ResponseWriter, r *http.Request, column, action st
 			answer = no
 			return err
 		}
+		if !l.CanDownload {
+			return errOnlyLook
+		}
 		if f, err = c.file(l, d); err != nil {
 			return err
 		}
 		if show, err = as(f.mediaType); err != nil {
 			return err
 		}
-		if !loaded {
-			tag, err := c.Exec(c, `UPDATE external_links SET loads = loads + 1 WHERE tenant_id = $1 AND id = $2 AND (max_loads IS NULL OR loads < max_loads)`, c.tenant, l.ID)
-			if err != nil {
-				return err
-			}
-			if tag.RowsAffected() == 0 {
-				answer = errNoLink
-				return c.denied(l, "used_up")
-			}
-		}
-		if _, err := c.Exec(c, `UPDATE external_link_visits SET `+column+` = `+column+` + 1, last_at = now() WHERE tenant_id = $1 AND id = $2`, c.tenant, id); err != nil {
-			return err
-		}
-		return c.audit(action, l.document, false, map[string]any{"link_id": l.ID, "visit_id": id, "version": f.number})
+		answer, err = c.count(l, id, f, loaded, column, action)
+		return err
 	})
 	if err != nil || answer != nil {
 		return errors.Join(err, answer)
 	}
 	return s.files.Send(w, r, f.id, f.Name, show)
+}
+
+// count notes that a visitor gets the file or its pages. For the limit of the link a visit
+// counts once: a broken transfer can be repeated.
+func (c call) count(l Link, visit uuid.UUID, f File, loaded bool, column, action string) (answer, err error) {
+	if !loaded {
+		tag, err := c.Exec(c, `UPDATE external_links SET loads = loads + 1 WHERE tenant_id = $1 AND id = $2 AND (max_loads IS NULL OR loads < max_loads)`, c.tenant, l.ID)
+		if err != nil {
+			return nil, err
+		}
+		if tag.RowsAffected() == 0 {
+			return errNoLink, c.denied(l, "used_up")
+		}
+	}
+	if _, err := c.Exec(c, `UPDATE external_link_visits SET `+column+` = `+column+` + 1, last_at = now() WHERE tenant_id = $1 AND id = $2`, c.tenant, visit); err != nil {
+		return nil, err
+	}
+	return nil, c.audit(action, l.document, false, map[string]any{"link_id": l.ID, "visit_id": visit, "version": f.number})
+}
+
+// askPages tells how far the pictures of the pages are, and has them drawn.
+func (s *Service) askPages(w http.ResponseWriter, r *http.Request) error {
+	var out pages.Pages
+	var answer error
+	err := s.outside(r, func(c call) error {
+		_, l, d, _, no, err := s.current(c, r)
+		if err != nil || no != nil {
+			answer = no
+			return err
+		}
+		f, err := c.file(l, d)
+		if err != nil {
+			return err
+		}
+		out, err = pages.Ask(c, c.Tx, c.tenant, f.id, f.mediaType)
+		return err
+	})
+	if err != nil || answer != nil {
+		return errors.Join(err, answer)
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// page sends the picture of one page. On it stands the confirmed email address of the visitor,
+// or a code that leads to the entry in the access log.
+func (s *Service) page(w http.ResponseWriter, r *http.Request) error {
+	var f File
+	var number int
+	var who string
+	var answer error
+	err := s.outside(r, func(c call) error {
+		id, l, d, loaded, no, err := s.current(c, r)
+		if err != nil || no != nil {
+			answer = no
+			return err
+		}
+		if f, err = c.file(l, d); err != nil {
+			return err
+		}
+		var first bool
+		if number, first, err = pages.Look(c, c.Tx, c.tenant, id, f.id, f.mediaType, r.PathValue("page")); err != nil {
+			return err
+		}
+		if err := c.QueryRow(c, `SELECT email FROM external_link_visits WHERE tenant_id = $1 AND id = $2`, c.tenant, id).Scan(&who); err != nil {
+			return err
+		}
+		if who == "" {
+			who = "Visit " + visitCode(id)
+		}
+		if first || !loaded {
+			answer, err = c.count(l, id, f, loaded, "views", "external_link.read")
+		}
+		return err
+	})
+	if err != nil || answer != nil {
+		return errors.Join(err, answer)
+	}
+	return s.pages.Send(w, r, f.id, number, who)
 }

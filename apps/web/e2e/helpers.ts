@@ -89,6 +89,14 @@ export const openItem = (page: Page, name: string) => open(page, page.getByRole(
 
 export const row = (page: Page, text: string) => page.getByRole("main").getByRole("listitem").filter({ hasText: text });
 
+/** Waits until all pages of a document are shown as pictures. */
+export async function read(page: Page, name: string, count: number) {
+  const pages = page.getByRole("region", { name: `Pages of ${name}` }).getByRole("img");
+  await expect(pages).toHaveCount(count, { timeout: 40_000 });
+  await pages.last().scrollIntoViewIfNeeded();
+  await expect(async () => expect(await pages.last().evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(1000)).toPass({ timeout: 15_000 });
+}
+
 /** A PDF with one line of text. */
 export function pdf(text: string) {
   const stream = `BT /F1 24 Tf 72 720 Td (${text}) Tj ET`;

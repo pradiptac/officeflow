@@ -1,5 +1,6 @@
-// Package staging holds uploads until they are safely stored. It is a private S3 bucket
-// with its own key, separate from the buckets of the tenants.
+// Package staging holds uploads until they are safely stored, and pictures of pages that can
+// be drawn again. It is a private S3 bucket with its own key, separate from the buckets of the
+// tenants.
 package staging
 
 import (
@@ -16,6 +17,12 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 )
+
+// Pages is the start of the keys of pictures of pages. Keys of uploads start with a tenant.
+const Pages = "pages/"
+
+// ErrNotFound means that there is nothing under a key.
+var ErrNotFound = errors.New("staging: nothing there")
 
 // Store is the staging area.
 type Store struct {
@@ -71,6 +78,9 @@ func (s *Store) Put(ctx context.Context, key string, content io.Reader, size int
 // Open returns the content. The caller closes it.
 func (s *Store) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	content, _, _, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	if minio.ToErrorResponse(err).Code == minio.NoSuchKey {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, fmt.Errorf("staging: %w", err)
 	}
@@ -85,11 +95,11 @@ func (s *Store) Remove(ctx context.Context, key string) error {
 	return nil
 }
 
-// Each visits everything in the staging area, with the time of its arrival.
-func (s *Store) Each(ctx context.Context, visit func(key string, stored time.Time) error) error {
+// Each visits everything whose key starts with prefix, with the time of its arrival.
+func (s *Store) Each(ctx context.Context, prefix string, visit func(key string, stored time.Time) error) error {
 	ctx, cancel := context.WithCancel(ctx) // ends the listing if visit fails
 	defer cancel()
-	for object := range s.client.Client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Recursive: true}) {
+	for object := range s.client.Client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
 		if object.Err != nil {
 			return fmt.Errorf("staging: %w", object.Err)
 		}

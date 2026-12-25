@@ -1,4 +1,5 @@
-// Package links lets people without an account load one document (ADR-029).
+// Package links lets people without an account load one document (ADR-029), or only look at its
+// pages (ADR-030).
 //
 // A link holds a random token in the part of the address after "#", which browsers never send.
 // The page behind it posts the token, and a password or a code if the link needs one, and gets
@@ -15,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 	"uuid"
 
@@ -26,6 +28,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
 	"github.com/pradiptac/officeflow/services/dms/internal/organization"
+	"github.com/pradiptac/officeflow/services/dms/internal/pages"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
@@ -45,13 +48,14 @@ const (
 type Service struct {
 	db    *postgres.DB
 	files *files.Service
+	pages *pages.Service
 	base  *url.URL
 	keys  *secret.Keys
 }
 
 // New returns the service. keys are those that the worker knows too, because it sends the codes.
-func New(db *postgres.DB, content *files.Service, base *url.URL, keys *secret.Keys) *Service {
-	return &Service{db, content, base, keys}
+func New(db *postgres.DB, content *files.Service, pictures *pages.Service, base *url.URL, keys *secret.Keys) *Service {
+	return &Service{db, content, pictures, base, keys}
 }
 
 // Routes returns the endpoints of this package. Visitors have no session.
@@ -68,6 +72,8 @@ func (s *Service) Routes() []httpapi.Route {
 		{Pattern: "GET /api/v1/external-links/visits/{visit}", Access: httpapi.Tenant, Handler: s.visit},
 		{Pattern: "GET /api/v1/external-links/visits/{visit}/content", Access: httpapi.Tenant, Handler: s.download},
 		{Pattern: "GET /api/v1/external-links/visits/{visit}/preview", Access: httpapi.Tenant, Handler: s.preview},
+		{Pattern: "GET /api/v1/external-links/visits/{visit}/pages", Access: httpapi.Tenant, Handler: s.askPages},
+		{Pattern: "GET /api/v1/external-links/visits/{visit}/pages/{page}", Access: httpapi.Tenant, Handler: s.page},
 	}
 }
 
@@ -170,18 +176,19 @@ type person struct {
 
 // Link is what people see who manage the document. The address is only known when it is made.
 type Link struct {
-	ID        uuid.UUID  `json:"id"`
-	Name      string     `json:"name"`
-	Version   *int       `json:"version"` // null: always the newest one
-	Password  bool       `json:"password"`
-	Emails    []string   `json:"emails"`
-	ExpiresAt time.Time  `json:"expires_at"`
-	MaxLoads  *int       `json:"max_loads"`
-	Loads     int        `json:"loads"`
-	Visits    int        `json:"visits"`
-	LastVisit *time.Time `json:"last_visit"`
-	CreatedBy person     `json:"created_by"`
-	CreatedAt time.Time  `json:"created_at"`
+	ID          uuid.UUID  `json:"id"`
+	Name        string     `json:"name"`
+	Version     *int       `json:"version"` // null: always the newest one
+	Password    bool       `json:"password"`
+	Emails      []string   `json:"emails"`
+	CanDownload bool       `json:"can_download"` // false: only the pages as pictures
+	ExpiresAt   time.Time  `json:"expires_at"`
+	MaxLoads    *int       `json:"max_loads"`
+	Loads       int        `json:"loads"`
+	Visits      int        `json:"visits"`
+	LastVisit   *time.Time `json:"last_visit"`
+	CreatedBy   person     `json:"created_by"`
+	CreatedAt   time.Time  `json:"created_at"`
 	// Why it does not work, or empty: revoked, expired, used_up, off, creator, trash or confidential.
 	Problem string `json:"problem"`
 
@@ -190,12 +197,12 @@ type Link struct {
 	password  []byte
 }
 
-const linkColumns = `l.id, l.name, l.version, l.password, l.emails, l.expires_at, l.max_loads, l.loads, l.created_by, coalesce(nullif(u.display_name, ''), u.email), l.created_at, l.document_id, l.revoked_at`
+const linkColumns = `l.id, l.name, l.version, l.password, l.emails, l.can_download, l.expires_at, l.max_loads, l.loads, l.created_by, coalesce(nullif(u.display_name, ''), u.email), l.created_at, l.document_id, l.revoked_at`
 
 const linkJoins = `external_links l JOIN users u ON u.tenant_id = l.tenant_id AND u.id = l.created_by`
 
 func (l *Link) fields() []any {
-	return []any{&l.ID, &l.Name, &l.Version, &l.password, &l.Emails, &l.ExpiresAt, &l.MaxLoads, &l.Loads, &l.CreatedBy.ID, &l.CreatedBy.Name, &l.CreatedAt, &l.document, &l.revokedAt}
+	return []any{&l.ID, &l.Name, &l.Version, &l.password, &l.Emails, &l.CanDownload, &l.ExpiresAt, &l.MaxLoads, &l.Loads, &l.CreatedBy.ID, &l.CreatedBy.Name, &l.CreatedAt, &l.document, &l.revokedAt}
 }
 
 // mayMake tells whether a person can make links to a document now.
@@ -308,12 +315,13 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 }
 
 type wanted struct {
-	Name      string    `json:"name"`
-	Newest    bool      `json:"newest"` // follow new versions
-	Password  string    `json:"password"`
-	Emails    []string  `json:"emails"`
-	ExpiresAt time.Time `json:"expires_at"`
-	MaxLoads  *int      `json:"max_loads"`
+	Name        string    `json:"name"`
+	Newest      bool      `json:"newest"` // follow new versions
+	Password    string    `json:"password"`
+	Emails      []string  `json:"emails"`
+	CanDownload *bool     `json:"can_download"` // missing: true
+	ExpiresAt   time.Time `json:"expires_at"`
+	MaxLoads    *int      `json:"max_loads"`
 }
 
 func (in *wanted) clean() error {
@@ -366,6 +374,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	download := in.CanDownload == nil || *in.CanDownload
 	id, token := uuid.NewV7(), newToken()
 	err := s.in(r, func(c call) error { //nolint:contextcheck // call carries the context
 		d, err := c.managed(r)
@@ -394,6 +403,8 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 			return httpapi.Invalid("This document is confidential. Name the email addresses of the people who may open it.")
 		case allowed.Protected && password == nil && len(in.Emails) == 0:
 			return httpapi.Invalid("Your organization wants a password or email addresses for every link.")
+		case !download && !d.Version.Pages:
+			return httpapi.Invalid("This type of file cannot be shown as pages. A link to it must allow the download.")
 		}
 		// One after the other, so that the limit holds.
 		if _, err := c.Exec(c, `SELECT FROM documents WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE`, c.tenant, d.ID); err != nil {
@@ -410,12 +421,12 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 		if in.Newest {
 			version = nil
 		}
-		if _, err := c.Exec(c, `INSERT INTO external_links (id, tenant_id, document_id, version, name, token_hash, password, emails, expires_at, max_loads, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-			id, c.tenant, d.ID, version, in.Name, hash(token), password, in.Emails, in.ExpiresAt, in.MaxLoads, c.user); err != nil {
+		if _, err := c.Exec(c, `INSERT INTO external_links (id, tenant_id, document_id, version, name, token_hash, password, emails, expires_at, max_loads, created_by, can_download) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+			id, c.tenant, d.ID, version, in.Name, hash(token), password, in.Emails, in.ExpiresAt, in.MaxLoads, c.user, download); err != nil {
 			return err
 		}
 		return c.audit("external_link.created", d.ID, false, map[string]any{"link_id": id, "version": version, "password": password != nil, "emails": in.Emails,
-			"expires_at": in.ExpiresAt, "max_loads": in.MaxLoads})
+			"can_download": download, "expires_at": in.ExpiresAt, "max_loads": in.MaxLoads})
 	})
 	if err != nil {
 		return err
@@ -452,6 +463,7 @@ func (s *Service) revoke(w http.ResponseWriter, r *http.Request) error {
 // Visit is one entry of the access log.
 type Visit struct {
 	ID        uuid.UUID `json:"id"`
+	Code      string    `json:"code"`  // stands on the pages if there is no email
 	Email     string    `json:"email"` // confirmed with a code, or empty
 	CreatedAt time.Time `json:"created_at"`
 	LastAt    time.Time `json:"last_at"`
@@ -494,7 +506,11 @@ func (s *Service) visits(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		visits, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Visit])
+		visits, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (v Visit, err error) {
+			err = row.Scan(&v.ID, &v.Email, &v.CreatedAt, &v.LastAt, &v.Views, &v.Downloads)
+			v.Code = visitCode(v.ID)
+			return v, err
+		})
 		return err
 	}); err != nil {
 		return err
@@ -503,6 +519,9 @@ func (s *Service) visits(w http.ResponseWriter, r *http.Request) error {
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"visits": visits, "next_cursor": next})
 	return nil
 }
+
+// visitCode is short enough to be typed from a picture. The end of the ID is random.
+func visitCode(id uuid.UUID) string { s := id.String(); return strings.ToUpper(s[len(s)-8:]) }
 
 func newToken() string { return rand.Text() + rand.Text() } // more than 256 bits
 

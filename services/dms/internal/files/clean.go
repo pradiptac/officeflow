@@ -11,6 +11,7 @@ import (
 
 	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/opencloud"
+	"github.com/pradiptac/officeflow/services/dms/internal/staging"
 )
 
 const (
@@ -139,8 +140,8 @@ func (w *Worker) cleanStorage(ctx context.Context, tenant uuid.UUID) error {
 // Sweep removes content from the staging area that belongs to no upload. This happens
 // when the API stops between receiving a file and noting it.
 func (w *Worker) Sweep(ctx context.Context) error {
-	return w.staging.Each(ctx, func(key string, stored time.Time) error {
-		if time.Since(stored) < w.times.Leftover {
+	return w.staging.Each(ctx, "", func(key string, stored time.Time) error {
+		if time.Since(stored) < w.times.Leftover || strings.HasPrefix(key, staging.Pages) { // package render cares for those
 			return nil
 		}
 		name, _, _ := strings.Cut(key, "/")

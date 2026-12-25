@@ -5,11 +5,16 @@ import type { Group } from "@/lib/types";
 import { PersonField } from "./person-field";
 import styles from "./ui.module.css";
 
-type Props = { groups: Group[]; departments: { id: string; path: string }[] };
+type Props = { groups: Group[]; departments: { id: string; path: string }[]; pages: boolean };
+
+/** Turns the chosen level into the two fields that the API knows. */
+const levels = { read: [false, false], download: [true, false], edit: [true, true] } as const;
 
 /** With whom a document is shared, what they may do and until when. */
-export function ShareFields({ groups, departments }: Props) {
+export function ShareFields({ groups, departments, pages }: Props) {
   const [kind, setKind] = useState("person");
+  const [level, setLevel] = useState<keyof typeof levels>("download");
+  const [canDownload, canEdit] = levels[level];
   return (
     <>
       <label className={styles.field}>
@@ -39,9 +44,23 @@ export function ShareFields({ groups, departments }: Props) {
           </select>
         </label>
       )}
-      <label className={styles.check}>
-        <input type="checkbox" name="can_edit" /> Can also change the title and description, and add versions
+      <label className={styles.field}>
+        What they can do
+        <select value={level} onChange={(event) => setLevel(event.target.value as keyof typeof levels)}>
+          <option value="read">Only read it here</option>
+          <option value="download">Read and download it</option>
+          <option value="edit">Download it, change title and description, and add versions</option>
+        </select>
       </label>
+      <input type="checkbox" name="can_download" checked={canDownload} readOnly hidden />
+      <input type="checkbox" name="can_edit" checked={canEdit} readOnly hidden />
+      {level === "read" && (
+        <p className={styles.hint}>
+          {pages
+            ? "They see the pages as pictures, with their email address across each page. People who can reach the document in another way can still download it."
+            : "Only PDF files and pictures can be shown like this. For the file in this document they see just the details."}
+        </p>
+      )}
       <label className={styles.field}>
         Last day (optional)
         <input type="date" name="expires_at" />

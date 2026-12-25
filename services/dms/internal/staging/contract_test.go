@@ -35,7 +35,7 @@ func TestRealBucket(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Remove(context.Background(), key) })
 	there := func() (found bool) {
-		err := s.Each(t.Context(), func(k string, stored time.Time) error {
+		err := s.Each(t.Context(), "contract/", func(k string, stored time.Time) error {
 			found = found || k == key && time.Since(stored) < time.Minute
 			return nil
 		})
@@ -62,8 +62,11 @@ func TestRealBucket(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if _, err := s.Open(t.Context(), key); err == nil || there() {
+	if _, err := s.Open(t.Context(), key); !errors.Is(err, staging.ErrNotFound) || there() {
 		t.Errorf("still there: %v", err)
+	}
+	if err := s.Each(t.Context(), "contract/other", func(k string, _ time.Time) error { return errors.New(k) }); err != nil {
+		t.Errorf("more than what was asked for: %v", err)
 	}
 	broken := io.MultiReader(strings.NewReader("half"), iotest.ErrReader(errors.New("interrupted")))
 	if err := s.Put(t.Context(), key, broken, 100); err == nil || there() {
@@ -80,7 +83,7 @@ func TestStagingKeyOpensNothingElse(t *testing.T) {
 	if err := other.Put(t.Context(), "contract", strings.NewReader("x"), 1); err == nil {
 		t.Error("it can write into the bucket of a tenant")
 	}
-	if err := other.Each(t.Context(), func(string, time.Time) error { return nil }); err == nil {
+	if err := other.Each(t.Context(), "", func(string, time.Time) error { return nil }); err == nil {
 		t.Error("it can list the bucket of a tenant")
 	}
 	if err := open(t, func(s *staging.Settings) { s.SecretKey = "wrong" }).Check(t.Context()); err == nil {
