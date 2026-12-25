@@ -13,7 +13,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nats-io/nats.go"
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
@@ -63,11 +62,6 @@ func run() error {
 		return err
 	}
 	defer db.Close()
-	nc, err := nats.Connect(cfg.NATSURL, nats.Name("dms-api"), nats.RetryOnFailedConnect(true), nats.MaxReconnects(-1))
-	if err != nil {
-		return errors.New("NATS settings are not valid") // the original error can contain the token
-	}
-	defer nc.Close()
 	area, err := staging.New(cfg.Staging)
 	if err != nil {
 		return err
@@ -82,7 +76,6 @@ func run() error {
 	monitor := health.NewMonitor(log, checkTimeout,
 		health.Check{Name: "postgres", Required: true, Run: db.Ping},
 		health.Check{Name: "valkey", Run: vk.run},
-		health.Check{Name: "nats", Run: nc.FlushWithContext},
 		health.Check{Name: "staging", Run: area.Check},
 		health.Check{Name: "solr", Run: index.Check},
 	)

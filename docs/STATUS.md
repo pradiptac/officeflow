@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** M7, search, OCR and processing (`docs/milestones/M07-search.md`)
+**Current milestone:** M7, search, OCR and processing, complete (`docs/milestones/M07-search.md`)
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
@@ -98,20 +98,26 @@ M6, workflows (`docs/milestones/M06-workflows.md`)
 - The Go tests use a real Solr: `scripts/test-services.sh`.
 
 ## Done in M7, part B
-- Text from PDF, Office files, emails, text files and pictures, with recognition of scanned pages (ADR-027,
-  proposed). Apache Tika and Tesseract run in a container that reaches nothing but the worker.
+- Text from PDF, Office files, emails, text files and pictures, with recognition of scanned pages (ADR-027).
+  Apache Tika and Tesseract run in a container that reaches nothing but the worker.
 - One text for each version, in PostgreSQL. The search finds the text of the current version only and shows
   the place. The shape of `snippets` in the API changed: each says where it is from.
 - Languages of scanned pages on the page "Settings". `tenantctl reread` tries failed files again.
 - `make contract` reads real and hostile files; `make smoke` stops the reader.
+
+## Done in M7, part C
+- Page "Search" and a search field on every page: words, filters, places where the words were found.
+- `POST /api/v1/search/advanced` compares fields of a template: from-to and by value (ADR-028, proposed).
+- A document says when the search does not know the text of its file, and why. `GET /api/v1/users/{id}`.
+- NATS is gone from the stack, the settings and the health checks (ADR-027). A development stack from before keeps an
+  unused volume until `make reset`, and an unused line `NATS_TOKEN` in `.env`.
 
 ## Blockers
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-M7, part C: search pages, advanced filters, a note on documents whose text could not be read, and removing
-NATS if ADR-027 is accepted.
+M7 is complete. After approval of ADR-028: start M8 with external links.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

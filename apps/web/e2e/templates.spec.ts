@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { accept, address, choose, command, open, openItem, openTab, row, run } from "./helpers";
+import { accept, address, choose, open, openItem, openTab, prepare, row, run } from "./helpers";
 
 // The tenant of scripts/smoke.py: it has storage.
 const tenant = "smoke-a";
@@ -27,7 +27,7 @@ async function publish(page: Page) {
 test("templates and tags, from the first draft to a second version", async ({ browser }) => {
   test.setTimeout(150_000);
   const [ada, bob] = [`ada-t${run}@smoke-a.example`, `bob-t${run}@smoke-a.example`];
-  command("scripts/files.sh", "add", tenant, `Company ${tenant}`, ada);
+  await prepare(tenant, ada);
   const admin = await accept(browser, tenant, ada, "Ada");
 
   await test.step("tags", async () => {
@@ -42,7 +42,7 @@ test("templates and tags, from the first draft to a second version", async ({ br
     await add(bill, `Receipt ${run}\nFactura ${run}`);
     await add(checked, "", true);
     await admin.getByLabel("Tag or another word").fill(`receipt ${run}`);
-    await admin.getByRole("button", { name: "Search" }).click();
+    await admin.getByRole("main").getByRole("button", { name: "Search" }).click();
     await expect(row(admin, bill)).toContainText("0 documents");
     await expect(row(admin, checked)).toHaveCount(0);
   });
@@ -189,7 +189,7 @@ test("templates and tags, from the first draft to a second version", async ({ br
   await test.step("merge a tag", async () => {
     await openTab(admin, "Tags");
     await admin.getByLabel("Tag or another word").fill(String(run));
-    await admin.getByRole("button", { name: "Search" }).click();
+    await admin.getByRole("main").getByRole("button", { name: "Search" }).click();
     await openItem(admin, checked);
     const into = admin.getByLabel("Tag that stays");
     await into.fill(bill);
@@ -197,7 +197,7 @@ test("templates and tags, from the first draft to a second version", async ({ br
     await admin.getByRole("button", { name: "Merge", exact: true }).click();
     await expect(admin.getByRole("heading", { name: "Tags", level: 1 })).toBeVisible();
     await admin.getByLabel("Tag or another word").fill(checked);
-    await admin.getByRole("button", { name: "Search" }).click();
+    await admin.getByRole("main").getByRole("button", { name: "Search" }).click();
     await expect(row(admin, bill)).toContainText("1 document");
   });
 

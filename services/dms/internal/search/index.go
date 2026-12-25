@@ -96,6 +96,8 @@ type answer struct {
 	} `json:"response"`
 	Highlighting map[string]struct {
 		Details []string `json:"details"`
+		Labels  []string `json:"labels"`
+		File    []string `json:"file"`
 		Text    []string `json:"text"`
 	} `json:"highlighting"`
 }

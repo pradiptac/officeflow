@@ -106,7 +106,7 @@ const Labelled = ({ label, hint, children }: { label: string; hint: React.ReactN
 
 /** Shows the saved person or document until somebody wants another one. */
 export function Reference({ type, label, input, required = false, hint, help, name, onChange }: {
-  type: "user" | "document"; label: string; input: string; required?: boolean; hint: React.ReactNode; help?: string; name?: string; onChange: (input: string, name?: string) => void;
+  type: "user" | "document" | "tag"; label: string; input: string; required?: boolean; hint: React.ReactNode; help?: string; name?: string; onChange: (input: string, name?: string) => void;
 }) {
   const [saved, setSaved] = useState(input);
   if (saved) {
@@ -114,7 +114,7 @@ export function Reference({ type, label, input, required = false, hint, help, na
       <div className={styles.field}>
         {label}
         <span className={styles.chosen}>
-          {name ?? (type === "user" ? "No longer exists" : "A document that you cannot see")}
+          {name ?? (type === "document" ? "A document that you cannot see" : "No longer exists")}
           <button type="button" className={styles.quiet} aria-label={`Change ${label}`} onClick={() => { setSaved(""); onChange(""); }}>Change</button>
         </span>
         {hint}
@@ -124,7 +124,9 @@ export function Reference({ type, label, input, required = false, hint, help, na
   const common = { label, required, hint: help, onChoose: onChange };
   return (
     <div className={styles.field}>
-      {type === "user" ? <PersonField {...common} /> : <Lookup {...common} find={documents} placeholder="Type a title or number" problem="Choose a document from the list." />}
+      {type === "user" && <PersonField {...common} />}
+      {type === "document" && <Lookup {...common} find={documents} placeholder="Type a title or number" problem="Choose a document from the list." />}
+      {type === "tag" && <Lookup {...common} find={tags} placeholder="Type a tag" problem="Choose a tag from the list." />}
       {hint}
     </div>
   );
@@ -135,11 +137,19 @@ async function documents(text: string) {
   return data?.documents.map((d) => ({ id: d.id, value: d.number, name: d.title }));
 }
 
+async function tags(text: string) {
+  const { data } = await call<Page<"tags", Named>>("GET", `/tags?limit=20&q=${encodeURIComponent(text)}`);
+  return data?.tags.map((t) => ({ id: t.id, value: t.name, name: "" }));
+}
+
 const never = () => () => {};
 
-/** Times are saved in UTC and shown in the time zone of the reader, which the server does not know. */
-function TimeInput({ input, required, hint, onChange }: { input: string; required?: boolean; hint?: string; onChange: (input: string) => void }) {
-  const here = useSyncExternalStore(never, () => true, () => false);
+/** Whether this runs in the browser: the server does not know the time zone of the reader. */
+export const useHere = () => useSyncExternalStore(never, () => true, () => false);
+
+/** Times are saved in UTC and shown in the time zone of the reader. */
+export function TimeInput({ input, required, hint, onChange }: { input: string; required?: boolean; hint?: string; onChange: (input: string) => void }) {
+  const here = useHere();
   const local = here && input ? new Date(Date.parse(input) - new Date(input).getTimezoneOffset() * 60_000).toISOString().replace(/(:00)?\.000Z$/, "") : "";
   return (
     <input

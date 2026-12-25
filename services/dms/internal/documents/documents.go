@@ -141,18 +141,27 @@ type Version struct {
 	MediaType string    `json:"media_type"`
 	Preview   string    `json:"preview"` // how a page can show it: image, pdf, text or empty
 	SHA256    string    `json:"sha256"`
+	Text      fileText  `json:"text"`
 	Comment   string    `json:"comment"`
 	CreatedBy person    `json:"created_by"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
-const versionColumns = `v.number, v.name, f.size, f.media_type, encode(f.sha256, 'hex'), v.comment, v.created_by, coalesce(nullif(a.display_name, ''), a.email), v.created_at`
+// fileText tells whether the search knows the text of a file. The text itself is not for the API.
+type fileText struct {
+	State      string `json:"state"` // waiting, read, nothing or failed
+	Problem    string `json:"problem"`
+	Incomplete bool   `json:"incomplete"`
+}
+
+const versionColumns = `v.number, v.name, f.size, f.media_type, encode(f.sha256, 'hex'), coalesce(x.state, 'waiting'), coalesce(x.problem, ''), coalesce(x.incomplete, false), v.comment, v.created_by, coalesce(nullif(a.display_name, ''), a.email), v.created_at`
 
 const versionJoins = `JOIN files f ON f.tenant_id = v.tenant_id AND f.id = v.file_id
+	LEFT JOIN file_texts x ON x.tenant_id = v.tenant_id AND x.file_id = v.file_id
 	JOIN users a ON a.tenant_id = v.tenant_id AND a.id = v.created_by`
 
 func (v *Version) fields() []any {
-	return []any{&v.Number, &v.Name, &v.Size, &v.MediaType, &v.SHA256, &v.Comment, &v.CreatedBy.ID, &v.CreatedBy.Name, &v.CreatedAt}
+	return []any{&v.Number, &v.Name, &v.Size, &v.MediaType, &v.SHA256, &v.Text.State, &v.Text.Problem, &v.Text.Incomplete, &v.Comment, &v.CreatedBy.ID, &v.CreatedBy.Name, &v.CreatedAt}
 }
 
 // find reads documents. Only those come back that the user may see; in the trash only

@@ -13,7 +13,7 @@ test("an administrator builds an organization and gives limited rights", async (
     await admin.getByRole("button", { name: "Send invitation" }).click();
     await expect(admin.getByText("Invitation sent.")).toBeVisible();
     await admin.getByLabel("Name or email address").fill(`bob-${run}`);
-    await admin.getByRole("button", { name: "Search" }).click();
+    await admin.getByRole("main").getByRole("button", { name: "Search" }).click();
     await expect(row(admin, bobMail)).toContainText("Invited");
   });
   const bob = await accept(browser, "smoke-ui", bobMail, "Bob");
@@ -132,7 +132,7 @@ test("an administrator builds an organization and gives limited rights", async (
   await test.step("a disabled person is out at once", async () => {
     await openTab(admin, "People");
     await admin.getByLabel("Name or email address").fill(bobMail);
-    await admin.getByRole("button", { name: "Search" }).click();
+    await admin.getByRole("main").getByRole("button", { name: "Search" }).click();
     await row(admin, bobMail).getByRole("button", { name: "Disable" }).click();
     await expect(admin.getByRole("dialog").getByRole("button", { name: "Cancel" })).toBeFocused();
     await admin.getByRole("dialog").getByRole("button", { name: "Disable" }).click();

@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BASE, HOST, AUTH = "http://127.0.0.1:8080", "localhost:8080", "auth.localhost:8080"
 MAIL = "mail.localhost:8080"
-SERVICES = {"api", "web", "proxy", "postgres", "valkey", "nats", "solr", "keycloak", "s3", "mail", "worker", "clamav", "reader"}
+SERVICES = {"api", "web", "proxy", "postgres", "valkey", "solr", "keycloak", "s3", "mail", "worker", "clamav", "reader"}
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 failed = 0
 
@@ -449,6 +449,8 @@ check(patch(description=f"For the {secret} project") == 204 and found(secret, 10
 check(hits(a, f"12.50 receipt invoice {key}") == [bill["id"]] and hits(a, f'"{bill["number"]}"') == [bill["id"]], "also by field value, synonym, template and number")
 snippet = search(a, secret)[1]["results"][0]["snippets"]
 check(snippet == [{"in": "details", "pieces": [{"text": "For the ", "hit": False}, {"text": secret, "hit": True}, {"text": " project", "hit": False}]}], "with the place where it was found", snippet)
+between = lambda who, low, high: [r["document"]["id"] for r in who.api("smoke-a", "POST", "/search/advanced", {"template": kind["id"], "fields": [{"key": "amount", "from": low, "to": high}]})[1]["results"]]
+check((between(a, "12.50", "13"), between(a, "12.51", "1000"), between(user, "12.50", "13")) == ([bill["id"]], [], []), "an amount is found from-to, but only by people who see the document")
 nobody = (search(user, secret), search(b, secret, "smoke-b"))
 check(nobody == ((200, {"results": [], "next_cursor": None}),) * 2, "whoever may not see the document and another tenant learn nothing", nobody)
 a.api("smoke-a", "POST", f"/documents/{bill['id']}/shares", {"user_id": me})
@@ -458,6 +460,8 @@ check(hits(user, secret) == [], "and afterwards not any more")
 compose("stop", "-t", "2", "solr")
 try:
     check((search(a, secret)[0], get(a, "/" + bill["id"])[0], patch(title=f"Renamed {secret}2")) == (503, 200, 204), "without Solr the search says so and documents still work")
+    a.open(f"http://smoke-a.{HOST}/search?q=x")
+    check(a.code == 200 and "The search does not work at the moment" in a.body, "the search page explains it too", a.code)
     check(wait("degraded") == "degraded", "the API reports degraded")
 finally:
     compose("start", "solr")
@@ -598,8 +602,7 @@ check(got == "0", "no file is registered without its upload", got)
 docker("stop", FILES)
 
 print("\n## Failures")
-for service, want, text in (("valkey", "degraded", "Running with limits"), ("nats", "degraded", "Running with limits"),
-                            ("postgres", "unavailable", "Temporarily unavailable")):
+for service, want, text in (("valkey", "degraded", "Running with limits"), ("postgres", "unavailable", "Temporarily unavailable")):
     compose("stop", "-t", "2", service)
     try:
         got = wait(want)

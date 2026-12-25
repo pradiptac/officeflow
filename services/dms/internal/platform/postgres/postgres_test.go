@@ -419,7 +419,7 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`UPDATE notifications SET user_id = id`, `DELETE FROM notifications`, `SELECT * FROM notification_emails`, `UPDATE notification_emails SET state = 'waiting'`,
 			`SELECT notification_emails_due()`, `SELECT * FROM claim_notification_email(gen_random_uuid(), interval '1 hour')`,
 			`SELECT * FROM search_entries`, `UPDATE search_entries SET wanted = 9`, `DELETE FROM search_entries`, `SELECT * FROM search_checks`,
-			`SELECT * FROM file_texts`, `UPDATE file_texts SET text = 'x'`, `DELETE FROM file_texts`, `SELECT * FROM claim_file_text(gen_random_uuid(), gen_random_uuid(), interval '1 hour')`,
+			`SELECT * FROM file_texts`, `SELECT text FROM file_texts`, `UPDATE file_texts SET state = 'read'`, `UPDATE file_texts SET text = 'x'`, `DELETE FROM file_texts`, `SELECT * FROM claim_file_text(gen_random_uuid(), gen_random_uuid(), interval '1 hour')`,
 			`SELECT * FROM claim_search_entries(gen_random_uuid(), 1, interval '1 hour')`, `SELECT claim_search_check(1, interval '1 hour')`,
 		},
 		"dms_worker": {

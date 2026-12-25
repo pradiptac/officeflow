@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.14.0
+  version: 0.15.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -113,6 +113,12 @@ paths:
   /api/v1/users/{id}:
     parameters:
       - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: getUser
+      summary: One person
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        default: { $ref: "#/components/responses/Error" }
     patch:
       operationId: changeUser
       summary: Disable or enable a person
@@ -436,39 +442,55 @@ paths:
         - { name: created_before, in: query, schema: { type: string, format: date-time } }
         - { name: sort, in: query, description: "By default the best match first, without words the newest", schema: { enum: [newest, oldest] } }
       responses:
-        "200":
-          description: Done
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [results, next_cursor]
-                properties:
-                  results:
-                    type: array
-                    items:
-                      type: object
-                      required: [document, snippets]
-                      properties:
-                        document: { $ref: "#/components/schemas/Document" }
-                        snippets:
-                          type: array
-                          maxItems: 4
-                          description: Where the words were found
-                          items:
-                            type: object
-                            required: [in, pieces]
-                            properties:
-                              in: { type: string, enum: [details, content], description: "details: the description and the fields. content: the file of the current version" }
-                              pieces:
-                                type: array
-                                items:
-                                  type: object
-                                  required: [text, hit]
-                                  properties:
-                                    text: { type: string }
-                                    hit: { type: boolean, description: This is one of the words }
-                  next_cursor: { type: [string, "null"] }
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/SearchResults" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/search/advanced:
+    post:
+      operationId: searchAdvanced
+      summary: Search documents and compare their fields
+      description: |
+        Like GET /api/v1/search, but the request is in the body and can also compare the fields of
+        one template. Everything is optional, and an empty value is like none. A document must
+        meet all conditions. A field can also be from an older version of the template.
+      parameters:
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                q: { type: string, maxLength: 500 }
+                owner: { type: string, description: me or the ID of a user }
+                department: { type: [string, "null"], format: uuid }
+                template: { type: [string, "null"], format: uuid, description: Required together with fields }
+                tag: { type: [string, "null"], format: uuid }
+                classification: { enum: [internal, confidential, ""] }
+                kind: { enum: [pdf, document, spreadsheet, presentation, image, text, email, other, ""] }
+                workflow: { enum: [running, returned, approved, completed, rejected, cancelled, ""] }
+                created_from: { type: [string, "null"], format: date-time }
+                created_before: { type: [string, "null"], format: date-time }
+                sort: { enum: [newest, oldest, ""] }
+                fields:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [key]
+                    description: |
+                      Either from and to, or values. All are written like the value of the field in a document.
+                      Text fields cannot be compared; q finds their words.
+                    properties:
+                      key: { type: string }
+                      from: { description: "For number, decimal, currency, date and datetime: this or more" }
+                      to: { description: This or less }
+                      values: { type: array, maxItems: 50, items: {}, description: "The field has one of them. For multi_select each is one option, for a person, department, group or document the ID" }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/SearchResults" } } } }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/documents/{id}:
     parameters:
@@ -1336,9 +1358,38 @@ components:
             id: { type: string, format: uuid }
             number: { type: string }
             version: { type: integer }
+    SearchResults:
+      type: object
+      required: [results, next_cursor]
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+            required: [document, snippets]
+            properties:
+              document: { $ref: "#/components/schemas/Document" }
+              snippets:
+                type: array
+                maxItems: 8
+                description: Where the words were found. Empty if they are only in the title, the number or in names
+                items:
+                  type: object
+                  required: [in, pieces]
+                  properties:
+                    in: { type: string, enum: [details, tags, file, content], description: "details: the description and the fields. tags: a tag or another word for it. file: the name of the file. content: the file of the current version" }
+                    pieces:
+                      type: array
+                      items:
+                        type: object
+                        required: [text, hit]
+                        properties:
+                          text: { type: string }
+                          hit: { type: boolean, description: This is one of the words }
+        next_cursor: { type: [string, "null"] }
     Version:
       type: object
-      required: [number, name, size, media_type, preview, sha256, comment, created_by, created_at]
+      required: [number, name, size, media_type, preview, sha256, text, comment, created_by, created_at]
       properties:
         number: { type: integer, minimum: 1 }
         name: { type: string, description: Name of the uploaded file }
@@ -1346,6 +1397,14 @@ components:
         media_type: { type: string, description: Recognized from the content }
         preview: { enum: [image, pdf, text, ""], description: "How a page can show it. Empty: only as a download" }
         sha256: { type: string }
+        text:
+          type: object
+          description: Whether the search knows the text of the file
+          required: [state, problem, incomplete]
+          properties:
+            state: { enum: [waiting, read, nothing, failed], description: "waiting: not read yet, or read again. nothing: there is no text, or we do not look for it in this kind of file" }
+            problem: { type: string, description: "With failed: HAS_PASSWORD, CANNOT_BE_READ or READER_STOPPED" }
+            incomplete: { type: boolean, description: The text is too long, or reading took too long }
         comment: { type: string }
         created_by: { $ref: "#/components/schemas/Person" }
         created_at: { type: string, format: date-time }

@@ -19,6 +19,7 @@ import { CancelWorkflow, GiveTask, InstanceMarks, WorkflowProgress } from "@/com
 import { load, loadAll, tryLoad } from "@/lib/api";
 import { classifications, listPath } from "@/lib/documents";
 import { signedIn } from "@/lib/me";
+import { textNote } from "@/lib/search";
 import { size } from "@/lib/storage";
 import { inTreeOrder } from "@/lib/tree";
 import type { Department, Document, Group, Instance, InstanceDetails, Message, MyTask, Page, Share, Template, Version, Workflow } from "@/lib/types";
@@ -79,6 +80,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   const usable = usableFor(workflows, template?.id);
   const suggested = usable.find((w) => w.id === templates.find((t) => t.id === template?.id)?.definition?.workflow)?.id;
   const earlier = instances.filter((i) => i.id !== current?.id);
+  const note = textNote(shown.text);
   const places = tree.filter((d) => d.can_create || d.id === department?.id);
   return (
     <>
@@ -115,6 +117,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
             <div><dt>Added</dt><dd><LocalDate value={document.created_at} /></dd></div>
             <div><dt>File</dt><dd>{shown.name} ({size(shown.size)})</dd></div>
           </dl>
+          {note && <p className={`${styles.hint} ${styles.after}`}>{note}</p>}
           {document.description && <p className={styles.text}>{document.description}</p>}
           <TagLinks tags={tags} />
           {template && (

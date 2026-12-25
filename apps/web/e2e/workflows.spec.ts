@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { accept, address, choose, command, email, open, openItem, openTab, row, run } from "./helpers";
+import { accept, address, choose, email, open, openItem, openTab, prepare, row, run } from "./helpers";
 
 // The tenant of scripts/smoke.py: it has storage.
 const tenant = "smoke-a";
@@ -24,7 +24,7 @@ const api = (page: Page, method: string, path: string, body?: object) =>
 
 test("a document on its way through a workflow", async ({ browser }) => {
   test.setTimeout(150_000);
-  command("scripts/files.sh", "add", tenant, `Company ${tenant}`, ada);
+  await prepare(tenant, ada);
   const admin = await accept(browser, tenant, ada, "Ada");
   await openTab(admin, "People");
   for (const one of [bob, cleo]) {
@@ -194,7 +194,7 @@ test("a document on its way through a workflow", async ({ browser }) => {
     await expect(row(boss, "Bob Test")).toContainText("gets new tasks from");
     await openTab(admin, "People");
     await admin.getByLabel("Name or email address").fill(cleo);
-    await admin.getByRole("button", { name: "Search" }).click();
+    await admin.getByRole("main").getByRole("button", { name: "Search" }).click();
     await open(admin, row(admin, cleo).getByRole("link", { name: /^Absence/ }), `Absence of Cleo Test${run}`);
     await expect(row(admin, "Bob Test")).toBeVisible();
     await admin.getByRole("button", { name: /^Remove/ }).click();

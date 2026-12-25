@@ -18,14 +18,18 @@
   <field name="kind" type="string" /> <!-- of the file: pdf, image, document ... -->
   <field name="created" type="date" />
 
+  <!-- Values of fields to compare: "template.key.value", see values.go. -->
+  <field name="values" type="string" multiValued="true" docValues="false" />
+
   <!-- Which version the text is from. -->
   <field name="version" type="long" stored="true" />
 
   <!-- For words. -->
   <field name="number" type="words" multiValued="true" />
   <field name="title" type="words" />
-  <field name="names" type="words" multiValued="true" /> <!-- tags and synonyms, owner, department, template -->
-  <field name="file" type="words" />
+  <field name="labels" type="words" multiValued="true" stored="true" /> <!-- names of tags, and other words for them -->
+  <field name="names" type="words" multiValued="true" /> <!-- owner, department, template -->
+  <field name="file" type="words" stored="true" />
   <field name="details" type="words" multiValued="true" stored="true" /> <!-- description and fields; stored to show where a word was found -->
   <field name="text" type="words" stored="true" large="true" storeOffsetsWithPositions="true" /> <!-- in the file of the current version, up to a million characters -->
 

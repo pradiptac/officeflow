@@ -280,6 +280,142 @@ func TestSearch(t *testing.T) {
 	}
 }
 
+// where searches with a body and returns the titles in order.
+func (p person) where(body obj) string {
+	p.t.Helper()
+	titles := []string{}
+	for _, r := range p.want("200", "POST", "/search/advanced", body)["results"].([]any) {
+		titles = append(titles, r.(obj)["document"].(obj)["title"].(string))
+	}
+	slices.Sort(titles)
+	return strings.Join(titles, " ")
+}
+
+func TestSearchByFields(t *testing.T) {
+	s := start(t)
+	a, b := s.tenant("acme"), s.tenant("other")
+	team := a.department("Team", "", nil)
+	member := a.person("member")
+	a.join(member, team, false)
+	const fields = `{"key": "city", "label": "City", "type": "text"}, {"key": "count", "label": "Count", "type": "number", "min": "-5000"},
+		{"key": "sum", "label": "Sum", "type": "currency", "currency": "EUR", "decimals": 2}, {"key": "rate", "label": "Rate", "type": "decimal", "decimals": 6}, {"key": "day", "label": "Day", "type": "date"},
+		{"key": "at", "label": "At", "type": "datetime"}, {"key": "extras", "label": "Extras", "type": "multi_select", "options": ["Balcony", "Garage"]}, {"key": "paid", "label": "Paid", "type": "checkbox"},
+		{"key": "who", "label": "Who", "type": "user"}, {"key": "part", "label": "Part", "type": "department"}, {"key": "see", "label": "See", "type": "document"}, `
+	const odd = `x" OR *:* {!func}$_1, y`
+	kind := a.admin.template("Kind", "", fields+`{"key": "state", "label": "State", "type": "select", "options": ["Old", "New", "New one", "x\" OR *:* {!func}$_1, y"]}`)
+	same := a.admin.template("Same keys", "", fields+`{"key": "state", "label": "State", "type": "select", "options": ["Old"]}`)
+	theirs := b.admin.template("Kind", "", `{"key": "sum", "label": "Sum", "type": "currency", "currency": "EUR", "decimals": 2}`)
+	add := func(p person, title, template string, department any, class string, values obj) string {
+		id, _ := registered(p.want("201", "POST", "/documents", obj{"upload_id": p.upload("a.pdf", "stored"), "title": title, "template_id": template, "department_id": department, "classification": class, "fields": values}))
+		return id
+	}
+	low := add(a.admin, "low", kind, team, "internal", obj{"count": -1000, "sum": "-250.50", "rate": "-0.000001", "day": "0999-12-31", "at": "2026-06-30T23:30:00-02:00", "state": "Old", "paid": false, "city": "Rome"})
+	add(a.admin, "mid", kind, team, "internal", obj{"count": 9, "sum": "99.99", "rate": "0", "day": "2026-06-30", "at": "2026-07-01T01:30:01Z", "state": "New", "extras": []string{"Garage"}, "paid": true, "who": member.id, "part": team, "see": low})
+	add(a.admin, "high", kind, team, "confidential", obj{"count": 9007199254740991, "sum": "100.00", "rate": "999999999999999.999999", "day": "2026-07-01", "at": "2026-07-01T01:30:02Z", "state": "New one", "extras": []string{"Garage", "Balcony"}})
+	add(a.admin, "odd", kind, nil, "internal", obj{"count": 10, "state": odd, "day": "9999-12-31"})
+	add(a.admin, "none", kind, nil, "internal", obj{})
+	add(a.admin, "stranger", same, team, "internal", obj{"count": 9, "sum": "99.99", "state": "Old", "paid": true})
+	add(b.admin, "neighbour", theirs, nil, "internal", obj{"sum": "99.99"})
+	s.index()
+
+	one := func(key string, more obj) obj {
+		more["key"] = key
+		return obj{"template": kind, "fields": []obj{more}}
+	}
+	for _, c := range []struct {
+		key  string
+		is   obj
+		want string
+	}{
+		{"count", obj{"from": -1000}, "high low mid odd"}, {"count", obj{"from": -999}, "high mid odd"}, {"count", obj{"to": 9}, "low mid"}, {"count", obj{"from": 9, "to": 10}, "mid odd"}, {"count", obj{"from": 11, "to": nil}, "high"},
+		{"count", obj{"from": 9007199254740990}, "high"}, {"count", obj{"to": 9007199254740990}, "low mid odd"}, {"count", obj{"values": []any{10, -1000}}, "low odd"}, {"count", obj{"to": -9000}, ""},
+		{"sum", obj{"from": "99.99"}, "high mid"}, {"sum", obj{"from": "99.991"}, "high"}, {"sum", obj{"to": "99.99", "from": "-250.5"}, "low mid"}, {"sum", obj{"to": "-250.51"}, ""}, {"sum", obj{"values": []string{"100"}}, "high"},
+		{"rate", obj{"from": "0"}, "high mid"}, {"rate", obj{"to": "-0.000001"}, "low"}, {"rate", obj{"from": "-0", "to": "999999999999999.999998"}, "mid"},
+		{"day", obj{"from": "2026-06-30", "to": "2026-06-30"}, "mid"}, {"day", obj{"to": "2026-07-01"}, "high low mid"}, {"day", obj{"from": "2026-07-01"}, "high odd"},
+		{"at", obj{"from": "2026-07-01T01:30:01Z"}, "high mid"}, {"at", obj{"to": "2026-07-01T03:30:01+02:00"}, "low mid"},
+		{"state", obj{"values": []string{"New"}}, "mid"}, {"state", obj{"values": []string{"New one", "Old"}}, "high low"}, {"state", obj{"values": []string{odd}}, "odd"},
+		{"extras", obj{"values": []string{"Garage"}}, "high mid"}, {"extras", obj{"values": []string{"Balcony"}}, "high"}, {"paid", obj{"values": []bool{true}}, "mid"}, {"paid", obj{"values": []bool{false}}, "high low none odd"},
+		{"who", obj{"values": []any{member.id}}, "mid"}, {"part", obj{"values": []any{strings.ToUpper(team.String())}}, "mid"}, {"see", obj{"values": []any{low}}, "mid"}, {"see", obj{"values": []any{kind}}, ""},
+	} {
+		if got := a.admin.where(one(c.key, c.is)); got != c.want {
+			t.Errorf("%s %v: got %q, want %q", c.key, c.is, got, c.want)
+		}
+	}
+	both := []obj{{"key": "count", "from": 0}, {"key": "sum", "to": "99.99"}}
+	if got := a.admin.where(obj{"template": kind, "fields": both}); got != "mid" {
+		t.Errorf("two fields: %s", got)
+	}
+	if got := a.admin.where(obj{"template": kind, "q": "low", "fields": []obj{{"key": "sum", "to": "99.99"}}}); got != "low" {
+		t.Errorf("words and a field: %s", got)
+	}
+	// What the address can say works here too.
+	if got := a.admin.where(obj{"q": "", "department": team, "classification": "internal", "kind": "pdf", "owner": "me", "created_from": "2020-01-01T00:00:00+02:00", "created_before": nil, "sort": "oldest", "tag": nil, "workflow": ""}); got != "low mid stranger" {
+		t.Errorf("other filters: %s", got)
+	}
+	// Permissions and tenants.
+	if got := member.where(one("sum", obj{"from": "-1000"})); got != "low mid" {
+		t.Errorf("a member sees %s", got)
+	}
+	if got := a.person("outsider").where(one("sum", obj{"from": "-1000"})); got != "" {
+		t.Errorf("an outsider sees %s", got)
+	}
+	b.admin.want("400", "POST", "/search/advanced", one("sum", obj{"from": "-1000"}))
+	if got := b.admin.where(obj{"template": kind}); got != "" {
+		t.Errorf("another tenant sees %s", got)
+	}
+
+	for _, wrong := range []obj{
+		{"fields": both}, one("nothing", obj{"from": 1}), one("sum", obj{}), one("sum", obj{"from": nil, "values": []string{}}), one("sum", obj{"from": "1", "values": []string{"1"}}), one("sum", obj{"from": 1}), one("sum", obj{"from": "a"}), one("sum", obj{"from": ""}),
+		one("sum", obj{"from": "2", "to": "1"}), one("count", obj{"from": "1"}), one("count", obj{"from": 1.5}), one("day", obj{"from": "2026-02-30"}), one("day", obj{"from": `2026" TO *`}), one("at", obj{"from": "2026-07-01"}),
+		one("state", obj{"from": "New"}), one("state", obj{"values": []string{"Never"}}), one("state", obj{"values": []any{nil}}), one("extras", obj{"values": []any{[]string{"Garage"}}}), one("who", obj{"values": []string{"me"}}), one("city", obj{"values": []string{"Rome"}}), one("city", obj{"from": "A"}),
+		one("sum", obj{"values": slices.Repeat([]string{"1"}, 51)}), {"template": kind, "fields": slices.Repeat(both, 11)}, {"template": "x"}, {"owner": "you"}, {"unknown": 1}, {"created_from": "today"}, {"q": strings.Repeat("a", 501)}, {"kind": "x"}, {"sort": "title"},
+	} {
+		a.admin.want("400", "POST", "/search/advanced", wrong)
+	}
+	a.admin.want("400", "POST", "/search/advanced?limit=0", obj{})
+
+	// Documents keep the version of their template. Both are found with what fits one of them.
+	a.admin.publish(kind, `{"key": "count", "label": "Count", "type": "number", "min": "5"}, {"key": "state", "label": "State", "type": "select", "options": ["Newest"]}`)
+	add(a.admin, "later", kind, nil, "internal", obj{"count": 9, "state": "Newest"})
+	s.index()
+	for want, c := range map[string]obj{"low": one("state", obj{"values": []string{"Old"}}), "later low": one("state", obj{"values": []string{"Old", "Newest"}}), "later mid": one("count", obj{"from": -999, "to": 9}), "mid": one("sum", obj{"values": []string{"99.99"}})} {
+		if got := a.admin.where(c); got != want {
+			t.Errorf("in versions %v: got %q, want %q", c, got, want)
+		}
+	}
+	// Changes, and pages that belong to one person.
+	a.admin.patch("204", low, obj{"fields": obj{"sum": "5"}})
+	s.index()
+	if got := a.admin.where(one("sum", obj{"to": "99"})); got != "low" || a.admin.where(one("sum", obj{"to": "0"})) != "" {
+		t.Errorf("after a change: %s", got)
+	}
+	first := a.admin.want("200", "POST", "/search/advanced?limit=1", one("count", obj{"values": []int{9}}))
+	next := fmt.Sprint("/search/advanced?limit=1&cursor=", first["next_cursor"])
+	if second := a.admin.want("200", "POST", next, one("count", obj{"values": []int{9}})); len(second["results"].([]any)) != 1 || second["next_cursor"] != nil {
+		t.Errorf("second page: %v", second)
+	}
+	member.want("400", "POST", next, obj{})
+}
+
+func TestWhySomethingIsFound(t *testing.T) {
+	s := start(t)
+	a := s.tenant("acme")
+	bill := a.admin.tag("Invoice", nil, "Bill")
+	a.admin.want("201", "POST", "/documents", obj{"upload_id": a.admin.upload("Zebra_scan.pdf", "stored"), "title": "Paper", "description": "Food for the zebra", "tags": []string{bill}})
+	s.index()
+	for words, want := range map[string]string{"bill": "tags:[Bill]", "invoice": "tags:[Invoice]", "zebra": "details:Food for the [zebra]|file:[Zebra]_scan.pdf", "paper": ""} {
+		if got := a.admin.snippets(words); got != want {
+			t.Errorf("%s: %q, want %q", words, got, want)
+		}
+	}
+	long := strings.Repeat("The zebra walks slowly over the yellow grass of the wide plain, "+strings.Repeat("and on ", 20)+"until night. ", 5)
+	a.admin.want("201", "POST", "/documents", obj{"upload_id": a.admin.upload("b.pdf", "stored"), "title": "Story", "description": long})
+	s.index()
+	if got := a.admin.snippets("grass"); !strings.HasPrefix(got, "details:The zebra walks slowly over the yellow [grass] of the wide plain") || strings.Count(got, "[grass]") < 2 || strings.Count(got, " … ") < 1 || len(got) > 700 {
+		t.Errorf("a long description: %d %s", len(got), got)
+	}
+}
+
 func TestSearchInPages(t *testing.T) {
 	s := start(t)
 	a := s.tenant("acme")

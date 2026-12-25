@@ -19,7 +19,7 @@ That build passes `poc/s3-storage` with the same results as the original.
 
 | Component | Licence | Assessment |
 |---|---|---|
-| Keycloak, NATS, Solr | Apache-2.0 | fine |
+| Keycloak, Solr | Apache-2.0 | fine |
 | PostgreSQL | PostgreSQL Licence | fine |
 | **Redis 8** | choice of RSALv2, SSPLv1 or AGPLv3 [1] | use **Valkey** (BSD-3-Clause) instead |
 | Next.js, React | MIT | fine; image tool `sharp` brings LGPL `libvips`, fine unmodified |
@@ -32,7 +32,7 @@ That build passes `poc/s3-storage` with the same results as the original.
 
 Solr, Tesseract, PostgreSQL and Collabora are from general knowledge or vendor
 statements. Each is checked again with `scripts/licences/check.py` when it is added.
-The other container images (Keycloak, PostgreSQL, NATS) were scanned, but about 200
+The other container images (Keycloak, PostgreSQL) were scanned, but about 200
 Java packages in Keycloak declare no licence in their files; they are not resolved here.
 
 **The reader** (`deployments/docker/reader.Dockerfile`) is the official image of Apache Tika plus Tesseract

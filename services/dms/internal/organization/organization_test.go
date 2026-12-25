@@ -162,7 +162,7 @@ func TestNobodyReachesOverTheFence(t *testing.T) {
 		"PUT /roles/{id}":                {"name": "Taken over", "permissions": []string{"roles.manage"}},
 		"POST /role-grants":              {"role_id": role, "user_id": outsider.id},
 	}
-	openToAll := map[string]bool{"GET /users": true, "GET /departments": true, "GET /groups": true, "GET /groups/{id}": true}
+	openToAll := map[string]bool{"GET /users": true, "GET /users/{id}": true, "GET /departments": true, "GET /groups": true, "GET /groups/{id}": true}
 	for _, route := range s.routes {
 		method, pattern, _ := strings.Cut(strings.Replace(route.Pattern, "/api/v1", "", 1), " ")
 		name := method + " " + pattern
@@ -194,6 +194,9 @@ func TestNobodyReachesOverTheFence(t *testing.T) {
 		if code, _ := plain.call(method, path, body); (code == 403) == openToAll[name] {
 			t.Errorf("%s without permission: %d", name, code)
 		}
+	}
+	if got := plain.want("200", "GET", "/users/"+victim.id.String(), nil); got["email"] != "victim@tenant-b.example" {
+		t.Errorf("one person: %v", got)
 	}
 	// Foreign IDs inside otherwise valid requests.
 	outsider.want("404", "POST", "/departments/"+ownDepartment+"/members", obj{"user_id": victim.id})

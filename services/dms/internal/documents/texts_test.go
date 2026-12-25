@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -295,6 +296,14 @@ func TestReadingDuringFailures(t *testing.T) {
 		file := add(a.admin, content)
 		next(none, a.id)
 		is(file, want)
+		var told []string // to people who see the document
+		for _, d := range a.admin.want("200", "GET", "/documents?limit=1", nil)["documents"].([]any) {
+			text := d.(obj)["version"].(obj)["text"].(obj)
+			told = append(told, fmt.Sprint(text["state"], text["problem"], text["incomplete"]))
+		}
+		if want := map[string]string{"locked": "failedHAS_PASSWORDfalse", "torn": "failedCANNOT_BE_READfalse", "slow": "readtrue", "slower": "waitingfalse", "photo": "nothingfalse"}[content]; !slices.Equal(told, []string{want}) {
+			t.Errorf("%s: people see %v", content, told)
+		}
 		if text := s.one(`SELECT text FROM file_texts WHERE file_id = $1`, file); (text != "") != (content == "torn" || content == "slow") {
 			t.Errorf("%s: %q", content, text)
 		}

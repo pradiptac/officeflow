@@ -22,7 +22,6 @@ type API struct {
 	LogLevel     slog.Level
 	DatabaseURL  string // must use the restricted application role
 	ValkeyURL    string
-	NATSURL      string
 	SolrURL      string // with the account that can only read
 	Files
 	MaxUpload int64 // bytes
@@ -50,7 +49,6 @@ func LoadAPI() (API, error) {
 		InternalAddr: r.optional("DMS_INTERNAL_ADDR", ":8081"),
 		DatabaseURL:  r.url("DMS_DATABASE_URL", "postgres", "postgresql"),
 		ValkeyURL:    r.url("DMS_VALKEY_URL", "redis", "rediss"),
-		NATSURL:      r.url("DMS_NATS_URL", "nats", "tls"),
 		SolrURL:      r.url("DMS_SOLR_URL", "http", "https"),
 		Files:        r.files(),
 		MaxUpload:    int64(r.number("DMS_MAX_UPLOAD_MB", 1024, 1024)) << 20,

@@ -21,7 +21,7 @@ the platform.
 
 ## Trust boundaries
 Internet to reverse proxy; browser to API; API to OpenCloud; workers to files from
-users; tenant to tenant inside shared PostgreSQL, Solr, Valkey and NATS; operators to
+users; tenant to tenant inside shared PostgreSQL, Solr and Valkey; operators to
 production.
 
 ## Threats and controls
@@ -36,7 +36,7 @@ production.
 | 6 | **Disabled user** keeps access | DMS checks user status on each request and asks Keycloak every 5 minutes | built, M2 (ADR-014) |
 | 7 | **Session theft, CSRF, XSS** | HttpOnly SameSite cookie, only its hash stored; changes from other websites refused by `Sec-Fetch-Site` and `Origin`; Content Security Policy with nonce; no CORS | built, M2 |
 | 8 | **Malicious upload** | staging and scan before OpenCloud, nothing passes unchecked; type detection by content; size limits; scanner in a container that reaches no other service; files only as download, with a policy that allows no scripts; preview only for images, PDF and plain text, with a fixed type (M4); text is read in a container without network, storage or passwords, one process for each file (ADR-027) | built, M3 and M7; tested with files that want to harm the reader. A separate origin for previews is not planned at the moment. Archives with a password are refused; PDF and Office files with one are accepted unchecked (ADR-023) |
-| 9 | **Search shows** titles or snippets without permission | permission filter in the query, checked again against PostgreSQL before results are returned; no totals or suggestions | built, M7 (ADR-026): text from files is shown only if it belongs to the current version (ADR-027); tested with random organizations, an index that is behind, and a manipulated one |
+| 9 | **Search shows** titles or snippets without permission | permission filter in the query, checked again against PostgreSQL before results are returned; no totals or suggestions | built, M7 (ADR-026): text from files is shown only if it belongs to the current version (ADR-027); comparing fields (ADR-028) goes through the same two checks, and the API cannot read texts from PostgreSQL, only their state; tested with random organizations, an index that is behind, and a manipulated one |
 | 10 | **External link** leaks or is guessed | 256-bit random token stored only as a hash; expiry, password, OTP, revocation and access log; rate limit | planned, M8 |
 | 11 | **Retention or legal hold bypassed** | destruction only through one DMS service that checks holds in the same transaction; separate approval; OpenCloud's trash is not a safeguard | planned, M9 |
 | 12 | Destruction is **incomplete** | one file per version; certificate states when the last backup expires | file removal proven; certificate planned, M9 |

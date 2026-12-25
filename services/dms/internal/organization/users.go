@@ -66,6 +66,30 @@ func (s *Service) listUsers(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (s *Service) getUser(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r, "id")
+	if err != nil {
+		return err
+	}
+	var found user
+	err = s.read(r, func(c call) error {
+		rows, err := c.Query(c, `SELECT id, email, display_name, status, created_at FROM users WHERE tenant_id = $1 AND id = $2`, c.tenant, id)
+		if err != nil {
+			return err
+		}
+		found, err = pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[user])
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpapi.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, found)
+	return nil
+}
+
 // CleanEmail checks an email address and gives it the form in which it is stored.
 func CleanEmail(email string) (string, error) {
 	a, err := mail.ParseAddress(email)

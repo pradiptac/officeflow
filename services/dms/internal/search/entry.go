@@ -15,7 +15,7 @@ import (
 )
 
 // format is the meaning of the fields below. When it goes up, every entry is written again.
-const format = 2
+const format = 3
 
 // entry is what the index knows about a document: deployments/solr/documents/conf/schema.xml.
 type entry struct {
@@ -33,9 +33,11 @@ type entry struct {
 	Created        *time.Time  `json:"created,omitempty"`
 	Number         []string    `json:"number,omitempty"`
 	Title          string      `json:"title,omitempty"`
+	Labels         []string    `json:"labels,omitempty"`
 	Names          []string    `json:"names,omitempty"`
 	File           string      `json:"file,omitempty"`
 	Details        []string    `json:"details,omitempty"`
+	Values         []string    `json:"values,omitempty"`
 	Text           string      `json:"text,omitempty"`
 	Version        int         `json:"version,omitempty"` // the text is from this one
 }
@@ -47,8 +49,8 @@ func read(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, ids []uuid.UUID) ([]
 			ARRAY(SELECT x.tag_id FROM document_tags x WHERE x.tenant_id = d.tenant_id AND x.document_id = d.id ORDER BY x.tag_id),
 			coalesce((SELECT i.state FROM workflow_instances i WHERE i.tenant_id = d.tenant_id AND i.document_id = d.id ORDER BY i.id DESC LIMIT 1), ''),
 			f.media_type, d.created_at, d.number, d.title, d.description, v.name,
-			ARRAY(SELECT n.name FROM document_tags x JOIN tag_names n ON n.tenant_id = x.tenant_id AND n.tag_id = x.tag_id WHERE x.tenant_id = d.tenant_id AND x.document_id = d.id ORDER BY n.name)
-				|| ARRAY[coalesce(o.display_name, ''), coalesce(p.name, ''), coalesce(t.name, '')],
+			ARRAY(SELECT n.name FROM document_tags x JOIN tag_names n ON n.tenant_id = x.tenant_id AND n.tag_id = x.tag_id WHERE x.tenant_id = d.tenant_id AND x.document_id = d.id ORDER BY n.name),
+			ARRAY[coalesce(o.display_name, ''), coalesce(p.name, ''), coalesce(t.name, '')],
 			d.fields, w.definition, coalesce(x.text, ''), v.number
 		FROM search_entries e
 		JOIN documents d ON d.tenant_id = e.tenant_id AND d.id = e.document_id
@@ -70,7 +72,7 @@ func read(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, ids []uuid.UUID) ([]
 		var fields map[string]any
 		var definition *templates.Definition
 		if err := row.Scan(&e.ID, &e.Stamp, &e.Trash, &e.Owner, &e.Department, &e.Classification, &e.Template, &e.Tags, &e.Workflow,
-			&media, &e.Created, &number, &e.Title, &description, &e.File, &names, &fields, &definition, &e.Text, &e.Version); err != nil {
+			&media, &e.Created, &number, &e.Title, &description, &e.File, &e.Labels, &names, &fields, &definition, &e.Text, &e.Version); err != nil {
 			return e, err
 		}
 		*e.Created = e.Created.UTC()
@@ -88,6 +90,7 @@ func read(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, ids []uuid.UUID) ([]
 		}
 		if definition != nil {
 			e.Details = append(e.Details, values(definition.Fields, fields)...)
+			e.Values = exact(*e.Template, definition.Fields, fields)
 		}
 		return e, nil
 	})

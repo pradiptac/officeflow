@@ -40,6 +40,7 @@ export type Version = {
   size: number;
   media_type: string;
   preview: "image" | "pdf" | "text" | "";
+  text: { state: "waiting" | "read" | "nothing" | "failed"; problem: string; incomplete: boolean }; // whether the search knows it
   comment: string;
   created_by: { id: string; name: string };
   created_at: string;
@@ -66,6 +67,11 @@ export type Document = {
   can_edit: boolean;
   can_manage: boolean;
 };
+
+export type SearchResults = Page<"results", {
+  document: Document;
+  snippets: { in: "details" | "tags" | "file" | "content"; pieces: { text: string; hit: boolean }[] }[];
+}>;
 
 export type Named = { id: string; name: string };
 

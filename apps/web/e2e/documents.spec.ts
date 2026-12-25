@@ -1,42 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { deflateSync, crc32 } from "node:zlib";
-import { accept, choose, command, open, openItem, openTab, row, run } from "./helpers";
+import { accept, choose, open, openItem, openTab, pdf, png, prepare, row, run } from "./helpers";
 
 // The tenant of scripts/smoke.py: it has storage.
 const tenant = "smoke-a";
-
-/** A PDF with one line of text. */
-function pdf(text: string) {
-  const stream = `BT /F1 24 Tf 72 720 Td (${text}) Tj ET`;
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-  ];
-  let out = "%PDF-1.4\n";
-  const offsets = objects.map((object, i) => {
-    const at = out.length;
-    out += `${i + 1} 0 obj\n${object}\nendobj\n`;
-    return `${String(at).padStart(10, "0")} 00000 n \n`;
-  });
-  const start = out.length;
-  out += `xref\n0 6\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`;
-  return Buffer.from(out);
-}
-
-/** A picture of 40 x 30 grey points. */
-function png() {
-  const chunk = (type: string, data: Buffer) => {
-    const [length, body, sum] = [Buffer.alloc(4), Buffer.concat([Buffer.from(type), data]), Buffer.alloc(4)];
-    length.writeUInt32BE(data.length);
-    sum.writeUInt32BE(crc32(body));
-    return Buffer.concat([length, body, sum]);
-  };
-  const header = Buffer.from([0, 0, 0, 40, 0, 0, 0, 30, 8, 0, 0, 0, 0]);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.alloc(30 * 41, 90))), chunk("IEND", Buffer.alloc(0))]);
-}
 
 const file = (name: string, content: string | Buffer) => ({ name: `${run} ${name}`, mimeType: "application/octet-stream", buffer: Buffer.from(content) });
 const summary = (page: Page, text: string) => page.locator("summary").filter({ hasText: text });
@@ -50,7 +16,7 @@ const frameText = (frame: Locator) => frame.contentFrame().locator("body");
 test("documents from upload to trash", async ({ browser }) => {
   test.setTimeout(150_000);
   const [adaMail, bobMail, cleoMail, sales] = [`ada-${run}@smoke-a.example`, `bob-${run}@smoke-a.example`, `cleo-${run}@smoke-a.example`, `Sales ${run}`];
-  command("scripts/files.sh", "add", tenant, `Company ${tenant}`, adaMail);
+  await prepare(tenant, adaMail);
   const ada = await accept(browser, tenant, adaMail, "Ada");
   await openTab(ada, "People");
   for (const mail of [bobMail, cleoMail]) {

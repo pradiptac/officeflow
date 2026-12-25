@@ -542,7 +542,7 @@ task until the end of M7. If text recognition does not need it either, it should
 titles and values of all tenants, so its volume needs the same protection as the database.
 Backups of it are not needed. The tests need a real Solr: `scripts/test-services.sh`.
 
-## ADR-027: Text from files with Apache Tika — Proposed
+## ADR-027: Text from files with Apache Tika — Accepted (owner, 2026-12-25)
 **Decision.**
 - *What is read.* PDF, Office files (old and new, also OpenDocument), emails with their
   attachments, plain text, web pages, and pictures. Text in pictures and on scanned pages is
@@ -555,7 +555,8 @@ Backups of it are not needed. The tests need a real Solr: `scripts/test-services
   is sent to it. Every file is read in a process of its own that Tika can lose without harm to other files.
 - *Each version has its own text.* The worker sends a file to the reader after it is registered as
   a version, checks its SHA-256 on the way, and saves the text in the table `file_texts` in
-  PostgreSQL. Only the worker can read this table.
+  PostgreSQL. Only the worker can read this table. (Since M7, part C, the API can read the state of a text, for a
+  note on the document, but still not the text.)
 - *The search shows the current version only.* A new version hides the old text at once: the
   index knows from which version its text is, and the API compares this with PostgreSQL.
 - *Languages.* Each tenant chooses one to four of 50 languages for recognition. After a change,
@@ -581,3 +582,27 @@ systems, it can come back with a purpose.
   who may see a document.
 - Recognition makes mistakes, above all with bad scans and with handwriting.
 - Tika needs updates whenever holes are found in it; CI scans the image.
+
+## ADR-028: Comparing the values of fields — Proposed
+**Decision.**
+- *One template at a time.* A search can compare the fields of one template: numbers, amounts, dates and times from-to,
+  and choices, yes/no, people, departments, groups and documents by value. Texts are found with words.
+  All conditions must be met.
+- *One field in the index for all values.* Each value is a text made of template, field and value, for example
+  a number with leading zeros. Texts then have the same order as the values, and the index finds everything
+  between two of them exactly, also with decimal places.
+- *Old versions count.* A document keeps the version of its template. A condition may use a field or an option of
+  any published version; the page offers those of the newest one.
+- *The search is in the address* of the page, also its words. Going back, reloading, bookmarks and links to colleagues
+  work, and everyone sees only their own results. The DMS does not write these addresses to its logs.
+- *The reason is shown.* Below each result are the places with the words: description or field, file name, other word for a
+  tag, or the text of the file. No place is shown if the word is in the title, number, tag, department, owner or
+  template, because these are visible anyway.
+**Why.** A field in the index for every field of every template of every tenant would be tens of thousands, and Solr
+gets slow with that. Numbers in the usual form of Solr would be rounded, which is wrong for money.
+**Consequence.**
+- The index is written again once by itself after the update, while people go on searching. Until a document has its turn,
+  it is not found by its values.
+- If somebody changes the currency of a field in a new version, old and new amounts are compared as if they
+  were the same currency.
+- Search words are in the history of the browser. A proxy in front of the DMS must not log the query part of addresses.

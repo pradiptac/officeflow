@@ -434,6 +434,28 @@ func (f *Field) value(raw json.RawMessage) (any, error) {
 	return s, nil
 }
 
+// Operand checks a value that others are compared with. It can be outside of the limits, and
+// it can have more decimal places than the field. For a list it is one option.
+func (f *Field) Operand(raw json.RawMessage) (any, error) {
+	bare := *f
+	bare.Min, bare.Max = "", ""
+	if f.Type == "decimal" || f.Type == "currency" {
+		bare.Decimals = mostDecimals
+	}
+	if f.Type == "multi_select" { // one of the options
+		bare.Type = "select"
+	}
+	value, err := bare.value(raw)
+	if err != nil || !slices.Contains(references, f.Type) || value == nil {
+		return value, err
+	}
+	id, err := uuid.Parse(fmt.Sprint(value))
+	if err != nil {
+		return nil, httpapi.Invalid(f.Label + ": this is not a valid ID.")
+	}
+	return id.String(), nil
+}
+
 func (f *Field) regexp() (*regexp.Regexp, error) {
 	if f.Pattern == "" {
 		return nil, nil

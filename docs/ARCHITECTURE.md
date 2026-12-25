@@ -22,7 +22,6 @@ flowchart TB
     workers --> staging
     workers --> clamav[ClamAV]
     workers --> reader[Reader<br/>Tika and Tesseract]
-    nats[NATS, without a task so far]
   end
 
   api --> adapter[OpenCloud adapter]
@@ -33,7 +32,7 @@ flowchart TB
   ocb --> s3b[(Bucket B)]
 ```
 
-Only the reverse proxy is reachable from outside. OpenCloud, databases, NATS and Solr
+Only the reverse proxy is reachable from outside. OpenCloud, databases and Solr
 are on private networks.
 
 ## Who owns which data
@@ -46,7 +45,6 @@ are on private networks.
 | Solr | search index | rebuild from PostgreSQL |
 | Reader | nothing | not needed |
 | Valkey | cache, rate limits, short locks | starts empty |
-| NATS (DMS) | nothing so far (ADR-026) | not needed |
 | Staging bucket | uploads not yet accepted | user uploads again |
 
 ## Processes
@@ -130,7 +128,7 @@ sequenceDiagram
 ## Messages
 
 - `internal/notifications` writes a message and its row in the outbox `notification_emails` in the
-  transaction of the event (ADR-025). There is no NATS in between.
+  transaction of the event (ADR-025).
 - The worker connects to the mail server only if something is due, takes one email at a time for
   two minutes, and the tenants take turns. Before it sends, it checks again whether the message
   still matters and whether the person may see the document.
@@ -145,6 +143,11 @@ sequenceDiagram
   list for the filter in Solr. `TestAccessAgreesWithTheRules` compares both.
 - The API asks Solr for a page and reads these documents from PostgreSQL. While the index is
   behind, some fall out; then it asks for more until the page is full.
+- `POST /api/v1/search/advanced` also compares fields of one template. The index has their values as texts in one
+  field, `template.key.value`, written so that their order as texts is that of the values (ADR-028,
+  `internal/search/values.go`). A condition is checked against all published versions of the template.
+- The page `/search` keeps the whole search in its address, so "back", reloading and links work. The website sends it
+  to the API as a body.
 - `deployments/solr` holds the fields and settings. A change of their meaning needs a new
   `format` in `internal/search/entry.go`; then the worker writes all entries again.
 
@@ -156,6 +159,7 @@ sequenceDiagram
   the text. If the text of a current version changed, a trigger marks the document for the index.
 - The index entry says from which version its text is. The API shows places in the text only if this is still the current
   version in PostgreSQL.
+- The API can read the state of a text (waiting, read, nothing, failed), so that people see it on the document, but not the text.
 - `deployments/reader/config.json` holds the limits. The languages are listed twice, in `internal/texts/languages.go` and
   in the image; `TestRealReader` compares them.
 

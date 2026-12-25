@@ -55,7 +55,6 @@ services:
       <<: [*login, *files]
       DMS_DATABASE_URL: postgres://dms_app:${DMS_APP_PASSWORD:?run make dev}@postgres:5432/dms?sslmode=disable
       DMS_VALKEY_URL: redis://:${VALKEY_PASSWORD:?}@valkey:6379
-      DMS_NATS_URL: nats://${NATS_TOKEN:?}@nats:4222
       DMS_SOLR_URL: http://dms_search:${SOLR_SEARCH_PASSWORD:?run make dev}@solr:8983/solr
     networks: [frontend, data, files]
     stop_grace_period: 25s
@@ -169,15 +168,6 @@ services:
     networks: [data]
     healthcheck: { test: [CMD-SHELL, "valkey-cli ping | grep -q PONG"], interval: 5s, timeout: 3s, retries: 12 }
 
-  nats:
-    image: nats:2-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
-    restart: unless-stopped
-    command: [-c, /etc/nats/dms.conf]
-    environment: { NATS_TOKEN: "${NATS_TOKEN:?}" }
-    networks: [data]
-    volumes: ["nats:/data", "./deployments/nats/nats.conf:/etc/nats/dms.conf:ro"]
-    healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:8222/healthz"], interval: 5s, timeout: 3s, retries: 12 }
-
   # An index that can be made again from the database at any time: tenantctl reindex
   solr:
     <<: *hardened
@@ -245,6 +235,5 @@ networks:
 volumes:
   scan: # unpacked files during a scan
   postgres:
-  nats:
   solr:
   s3:

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { crc32, deflateSync } from "node:zlib";
 import { expect, type Browser, type Locator, type Page } from "@playwright/test";
 
 export const run = Date.now(); // new people and names each time, so the test can be repeated
@@ -9,6 +10,11 @@ export const address = (tenant: string) => `http://${tenant}.localhost:8080`;
 
 /** Runs a command in the root of the repository. */
 export const command = (program: string, ...args: string[]) => execFileSync(program, args, { cwd: "../..", stdio: "pipe" });
+
+/** Prepares a tenant with storage and invites an administrator. Another test may be preparing the same one at this moment. */
+export async function prepare(tenant: string, administrator: string) {
+  await expect(async () => void command("scripts/files.sh", "add", tenant, `Company ${tenant}`, administrator)).toPass({ timeout: 60_000 });
+}
 
 /** Waits for an email with this subject and returns its text. */
 export async function email(browser: Browser, to: string, subject: string): Promise<string> {
@@ -82,3 +88,37 @@ export const openTab = (page: Page, name: string) => open(page, tab(page, name),
 export const openItem = (page: Page, name: string) => open(page, page.getByRole("main").getByRole("link", { name, exact: true }), name);
 
 export const row = (page: Page, text: string) => page.getByRole("main").getByRole("listitem").filter({ hasText: text });
+
+/** A PDF with one line of text. */
+export function pdf(text: string) {
+  const stream = `BT /F1 24 Tf 72 720 Td (${text}) Tj ET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let out = "%PDF-1.4\n";
+  const offsets = objects.map((object, i) => {
+    const at = out.length;
+    out += `${i + 1} 0 obj\n${object}\nendobj\n`;
+    return `${String(at).padStart(10, "0")} 00000 n \n`;
+  });
+  const start = out.length;
+  out += `xref\n0 6\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`;
+  return Buffer.from(out);
+}
+
+/** A picture of 40 x 30 grey points. */
+export function png() {
+  const chunk = (type: string, data: Buffer) => {
+    const [length, body, sum] = [Buffer.alloc(4), Buffer.concat([Buffer.from(type), data]), Buffer.alloc(4)];
+    length.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, sum]);
+  };
+  const line = Buffer.concat([Buffer.from([0]), Buffer.alloc(40, 90)]); // not filtered
+  const header = Buffer.from([0, 0, 0, 40, 0, 0, 0, 30, 8, 0, 0, 0, 0]);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.concat(Array(30).fill(line)))), chunk("IEND", Buffer.alloc(0))]);
+}

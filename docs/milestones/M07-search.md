@@ -2,17 +2,17 @@
 
 | Acceptance criterion | State | Evidence |
 |---|---|---|
-| Search by name, ID, metadata and tag works | Done in the API | `TestSearch`, `make smoke`; pages follow in part C |
-| Search by extracted text works | Done in the API | `TestTextOfVersions`, `TestRealReader` with real files, `make smoke` with a scanned page |
-| Unauthorized results and snippets never leak | Done for parts A and B | `TestTheIndexNeverDecides`, `TestTextOfVersions`, `TestAccessAgreesWithTheRules` (index and database agree for random organizations), `make smoke` |
-| Failed indexing can be retried | Done for parts A and B | `TestIndexDuringFailures`, `TestIndexRepairsItself`, `TestReadingDuringFailures`, `TestReread`; `make smoke` stops Solr and the reader, and empties the index |
+| Search by name, ID, metadata and tag works | Done | `TestSearch`, `TestSearchByFields`, `make smoke`, `make e2e` |
+| Search by extracted text works | Done | `make e2e`, `TestTextOfVersions`, `TestRealReader` with real files, `make smoke` with a scanned page |
+| Unauthorized results and snippets never leak | Done | `TestTheIndexNeverDecides`, `TestTextOfVersions`, `TestAccessAgreesWithTheRules` (index and database agree for random organizations), `make smoke` |
+| Failed indexing can be retried | Done | `TestIndexDuringFailures`, `TestIndexRepairsItself`, `TestReadingDuringFailures`, `TestReread`; `make smoke` stops Solr and the reader, and empties the index |
 
 ## Parts
 | Part | Content | State |
 |---|---|---|
 | A | Index in Solr, search API with permissions and filters, outbox, repair, writing the index again (ADR-026) | Done |
 | B | Text from files, with text recognition (OCR) for scans, for every version, in a container without network access; choice of languages; snippets from the content (ADR-027) | Done |
-| C | Search pages, and advanced filters that also compare the values of fields (`POST /api/v1/search/advanced`); removing NATS, if ADR-027 is accepted | Next |
+| C | Search pages, and advanced filters that also compare the values of fields (`POST /api/v1/search/advanced`, ADR-028); a note on documents without searchable text; removing NATS | Done |
 
 ## Criteria for part B
 | Criterion | Evidence |
@@ -27,9 +27,13 @@ By hand: a reading process was killed in the middle of a file. Only this file go
 next one was read after 1.5 seconds.
 
 ## Criteria for part C
-- People find documents from every page, see why something was found, and can narrow it down.
-- Number, amount and date fields can be searched from–to, choices by value.
-- `make e2e` tests this in a real browser.
+| Criterion | Evidence |
+|---|---|
+| People find documents from every page, see why something was found, and can narrow it down | `make e2e` (`search.spec.ts`), `TestWhySomethingIsFound` |
+| Number, amount and date fields can be searched from-to, choices by value | `TestSearchByFields` with borders, negative numbers, old versions of a template and other tenants; `make e2e`, `make smoke` |
+| People see on a document that its text cannot be searched, and why | `TestReadingDuringFailures`, `make e2e`; `TestRolesOfAPIAndWorker` proves that the API cannot read the text itself |
+| Without the index the page explains it and everything else works | `make smoke` stops Solr |
+| Nothing needs NATS any more | `make smoke`, all health checks |
 
 ## Limits of part A
 - A change can be found after one to two seconds, because the index is updated afterwards.
@@ -46,9 +50,13 @@ next one was read after 1.5 seconds.
   large archive that is added at once can take days; new files come first.
 - Bad scans and handwriting give wrong or no words. Straight printed text works well.
 - Videos, archives and files above 200 MB are not read, and of a text only the first million characters.
-- Nobody but the operator sees yet that the text of a file could not be read. People can see it on the
-  document in part C.
 - With 50 results that each have a million characters, a search takes about a second.
+
+## Limits of part C
+- The page offers the fields and options of the newest version of a template, and only of templates that are switched
+  on. Older ones are found with words, or through the API.
+- Fields of several templates cannot be compared in one search.
+- No total number of results, no saved searches, and results cannot be exported.
 
 Measured on a development machine with 30,000 documents, for part A: a search takes 0.03 to 0.3 seconds, also
 for somebody with 30,000 single shares; writing the whole index takes 9 seconds.

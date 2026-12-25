@@ -8,6 +8,7 @@ import styles from "@/components/ui.module.css";
 import { load } from "@/lib/api";
 import { listPath, mayUpload } from "@/lib/documents";
 import { signedIn } from "@/lib/me";
+import { searchPath } from "@/lib/search";
 import { inTreeOrder } from "@/lib/tree";
 import type { Department, Document, Page, Template } from "@/lib/types";
 
@@ -79,7 +80,7 @@ export default async function Documents({ searchParams }: Props) {
             <button className={styles.quiet}>Search here</button>
           </form>
           {documents.length === 0 ? (
-            <p className={styles.empty}>{filtered ? <>Nothing here matches{q ? ` “${q}”` : " this choice"}. <Link href={listPath({ place })}>Show everything here</Link></> : where.empty}</p>
+            <p className={styles.empty}>{filtered ? <>Nothing here matches{q ? ` “${q}”` : " this choice"}. <Link href={listPath({ place })}>Show everything here</Link>{q && <> or <Link href={searchPath({ q })}>search everywhere, also inside files</Link></>}</> : where.empty}</p>
           ) : (
             <DocumentList
               documents={documents}

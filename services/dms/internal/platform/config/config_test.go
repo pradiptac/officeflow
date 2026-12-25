@@ -11,7 +11,6 @@ func valid(t *testing.T) {
 	t.Helper()
 	t.Setenv("DMS_DATABASE_URL", "postgres://dms_app:pw@db/dms")
 	t.Setenv("DMS_VALKEY_URL", "redis://:pw@valkey:6379")
-	t.Setenv("DMS_NATS_URL", "nats://token@nats:4222")
 	t.Setenv("DMS_SOLR_URL", "http://dms_search:pw@solr:8983/solr")
 	t.Setenv("DMS_BASE_URL", "https://dms.example")
 	t.Setenv("DMS_REALMS_URL", "https://auth.dms.example/realms/")
@@ -58,13 +57,13 @@ func TestSecretFromFile(t *testing.T) {
 func TestErrorsNameTheSettingButNotTheSecret(t *testing.T) {
 	valid(t)
 	t.Setenv("DMS_DATABASE_URL", "postgres://dms_app:topsecret@db:bad port/dms")
-	t.Setenv("DMS_NATS_URL", "http://topsecret@nats:4222")
+	t.Setenv("DMS_SOLR_URL", "ftp://dms_search:topsecret@solr:8983/solr")
 	t.Setenv("DMS_VALKEY_URL", "")
 	_, err := LoadAPI()
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	for _, want := range []string{"DMS_DATABASE_URL", "DMS_NATS_URL", "DMS_VALKEY_URL"} {
+	for _, want := range []string{"DMS_DATABASE_URL", "DMS_SOLR_URL", "DMS_VALKEY_URL"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %s", want)
 		}

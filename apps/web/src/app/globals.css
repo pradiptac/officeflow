@@ -12,6 +12,7 @@
   --tab: #cfd9e3;
   --sheet: #ffffff;
   --field: #6f7b8c;
+  --marker: #ffe58f;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -29,6 +30,7 @@
     --tab: #242d3a;
     --sheet: #1a212c;
     --field: #8592a5;
+    --marker: #5c4b12;
   }
 }
 

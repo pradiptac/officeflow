@@ -2,33 +2,28 @@ package search
 
 import (
 	"context"
-	"encoding/base64"
-	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/access"
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
-	"github.com/pradiptac/officeflow/services/dms/internal/identity"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
-	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
 
 const (
 	longest        = 5 * time.Second // that somebody waits
 	deepest        = 10000           // after so many results better words help more than another page
 	longestSnippet = 1000            // bytes
+	mostSnippets   = 2               // from one place
+	mostHits       = 3               // in one snippet
+	around         = 70              // characters before and after a hit
 	// Around the words that were found. People cannot type them.
 	hitStart, hitEnd = "\ue000", "\ue001"
 )
@@ -50,7 +45,10 @@ func New(db *postgres.DB, index *Index, keys *secret.Keys, log *slog.Logger) *Se
 
 // Routes returns the endpoints of this package. All need a session.
 func (s *Service) Routes() []httpapi.Route {
-	return []httpapi.Route{{Pattern: "GET /api/v1/search", Handler: s.search}}
+	return []httpapi.Route{
+		{Pattern: "GET /api/v1/search", Handler: s.search},
+		{Pattern: "POST /api/v1/search/advanced", Handler: s.advanced},
+	}
 }
 
 // Result is a document and where the words were found in it.
@@ -59,8 +57,9 @@ type Result struct {
 	Snippets []Snippet          `json:"snippets"`
 }
 
-// Snippet is a place in the "details", which are the description and the fields, or in the
-// "content" of the current version.
+// Snippet is a place in the "details", which are the description and the fields, in the
+// "content" of the current version, in the name of its "file", or in the name of one of its
+// "tags" or in another word for it.
 type Snippet struct {
 	In     string  `json:"in"`
 	Pieces []Piece `json:"pieces"`
@@ -70,54 +69,6 @@ type Snippet struct {
 type Piece struct {
 	Text string `json:"text"`
 	Hit  bool   `json:"hit"`
-}
-
-func (s *Service) search(w http.ResponseWriter, r *http.Request) error {
-	limit, sealed, err := httpapi.Page(r)
-	if err != nil {
-		return err
-	}
-	tenant, user := tenancy.From(r.Context()).ID, identity.From(r.Context()).UserID
-	// The cursor is a position in the index. It is encrypted because it also counts documents
-	// that this person must not know about.
-	purpose, start := "search "+user.String(), 0
-	if sealed != "" {
-		b, err := s.keys.Open([]byte(sealed), purpose)
-		if err == nil {
-			start, err = strconv.Atoi(string(b))
-		}
-		if err != nil {
-			return httpapi.Invalid("cursor is not valid.")
-		}
-	}
-	q := r.URL.Query().Get("q")
-	if utf8.RuneCountInString(q) > 500 {
-		return httpapi.Invalid("q can have up to 500 characters.")
-	}
-	terms := parse(q)
-	filters, err := filters(r, user)
-	if err != nil {
-		return err
-	}
-	order, err := order(r.URL.Query(), len(terms) > 0)
-	if err != nil {
-		return err
-	}
-
-	results, next := []Result{}, -1
-	if strings.TrimSpace(q) == "" || len(terms) > 0 {
-		ctx, cancel := context.WithTimeout(r.Context(), longest)
-		defer cancel()
-		if results, next, err = s.find(ctx, tenant, user, question(terms), filters, order, start, limit); err != nil {
-			return err
-		}
-	}
-	var cursor *string
-	if next >= 0 && next < deepest {
-		cursor = new(base64.RawURLEncoding.EncodeToString(s.keys.Seal(fmt.Appendf(nil, "%05d", next), purpose)))
-	}
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"results": results, "next_cursor": cursor})
-	return nil
 }
 
 // find asks the index and returns only what the database allows. next is the position of the
@@ -143,7 +94,7 @@ func (s *Service) find(ctx context.Context, tenant, user uuid.UUID, question any
 		var a answer
 		if err := s.index.call(ctx, "/select", object{
 			"query": question, "filter": filters, "sort": order, "offset": start, "limit": rows, "fields": "id,version",
-			"params": object{"hl": "true", "hl.method": "unified", "hl.fl": "details,text", "hl.snippets": "2", "hl.fragsize": "150", "hl.maxAnalyzedChars": "1100000",
+			"params": object{"hl": "true", "hl.method": "unified", "hl.fl": "details,text,labels,file", "hl.snippets": "4", "hl.fragsize": "150", "hl.maxAnalyzedChars": "1100000",
 				"f.text.hl.bs.type": "WORD", // texts from files often have no sentences
 				"hl.tag.pre":        hitStart, "hl.tag.post": hitEnd},
 		}, &a); err != nil {
@@ -169,17 +120,12 @@ func (s *Service) find(ctx context.Context, tenant, user uuid.UUID, question any
 			if len(results) == limit {
 				return results, start + i, nil
 			}
-			snippets, found := []Snippet{}, a.Highlighting[id.String()]
-			for _, text := range found.Details {
-				snippets = append(snippets, Snippet{"details", pieces(text)})
-			}
+			found := a.Highlighting[id.String()]
+			snippets := append([]Snippet{}, places("details", found.Details)...)
+			snippets = append(snippets, places("tags", found.Labels)...)
+			snippets = append(snippets, places("file", found.File)...)
 			if versions[i] == d.Version.Number { // a new version does not show the old text
-				for _, text := range found.Text {
-					if len(text) > longestSnippet { // one endless word
-						continue
-					}
-					snippets = append(snippets, Snippet{"content", pieces(text)})
-				}
+				snippets = append(snippets, places("content", found.Text)...)
 			}
 			results = append(results, Result{d, snippets})
 		}
@@ -189,6 +135,64 @@ func (s *Service) find(ctx context.Context, tenant, user uuid.UUID, question any
 		start += rows
 	}
 	return results, -1, nil
+}
+
+// places returns the first snippets that people can read.
+func places(in string, texts []string) (out []Snippet) {
+	for _, text := range texts {
+		found := pieces(text)
+		if in != "content" { // there the index cuts it, because it can be a million characters
+			found = shorten(found)
+		}
+		size := 0
+		for _, p := range found {
+			size += len(p.Text)
+		}
+		// The index also sends empty ones from between two values, and an endless word as a whole.
+		if size > 0 && size <= longestSnippet && len(out) < mostSnippets {
+			out = append(out, Snippet{in, found})
+		}
+	}
+	return out
+}
+
+// shorten leaves some words around the first hits. A field or a description can be long and
+// have no sentences.
+func shorten(in []Piece) (out []Piece) {
+	hits := 0
+	for i, p := range in {
+		r := []rune(p.Text)
+		first, last := i == 0, i == len(in)-1 || hits == mostHits
+		room := around
+		if !first && !last {
+			room = 2 * around
+		}
+		switch {
+		case p.Hit:
+			hits++
+		case len(r) > room:
+			before, after := string(r[:around]), string(r[len(r)-around:])
+			if n := strings.LastIndexByte(before, ' '); n > 0 {
+				before = before[:n]
+			}
+			if n := strings.IndexByte(after, ' '); n >= 0 && n < len(after)-1 {
+				after = after[n+1:]
+			}
+			switch {
+			case first:
+				p.Text = "… " + after
+			case last:
+				p.Text = before + " …"
+			default:
+				p.Text = before + " … " + after
+			}
+		}
+		out = append(out, p)
+		if last {
+			break
+		}
+	}
+	return out
 }
 
 // pieces takes a snippet apart at the marks of the index.
@@ -205,62 +209,4 @@ func pieces(snippet string) (out []Piece) {
 		snippet = after
 	}
 	return out
-}
-
-func order(q url.Values, words bool) (string, error) {
-	switch q.Get("sort") {
-	case "":
-		if words {
-			return "score desc, id desc", nil
-		}
-		return "id desc", nil
-	case "newest": // the IDs grow with time
-		return "id desc", nil
-	case "oldest":
-		return "id asc", nil
-	}
-	return "", httpapi.Invalid("sort must be newest or oldest.")
-}
-
-func filters(r *http.Request, me uuid.UUID) (out []any, err error) {
-	q := r.URL.Query()
-	for name, field := range map[string]string{"department": "department", "template": "template", "tag": "tags", "owner": "owner"} {
-		if name == "owner" && q.Get(name) == "me" {
-			out = append(out, equals(field, me.String()))
-			continue
-		}
-		id, err := httpapi.QueryID(r, name)
-		if err != nil {
-			return nil, err
-		}
-		if id != nil {
-			out = append(out, equals(field, id.String()))
-		}
-	}
-	for name, allowed := range map[string][]string{
-		"classification": {"internal", "confidential"},
-		"kind":           kinds,
-		"workflow":       {"running", "returned", "approved", "completed", "rejected", "cancelled"},
-	} {
-		v := q.Get(name)
-		if v == "" {
-			continue
-		}
-		if !slices.Contains(allowed, v) {
-			return nil, httpapi.Invalid(name + " must be one of: " + strings.Join(allowed, ", ") + ".")
-		}
-		out = append(out, equals(name, v))
-	}
-	for name, limits := range map[string][2]string{"created_from": {"[", " TO *]"}, "created_before": {"[* TO ", "}"}} {
-		v := q.Get(name)
-		if v == "" {
-			continue
-		}
-		at, err := time.Parse(time.RFC3339, v)
-		if err != nil {
-			return nil, httpapi.Invalid(name + " must be a time like 2026-12-31T00:00:00Z.")
-		}
-		out = append(out, "created:"+limits[0]+at.UTC().Format("2006-01-02T15:04:05Z")+limits[1])
-	}
-	return out, nil
 }

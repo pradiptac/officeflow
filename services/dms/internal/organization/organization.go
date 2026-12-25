@@ -47,6 +47,7 @@ func (s *Service) Routes() []httpapi.Route {
 	return []httpapi.Route{
 		{Pattern: "GET /api/v1/users", Handler: s.listUsers},
 		{Pattern: "POST /api/v1/users/invitations", Handler: s.invite},
+		{Pattern: "GET /api/v1/users/{id}", Handler: s.getUser},
 		{Pattern: "PATCH /api/v1/users/{id}", Handler: s.changeUser},
 
 		{Pattern: "GET /api/v1/departments", Handler: s.listDepartments},
