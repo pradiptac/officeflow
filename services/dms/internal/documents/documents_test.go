@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/access"
+	"github.com/pradiptac/officeflow/services/dms/internal/auditlog"
 	"github.com/pradiptac/officeflow/services/dms/internal/destruction"
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
@@ -75,7 +76,7 @@ func start(t *testing.T) *system {
 	s.shelf = &shelf{pictures: map[string]string{}}
 	pictures := pages.New(db, s.shelf, slog.New(slog.DiscardHandler))
 	s.routes = documents.New(db, content, pictures).Routes()
-	more := slices.Concat(templates.New(db).Routes(), workflows.New(db).Routes(), tags.New(db).Routes(), notifications.New(db).Routes(), retention.New(db).Routes(), destruction.New(db).Routes(), search.New(db, index, keys, slog.New(slog.DiscardHandler)).Routes(), organization.New(db, base, kc.RealmsURL(), keys, log).Routes(), links.New(db, content, pictures, base, keys).Routes())
+	more := slices.Concat(templates.New(db).Routes(), workflows.New(db).Routes(), tags.New(db).Routes(), notifications.New(db).Routes(), retention.New(db).Routes(), destruction.New(db).Routes(), auditlog.New(db, 5, 2).Routes(), search.New(db, index, keys, slog.New(slog.DiscardHandler)).Routes(), organization.New(db, base, kc.RealmsURL(), keys, log).Routes(), links.New(db, content, pictures, base, keys).Routes())
 	s.api = httpapi.NewHandler(log, users.Guard, slices.Concat(users.Routes(), s.routes, more))
 	return s
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/auditlog"
 	"github.com/pradiptac/officeflow/services/dms/internal/destruction"
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
@@ -90,7 +91,7 @@ func run() error {
 	org := organization.New(db, cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
 	uploads := files.New(db, area, files.NewPlatforms(cfg.RealmsURL, cfg.FileKeys), cfg.MaxUpload, log)
 	pictures := pages.New(db, area, log)
-	docs := slices.Concat(documents.New(db, uploads, pictures).Routes(), templates.New(db).Routes(), tags.New(db).Routes(), workflows.New(db).Routes(), notifications.New(db).Routes(), retention.New(db).Routes(), destruction.New(db).Routes(),
+	docs := slices.Concat(documents.New(db, uploads, pictures).Routes(), templates.New(db).Routes(), tags.New(db).Routes(), workflows.New(db).Routes(), notifications.New(db).Routes(), retention.New(db).Routes(), destruction.New(db).Routes(), auditlog.New(db, auditlog.Most, auditlog.PerRound).Routes(),
 		search.New(db, index, cfg.Keys, log).Routes(), links.New(db, uploads, pictures, cfg.BaseURL, cfg.FileKeys).Routes())
 	users := identity.New(db, tenancy.NewDirectory(db, cfg.BaseURL), cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
 	public := newServer(cfg.ListenAddr, httpapi.NewHandler(log, users.Guard, routes(monitor, users, org, uploads, docs)))

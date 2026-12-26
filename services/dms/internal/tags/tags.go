@@ -263,6 +263,7 @@ func departmentProblem(err error) error {
 }
 
 type row struct {
+	name       string
 	department *uuid.UUID
 	restricted bool
 	active     bool
@@ -270,8 +271,9 @@ type row struct {
 
 // tag locks a tag that the user may manage. Merged ones are gone for everybody.
 func (c call) tag(id uuid.UUID) (t row, err error) {
-	err = c.QueryRow(c, `SELECT department_id, restricted, active FROM tags WHERE tenant_id = $1 AND id = $2 AND merged_into IS NULL FOR UPDATE`, c.tenant, id).
-		Scan(&t.department, &t.restricted, &t.active)
+	err = c.QueryRow(c, `SELECT coalesce((SELECT name FROM tag_names n WHERE n.tenant_id = $1 AND n.tag_id = t.id AND n.main), ''), department_id, restricted, active
+		FROM tags t WHERE tenant_id = $1 AND id = $2 AND merged_into IS NULL FOR UPDATE`, c.tenant, id).
+		Scan(&t.name, &t.department, &t.restricted, &t.active)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, httpapi.ErrNotFound
 	}
@@ -352,13 +354,14 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) error {
 		if err := lock(c, c.Tx, "pg_advisory_xact_lock", c.tenant); err != nil {
 			return err
 		}
-		if _, err := c.tag(id); err != nil {
+		t, err := c.tag(id)
+		if err != nil {
 			return err
 		}
 		if _, err := c.Exec(c, `DELETE FROM tags WHERE tenant_id = $1 AND id = $2`, c.tenant, id); err != nil {
 			return err
 		}
-		return c.audit("tag.deleted", id, nil)
+		return c.audit("tag.deleted", id, map[string]any{"name": t.name})
 	})
 	if postgres.StillReferenced(err) {
 		return errInUse
@@ -409,7 +412,7 @@ func (s *Service) merge(w http.ResponseWriter, r *http.Request) error {
 				return err
 			}
 		}
-		return c.audit("tag.merged", id, map[string]any{"into": in.Into})
+		return c.audit("tag.merged", id, map[string]any{"name": found[id].name, "into": in.Into})
 	}))
 }
 

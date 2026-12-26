@@ -157,10 +157,11 @@ func (s *Service) deleteRole(w http.ResponseWriter, r *http.Request) error {
 		if err := c.builtIn(id); err != nil {
 			return err
 		}
-		if err := c.must(`DELETE FROM roles WHERE tenant_id = $1 AND id = $2`, id); err != nil {
+		var name string
+		if err := noRows(c.QueryRow(c, `DELETE FROM roles WHERE tenant_id = $1 AND id = $2 RETURNING name`, c.tenant, id).Scan(&name)); err != nil {
 			return err
 		}
-		return c.audit("role.deleted", "role", id, nil)
+		return c.audit("role.deleted", "role", id, map[string]any{"name": name})
 	})
 	if postgres.StillReferenced(err) {
 		return conflict("ROLE_IN_USE", "Somebody still has this role.")
@@ -280,16 +281,12 @@ func (s *Service) deleteGrant(w http.ResponseWriter, r *http.Request) error {
 		if err := c.require(access.ManageRoles); err != nil {
 			return err
 		}
-		var role uuid.UUID
-		rows, err := c.Query(c, `DELETE FROM role_grants WHERE tenant_id = $1 AND id = $2 RETURNING role_id`, c.tenant, id)
-		if err != nil {
+		var g grant
+		if err := noRows(c.QueryRow(c, `DELETE FROM role_grants WHERE tenant_id = $1 AND id = $2 RETURNING role_id, user_id, group_id, department_id, effect`, c.tenant, id).
+			Scan(&g.RoleID, &g.UserID, &g.GroupID, &g.DepartmentID, &g.Effect)); err != nil {
 			return err
 		}
-		role, err = pgx.CollectExactlyOneRow(rows, pgx.RowTo[uuid.UUID])
-		if err != nil {
-			return noRows(err)
-		}
-		return c.audit("role.revoked", "role", role, map[string]any{"grant_id": id})
+		return c.audit("role.revoked", "role", g.RoleID, map[string]any{"grant_id": id, "user_id": g.UserID, "group_id": g.GroupID, "department_id": g.DepartmentID, "effect": g.Effect})
 	})
 	return noContent(w, err)
 }

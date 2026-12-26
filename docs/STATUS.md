@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** M9, retention, archive and legal hold (`docs/milestones/M09-retention.md`)
+**Current milestone:** none; M10, administration of the platform, is next
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
@@ -8,7 +8,8 @@ M4, document registry and file explorer (`docs/milestones/M04-documents.md`);
 M5, templates and tags (`docs/milestones/M05-templates-and-tags.md`);
 M6, workflows (`docs/milestones/M06-workflows.md`);
 M7, search, OCR and processing (`docs/milestones/M07-search.md`);
-M8, sharing, external links and comments (`docs/milestones/M08-sharing.md`)
+M8, sharing, external links and comments (`docs/milestones/M08-sharing.md`);
+M9, retention, archive and legal hold (`docs/milestones/M09-retention.md`)
 **Last updated:** 2026-12-26
 
 ## Done in M1
@@ -146,11 +147,18 @@ M8, sharing, external links and comments (`docs/milestones/M08-sharing.md`)
 - Messages 30 days before a period ends, and about requests to destroy.
 - `409 CHANGED_MEANWHILE` in the API if something disappears while a request is running.
 
+## Done in M9, part C
+- The audit log can be searched and exported as a table (ADR-034): page "Audit log", also reached from every document,
+  `GET /api/v1/audit-events` and `/export`. New permission `audit.view`, only for administrators by default.
+- `internal/audit/actions.go` lists every action. A new one must be added there, in the OpenAPI file and in `apps/web/src/lib/audit.ts`;
+  tests fail otherwise.
+- Entries about deleted roles, groups, departments and tags now say their names, and those about roles that were taken away say from whom.
+
 ## Blockers
 - The backup lifetime (ADR-010) must be chosen before production use. The certificates need it as `DMS_BACKUP_DAYS`.
 
 ## Next smallest task
-After approval of ADR-033: M9 part C, searching and exporting the audit log.
+After approval of ADR-034: M10, administration of the platform, beginning with a plan of its parts.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

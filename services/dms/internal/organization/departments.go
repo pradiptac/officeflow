@@ -229,10 +229,11 @@ func (s *Service) deleteDepartment(w http.ResponseWriter, r *http.Request) error
 		if err := c.place(&id); err != nil {
 			return err
 		}
-		if err := c.must(`DELETE FROM departments WHERE tenant_id = $1 AND id = $2`, id); err != nil {
+		var name string
+		if err := noRows(c.QueryRow(c, `DELETE FROM departments WHERE tenant_id = $1 AND id = $2 RETURNING name`, c.tenant, id).Scan(&name)); err != nil {
 			return err
 		}
-		return c.audit("department.deleted", "department", id, nil)
+		return c.audit("department.deleted", "department", id, map[string]any{"name": name})
 	})
 	if postgres.StillReferenced(err) {
 		return conflict("DEPARTMENT_IN_USE", "Move or remove its documents (also those in the trash), departments, members, roles and tags first.")

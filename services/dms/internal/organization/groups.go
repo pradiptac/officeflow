@@ -126,10 +126,11 @@ func (s *Service) deleteGroup(w http.ResponseWriter, r *http.Request) error {
 		if err := c.requireForGroup(id); err != nil {
 			return err
 		}
-		if err := c.must(`DELETE FROM groups WHERE tenant_id = $1 AND id = $2`, id); err != nil {
+		var name string
+		if err := noRows(c.QueryRow(c, `DELETE FROM groups WHERE tenant_id = $1 AND id = $2 RETURNING name`, c.tenant, id).Scan(&name)); err != nil {
 			return err
 		}
-		return c.audit("group.deleted", "group", id, nil)
+		return c.audit("group.deleted", "group", id, map[string]any{"name": name})
 	})
 	if postgres.StillReferenced(err) {
 		return conflict("GROUP_IN_USE", "Remove the roles of this group first.")

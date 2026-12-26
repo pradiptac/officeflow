@@ -157,6 +157,19 @@ export type SearchResults = Page<"results", {
 
 export type Named = { id: string; name: string };
 
+export type AuditEvent = {
+  id: string;
+  occurred_at: string;
+  actor: { kind: "user" | "visitor" | "operator" | "system"; id: string | null; name: string };
+  action: string;
+  resource: { type: string; id: string };
+  document_id: string | null; // that it is about
+  can_open: boolean; // this document
+  outcome: "success" | "denied";
+  request_id: string;
+  details: Record<string, unknown> | null; // null: the reader may not know them
+};
+
 export type FieldType =
   | "text" | "textarea" | "number" | "decimal" | "currency" | "date" | "datetime"
   | "select" | "multi_select" | "checkbox" | "user" | "department" | "group" | "document";

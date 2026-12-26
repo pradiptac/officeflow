@@ -11,7 +11,7 @@
 |---|---|---|
 | A | Retention rules, archive, legal holds (ADR-032) | Done |
 | B | Reminders before a period ends; destruction with request, approval by a second person and certificate; emptying the trash (ADR-033) | Done |
-| C | Searching and exporting the audit log | Next |
+| C | Searching and exporting the audit log (ADR-034) | Done |
 
 ## Criteria for part A
 | Criterion | Evidence |
@@ -35,6 +35,21 @@
 | The API cannot destroy files | `TestContractDailyAccountHasFewRights` |
 | Requests of other tenants cannot be reached | `TestDestructionOfOthersIsOutOfReach`, `make smoke` |
 | Reminders come once for each end of a period, to the right people | `TestReminders` |
+
+## Criteria for part C
+| Criterion | Evidence |
+|---|---|
+| Only people with `audit.view` for the whole tenant see the log | `TestWhoSeesTheAuditLog`, `make smoke` |
+| Nobody learns a title, a legal hold or a reason from the log that they may not know | `TestWhoSeesTheAuditLog`, `TestExportOfTheAuditLog` |
+| Entries are found by time, person, action and document, also after the document was destroyed; pages miss nothing | `TestLookingThroughTheAuditLog`, `make smoke`, `make e2e` |
+| An export is complete or fails, is written into the log, and runs no formulas in a spreadsheet | `TestExportOfTheAuditLog`, `make e2e` |
+| Every action that is written can be looked for and has words on the page | every database test, `TestActionsMatchOpenAPI`, `audit.test.ts` |
+| The log of other tenants cannot be reached | `TestAuditLogOfOthersIsOutOfReach`, `make smoke` |
+
+## Limits of part C
+- There is no search for words in the details, and no total number of entries.
+- Entries from before part C about deleted roles, groups, departments and tags do not say their names.
+- See also the consequences of ADR-034.
 
 ## Limits of part B
 - Documents are chosen from the lists "Period over" and "Trash", up to 200 for each request.

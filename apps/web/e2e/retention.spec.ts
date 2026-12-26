@@ -52,6 +52,8 @@ test("retention rules, the archive and legal holds", async ({ browser }) => {
     await document(bob);
     await expect(bob.getByText("Kept until")).toBeVisible();
     await expect(tab(bob, "Retention")).toHaveCount(0);
+    await expect(tab(bob, "Audit log")).toHaveCount(0);
+    await expect(bob.getByRole("link", { name: "What happened with this document" })).toHaveCount(0);
     await expect(fold(bob, "Choose another rule")).toHaveCount(0);
   });
 

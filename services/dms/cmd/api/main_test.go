@@ -16,6 +16,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/audit"
+	"github.com/pradiptac/officeflow/services/dms/internal/auditlog"
 	"github.com/pradiptac/officeflow/services/dms/internal/destruction"
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
@@ -61,8 +63,36 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 	}
 }
 
+func TestActionsMatchOpenAPI(t *testing.T) {
+	raw, err := os.ReadFile("../../api/openapi/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Components struct {
+			Schemas struct {
+				AuditAction struct{ Enum []string } `yaml:"AuditAction"`
+			}
+		}
+	}
+	if err := yaml.Unmarshal(raw, &spec); err != nil {
+		t.Fatal(err)
+	}
+	var known []string
+	for _, g := range audit.Groups {
+		known = append(append(known, g.Name), g.Actions...)
+	}
+	if documented := spec.Components.Schemas.AuditAction.Enum; !slices.Equal(documented, known) {
+		t.Errorf("documented %v\nknown      %v", documented, known)
+	}
+	slices.Sort(known)
+	if len(slices.Compact(known)) != len(known) {
+		t.Error("an action is in two groups")
+	}
+}
+
 func allDocs() []httpapi.Route {
-	return slices.Concat((&documents.Service{}).Routes(), (&templates.Service{}).Routes(), (&tags.Service{}).Routes(), (&workflows.Service{}).Routes(), (&notifications.Service{}).Routes(), (&retention.Service{}).Routes(), (&destruction.Service{}).Routes(), (&search.Service{}).Routes(), (&links.Service{}).Routes())
+	return slices.Concat((&documents.Service{}).Routes(), (&templates.Service{}).Routes(), (&tags.Service{}).Routes(), (&workflows.Service{}).Routes(), (&notifications.Service{}).Routes(), (&retention.Service{}).Routes(), (&destruction.Service{}).Routes(), (&auditlog.Service{}).Routes(), (&search.Service{}).Routes(), (&links.Service{}).Routes())
 }
 
 func get(t *testing.T, h http.Handler, path string) (int, map[string]any) {

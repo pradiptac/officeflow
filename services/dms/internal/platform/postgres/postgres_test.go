@@ -283,7 +283,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 	d.Exec(t, `INSERT INTO sessions (id, tenant_id, user_id, token_hash, refresh_token, expires_at, next_check_at)
 		VALUES ($2, $1, $2, sha256('x'), 'x', now(), now())`, b.String(), user.String())
 	d.Exec(t, `INSERT INTO audit_logs (id, tenant_id, actor_kind, action, resource_type, resource_id, outcome, request_id)
-		VALUES ($2, $1, 'system', 'a', 'r', '1', 'success', '')`, b.String(), user.String())
+		VALUES ($2, $1, 'system', 'user.login', 'r', '1', 'success', '')`, b.String(), user.String())
 
 	for _, insert := range []string{
 		`INSERT INTO departments (id, tenant_id, name) VALUES ($2, $1, 'd')`,
@@ -508,7 +508,7 @@ func TestAuditLogCannotBeChanged(t *testing.T) {
 	db := d.App(t, 1)
 	for stmt, allowed := range map[string]bool{
 		`INSERT INTO audit_logs (id, tenant_id, actor_kind, action, resource_type, resource_id, outcome, request_id)
-			VALUES (gen_random_uuid(), current_tenant_id(), 'system', 'a', 'r', '1', 'success', '')`: true,
+			VALUES (gen_random_uuid(), current_tenant_id(), 'system', 'user.login', 'r', '1', 'success', '')`: true,
 		`UPDATE audit_logs SET action = 'x'`: false,
 		`DELETE FROM audit_logs`:             false,
 		`TRUNCATE audit_logs`:                false,

@@ -18,6 +18,7 @@ const names: Record<string, string> = {
   "legal_holds.manage": "Protect documents with legal holds, and release them. Only for the whole company",
   "documents.destroy": "Ask to destroy documents for good, and approve what others have asked for. Only for the whole company",
   "settings.manage": "Change how documents are numbered, and what links for people outside may do",
+  "audit.view": "Search and export the audit log: who did what and when. Only for the whole company",
   "storage.view": "See used storage, and the names of all infected and damaged files",
 };
 

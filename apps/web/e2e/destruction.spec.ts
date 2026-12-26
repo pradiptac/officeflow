@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { accept, choose, command, open, openItem, openTab, prepare, row, run } from "./helpers";
 
@@ -9,6 +10,7 @@ const sql = (query: string) => command("docker", "compose", "exec", "-T", "postg
 test("documents are destroyed after two people have agreed", async ({ browser }) => {
   test.setTimeout(240_000);
   const [oliveMail, omarMail] = [`olive-${run}@smoke-a.example`, `omar-${run}@smoke-a.example`];
+  let saved = ""; // where the document is that was not destroyed
   const [first, second] = [`${run} draft`, `${run} copy`];
   await prepare(tenant, oliveMail);
   const olive = await accept(browser, tenant, oliveMail, "Olive");
@@ -92,11 +94,37 @@ test("documents are destroyed after two people have agreed", async ({ browser })
     await expect(omar.getByRole("list", { name: `Versions of ${first}` })).toContainText("SHA-256");
     await find(olive, second);
     await expect(olive.getByRole("link", { name: "Download", exact: true })).toBeVisible();
+    saved = olive.url();
     await openTab(olive, "Documents");
     await olive.getByRole("navigation", { name: "Places" }).getByRole("link", { name: "Trash" }).click();
     await expect(olive.getByRole("heading", { name: "Trash" })).toBeVisible();
     await olive.getByLabel("Title or number").fill(first);
     await olive.getByRole("button", { name: "Search here" }).click();
     await expect(olive.getByText("Nothing here matches")).toBeVisible();
+  });
+
+  await test.step("the audit log tells the whole story", async () => {
+    await olive.goto(saved);
+    await open(olive, olive.getByRole("link", { name: "What happened with this document" }), "Audit log");
+    await expect(row(olive, "kept a document, because it may not be destroyed")).toContainText("Refused");
+    await expect(row(olive, "Omar").filter({ hasText: "approved the destruction of documents" })).toBeVisible();
+    await openTab(olive, "Audit log");
+    await expect(olive.getByLabel("Number of a document")).toHaveValue("");
+    await olive.getByLabel("What happened").selectOption("Destroyed a document");
+    await olive.getByRole("button", { name: "Apply" }).click();
+    const gone = row(olive, "destroyed a document").first();
+    await expect(gone).toContainText("The system");
+    await expect(row(olive, "approved the destruction")).toHaveCount(0);
+    await gone.getByText("Details").click();
+    await expect(gone.getByRole("definition").filter({ hasText: "Omar" })).toBeVisible();
+
+    const download = olive.waitForEvent("download");
+    await olive.getByRole("button", { name: "Export as a table" }).click();
+    expect((await download).suggestedFilename()).toMatch(/^audit-log-.*\.csv$/);
+    expect(readFileSync(await (await download).path(), "utf8")).toContain("document.destroyed");
+    await expect(olive.getByText("This was written into the audit log")).toBeVisible();
+    await olive.getByLabel("What happened").selectOption("Exported the audit log");
+    await olive.getByRole("button", { name: "Apply" }).click();
+    await expect(row(olive, "Olive").first()).toContainText("exported the audit log");
   });
 });

@@ -22,6 +22,7 @@ import { VersionForm } from "@/components/uploads";
 import { WorkflowChoice } from "@/components/workflow-choice";
 import { CancelWorkflow, GiveTask, InstanceMarks, WorkflowProgress } from "@/components/workflow-progress";
 import { load, loadAll, tryLoad } from "@/lib/api";
+import { auditPath } from "@/lib/audit";
 import { classifications, listPath } from "@/lib/documents";
 import { describeLink, linkProblems } from "@/lib/links";
 import { signedIn } from "@/lib/me";
@@ -425,6 +426,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
           )}
         </section>
       )}
+      {may("audit.view") && <p className={styles.after}><Link href={auditPath({ document: document.number })}>What happened with this document</Link></p>}
     </>
   );
 }

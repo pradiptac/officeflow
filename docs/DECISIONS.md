@@ -727,7 +727,7 @@ corrected when a law changes. Two permissions make it harder for one person to m
 - A department that is moved or gets another rule changes nothing for documents that already have one.
 - This is not storage that nobody can change (WORM). The protection is in the DMS, not in the object storage.
 
-## ADR-033: Destroying documents, and reminders — Proposed
+## ADR-033: Destroying documents, and reminders — Accepted (owner, 2026-12-26)
 **Decision.**
 - *Two people.* One asks for destruction and gives a reason, another one approves. Both need the new permission
   `documents.destroy`, which counts only for the whole tenant. Nobody approves their own request, also not administrators.
@@ -761,3 +761,28 @@ file without removing its content when its storage fails at the wrong moment (`d
 - PostgreSQL and Solr remove deleted text from their files on disk only when they tidy up. Nothing is overwritten
   on the disks themselves.
 - Existing tenants must be connected again once, so that they get the new account.
+
+## ADR-034: Who sees the audit log, and exporting it — Proposed
+**Decision.**
+- *Permission.* The audit log needs the new permission `audit.view`, which counts only for the whole tenant.
+  Administrators have it.
+- *Everybody with it sees who did what, when and with which document* — by its number, also if they cannot open the document.
+- *Contents follow the same rules as everywhere else.* The title and the details of an entry are shown only to people who
+  can open the document. Of a destroyed document they need `documents.destroy`, as for its certificate. Entries about legal holds need
+  `legal_holds.manage`, requests to destroy need `documents.destroy`, and findings in the storage need `storage.view`. Otherwise
+  the entry says that there is more, but not what.
+- *Finding something*: by time, person, kind of action, number of a document (also a destroyed one), and only what was refused.
+- *Export* as a table for spreadsheets (CSV), with the same filters and the same rules about contents. It has up to 100,000
+  entries; for more, people choose a shorter time. Every export is written into the log before it begins. Looking at
+  the log is not.
+- *Nothing is ever removed.* The log has no time limit for now. IP addresses are not recorded.
+**Why.** Somebody has to be able to check the administrators and everybody else, without this becoming a way to read
+confidential titles. Whether IP addresses may be kept, and how long a log about people must or may be kept, depends on the law and
+on the customer; this needs the legal review.
+**Consequence.**
+- The number of a document can show its department and year, so a reader of the log learns that much.
+- Who may read the log sees when colleagues work. Some countries ask for an agreement with the staff first.
+- An administrator can read all documents of the tenant, except where a role denies it, so for them little is hidden.
+- The application cannot change entries, but somebody with full access to the database still can. A chain of checksums or
+  copies outside of the database belong to M11.
+- The export is a normal file. Whoever has it can change it; it proves nothing by itself.

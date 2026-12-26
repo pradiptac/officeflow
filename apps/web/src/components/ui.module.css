@@ -672,6 +672,21 @@
   padding: 0.5rem 0 1.5rem;
 }
 
+.more {
+  flex-basis: 100%;
+}
+
+.more summary {
+  padding: 0.25rem 0;
+  color: var(--action);
+  cursor: pointer;
+}
+
+.more .parts {
+  padding: 0.25rem 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+
 .parts {
   color: var(--muted);
 }

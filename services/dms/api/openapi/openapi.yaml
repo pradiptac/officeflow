@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.20.0
+  version: 0.21.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -1633,6 +1633,56 @@ paths:
       responses:
         "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/audit-events:
+    get:
+      operationId: listAuditEvents
+      summary: What people and programs have done, the newest first
+      description: |
+        Needs audit.view for the whole tenant. Everybody with it sees who did what and when.
+        details is null if the user may not know more: about documents that they cannot see,
+        legal holds without legal_holds.manage, requests to destroy documents without
+        documents.destroy, and findings in the storage without storage.view.
+      parameters:
+        - { name: from, in: query, description: Not older, schema: { type: string, format: date-time } }
+        - { name: before, in: query, description: Older, schema: { type: string, format: date-time } }
+        - { name: actor, in: query, description: "ID of a person, or visitor, operator or system", schema: { type: string } }
+        - { name: action, in: query, description: "One action, or a group of them", schema: { $ref: "#/components/schemas/AuditAction" } }
+        - { name: outcome, in: query, schema: { enum: [success, denied] } }
+        - { name: document, in: query, description: "Number or ID of a document, also of a destroyed one. Finds its workflows and requests to destroy it too", schema: { type: string, maxLength: 200 } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, names, next_cursor]
+                properties:
+                  events: { type: array, items: { $ref: "#/components/schemas/AuditEvent" } }
+                  names: { type: object, description: "Names of the people and things whose IDs the events mention. Of documents that the user cannot see it is the number. Missing if the thing is gone or the user may not know it", additionalProperties: { type: string } }
+                  next_cursor: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/audit-events/export:
+    get:
+      operationId: exportAuditEvents
+      summary: The same as a table for spreadsheets
+      description: |
+        Needs audit.view for the whole tenant. The export itself is written into the audit log.
+        409 TOO_MANY_ENTRIES: more than 100,000. Names that begin like a formula get an
+        apostrophe in front. If something goes wrong on the way, the connection is cut, so
+        that the table does not look complete.
+      parameters:
+        - { name: from, in: query, description: Not older, schema: { type: string, format: date-time } }
+        - { name: before, in: query, description: Older, schema: { type: string, format: date-time } }
+        - { name: actor, in: query, description: "ID of a person, or visitor, operator or system", schema: { type: string } }
+        - { name: action, in: query, description: "One action, or a group of them", schema: { $ref: "#/components/schemas/AuditAction" } }
+        - { name: outcome, in: query, schema: { enum: [success, denied] } }
+        - { name: document, in: query, description: "Number or ID of a document, also of a destroyed one. Finds its workflows and requests to destroy it too", schema: { type: string, maxLength: 200 } }
+      responses:
+        "200": { description: "Text in UTF-8 with the names of the columns in the first line", content: { text/csv: { schema: { type: string } } } }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/destruction-requests:
     get:
       operationId: listDestructionRequests
@@ -2109,6 +2159,147 @@ components:
         released_by: { type: string }
         release_reason: { type: string }
         documents: { type: integer, description: "Also those that the user cannot see. If it was released, those that it protected until then" }
+    AuditAction:
+      description: Names without a dot are groups of actions
+      type: string
+      enum:
+        - access
+        - user.login
+        - user.logout
+        - user.session_ended
+        - people
+        - user.invited
+        - user.enabled
+        - user.disabled
+        - role.created
+        - role.changed
+        - role.deleted
+        - role.granted
+        - role.revoked
+        - group.created
+        - group.changed
+        - group.deleted
+        - group.member_added
+        - group.member_removed
+        - department.created
+        - department.changed
+        - department.deleted
+        - department.member_set
+        - department.member_removed
+        - absence.set
+        - absence.ended
+        - documents
+        - document.registered
+        - document.version_added
+        - document.changed
+        - document.trashed
+        - document.restored
+        - document.read
+        - document.previewed
+        - document.downloaded
+        - document.commented
+        - document.comment_removed
+        - sharing
+        - document.shared
+        - document.unshared
+        - external_link.created
+        - external_link.revoked
+        - external_link.opened
+        - external_link.read
+        - external_link.viewed
+        - external_link.downloaded
+        - workflows
+        - workflow.started
+        - workflow.step_started
+        - workflow.way_chosen
+        - workflow.waiting
+        - workflow.wait_over
+        - workflow.step_done
+        - workflow.task_approved
+        - workflow.task_reviewed
+        - workflow.task_rejected
+        - workflow.task_returned
+        - workflow.task_corrected
+        - workflow.sent_back
+        - workflow.overdue
+        - workflow.escalated
+        - workflow.reassigned
+        - workflow.person_added
+        - workflow.finished
+        - workflow.cancelled
+        - retention
+        - document.archived
+        - document.unarchived
+        - document.retention_set
+        - document.hold_placed
+        - document.hold_ended
+        - retention.rule_created
+        - retention.rule_changed
+        - retention.rule_given
+        - department.retention_set
+        - legal_hold.created
+        - legal_hold.released
+        - destruction
+        - destruction.requested
+        - destruction.approved
+        - destruction.rejected
+        - destruction.cancelled
+        - document.destruction_begun
+        - document.destruction_refused
+        - document.destroyed
+        - file.destruction_confirmed
+        - settings
+        - template.created
+        - template.changed
+        - template.published
+        - template.deleted
+        - workflow_template.created
+        - workflow_template.changed
+        - workflow_template.published
+        - workflow_template.deleted
+        - tag.created
+        - tag.changed
+        - tag.deleted
+        - tag.merged
+        - document_settings.changed
+        - external_link_settings.changed
+        - operation
+        - audit.exported
+        - file.stored
+        - upload.infected
+        - upload.unchecked
+        - upload.quarantine_ended
+        - storage.missing
+        - storage.changed
+        - storage.unknown
+        - files.connected
+        - files.limits_changed
+        - files.check_requested
+        - files.reread_requested
+        - search.reindex_requested
+        - tenant.created
+        - tenant.activated
+        - tenant.suspended
+    AuditEvent:
+      type: object
+      required: [id, occurred_at, actor, action, resource, document_id, can_open, outcome, request_id, details]
+      properties:
+        id: { type: string, format: uuid }
+        occurred_at: { type: string, format: date-time }
+        actor:
+          type: object
+          required: [kind, id, name]
+          properties:
+            kind: { enum: [user, visitor, operator, system], description: "visitor: somebody outside who uses a link. operator: a person who runs the platform. system: the DMS itself" }
+            id: { type: [string, "null"], format: uuid }
+            name: { type: string, description: Empty for everybody but users }
+        action: { type: string }
+        resource: { type: object, required: [type, id], properties: { type: { type: string }, id: { type: string } } }
+        document_id: { type: [string, "null"], description: "The document that it is about, if it is one" }
+        can_open: { type: boolean, description: Whether the user can open this document }
+        outcome: { enum: [success, denied] }
+        request_id: { type: string }
+        details: { type: [object, "null"], additionalProperties: true }
     DestructionRequest:
       type: object
       required: [id, reason, state, requested_by, requested_at, approved_by, approved_at, due_at, ended_by, ended_at, end_reason, documents, destroyed, kept, can_approve, can_cancel]

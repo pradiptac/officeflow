@@ -40,11 +40,12 @@ const (
 	ManageRetention   = "retention.manage"   // rules, the rule of a document, and taking documents out of the archive
 	ManageHolds       = "legal_holds.manage" // only counts for the whole tenant
 	DestroyDocuments  = "documents.destroy"  // ask for it, and approve what others ask for; only counts for the whole tenant
+	ViewAudit         = "audit.view"         // what everybody has done; only counts for the whole tenant
 	ViewStorage       = "storage.view"       // includes the names of infected and damaged files of everybody
 )
 
 // Permissions lists all of them.
-var Permissions = []string{ManageUsers, ManageDepartments, ManageGroups, ManageRoles, CreateDocuments, ViewDocuments, EditDocuments, ManageDocuments, ShareOutside, ManageTemplates, ManageTags, ManageWorkflows, ManageSettings, ManageRetention, ManageHolds, DestroyDocuments, ViewStorage}
+var Permissions = []string{ManageUsers, ManageDepartments, ManageGroups, ManageRoles, CreateDocuments, ViewDocuments, EditDocuments, ManageDocuments, ShareOutside, ManageTemplates, ManageTags, ManageWorkflows, ManageSettings, ManageRetention, ManageHolds, DestroyDocuments, ViewAudit, ViewStorage}
 
 // What the manager of a department may do there without a role.
 var managers = []string{ManageDepartments, CreateDocuments, ViewDocuments, EditDocuments, ManageDocuments, ManageTags}

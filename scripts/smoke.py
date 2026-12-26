@@ -4,7 +4,7 @@
 Usage: make smoke      (needs a running stack: make dev)
 Exit code is the number of failed checks. Stopped services are started again.
 """
-import hashlib, html, json, os, re, socket, subprocess, sys, time, uuid
+import csv, hashlib, html, io, json, os, re, socket, subprocess, sys, time, uuid
 import urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
@@ -673,6 +673,20 @@ end = time.time() + 20
 while (item := a.api("smoke-a", "GET", at)[1]["items"][0])["state"] != "destroyed" and time.time() < end:
     time.sleep(0.5)
 check(item["state"] == "destroyed" and item["versions"][0]["sha256"] == hashlib.sha256(b"destroy me").hexdigest(), "then it says what is gone", item)
+
+print("\n## Audit log")
+code, out = a.api("smoke-a", "GET", f"/audit-events?document={gone}")
+seen = [e["action"] for e in out["events"]]
+check(seen[:2] == ["document.destroyed", "document.destruction_begun"] and seen[-1] == "document.registered" and {"destruction.requested", "destruction.approved"} < set(seen), "it tells the whole story of a document that is gone", seen)
+number = out["names"][gone]
+check([e["id"] for e in a.api("smoke-a", "GET", "/audit-events?" + urllib.parse.urlencode({"document": number}))[1]["events"]] == [e["id"] for e in out["events"]], "also by its number", number)
+check(user.api("smoke-a", "GET", "/audit-events")[0] == 403 and user.api("smoke-a", "GET", "/audit-events/export")[0] == 403, "others may not look into it")
+check(b.api("smoke-b", "GET", f"/audit-events?document={gone}")[1]["events"] == [], "another tenant finds nothing there")
+a.open(f"http://smoke-a.{HOST}/api/v1/audit-events/export?action=document.destroyed&document={gone}")
+table = list(csv.reader(io.StringIO(a.body.lstrip("\ufeff"))))
+check(a.code == 200 and len(table) == 2 and table[1][4] == "document.destroyed" and number in table[1], "it can be taken along as a table", a.body[:500])
+out = a.api("smoke-a", "GET", "/audit-events?action=audit.exported&limit=1")[1]["events"][0]
+check(out["details"]["entries"] == 1 and out["actor"]["name"] == "Ada Smoke", "and that is written down too", out)
 
 print("\n## Quota and daily check")
 storage = lambda: a.api("smoke-a", "GET", "/storage")[1]

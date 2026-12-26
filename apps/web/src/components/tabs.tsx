@@ -17,6 +17,7 @@ const tabs: { href: string; label: string; needs?: string | string[] }[] = [
   { href: "/departments", label: "Departments" },
   { href: "/groups", label: "Groups" },
   { href: "/roles", label: "Roles", needs: "roles.manage" },
+  { href: "/audit", label: "Audit log", needs: "audit.view" },
   { href: "/storage", label: "Storage", needs: "storage.view" },
   { href: "/settings", label: "Settings", needs: "settings.manage" },
 ];

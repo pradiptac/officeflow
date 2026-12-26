@@ -12,6 +12,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib" // database/sql driver
 
+	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/migrations"
 )
@@ -55,7 +56,29 @@ func Migrated(t *testing.T) DB {
 	if _, err := migrations.Up(t.Context(), d.Owner); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { d.checkActions(t) })
 	return d
+}
+
+// checkActions makes sure that people can look for everything that was written into the audit log.
+func (d DB) checkActions(t *testing.T) {
+	rows, err := d.Owner.Query(`SELECT DISTINCT action FROM audit_logs`)
+	if err != nil { // the test has changed the schema
+		return
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var action string
+		if err := rows.Scan(&action); err != nil {
+			t.Error(err)
+		}
+		if audit.Actions(action) == nil {
+			t.Errorf("audit.Groups does not know %q", action)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Error(err)
+	}
 }
 
 // URL returns the address for a role. The test server uses one password for all roles.

@@ -95,7 +95,7 @@ export function SearchForm({ search, templates, names, children, ...places }: Pr
 }
 
 /** A day for the reader; the address has the moment when it begins or ends. */
-function DayInput({ label, value, after, onChange }: { label: string; value: string | undefined; after?: boolean; onChange: (moment: string) => void }) {
+export function DayInput({ label, value, after, onChange }: { label: string; value: string | undefined; after?: boolean; onChange: (moment: string) => void }) {
   const here = useHere();
   return (
     <label className={styles.field}>
