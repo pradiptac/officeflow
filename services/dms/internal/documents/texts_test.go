@@ -341,7 +341,7 @@ func TestReadingDuringFailures(t *testing.T) {
 	next(none, none) // later
 	s.oc.Fail = nil
 	for _, other := range []string{"another", "patien", "impatient"} {
-		s.oc.Files["oc-"+file] = other
+		s.oc.Files["space$acme!"+file] = other
 		now()
 		next(none, a.id)
 		is(file, "waiting 0")
@@ -349,7 +349,7 @@ func TestReadingDuringFailures(t *testing.T) {
 	if s.db.Count(t, `SELECT count(*) FROM file_texts WHERE text LIKE 'patien%' OR text IN ('another', 'impatient')`) != 0 {
 		t.Error("a changed file was accepted")
 	}
-	s.oc.Files["oc-"+file] = "patient"
+	s.oc.Files["space$acme!"+file] = "patient"
 	now()
 	next(none, a.id)
 	is(file, "read 0")

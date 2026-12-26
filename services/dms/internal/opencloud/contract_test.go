@@ -13,6 +13,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -29,6 +30,7 @@ type platform struct {
 	endpoint, space string
 	tokens          *keycloak.Tokens
 	daily, operator *opencloud.Client
+	destroyer       *opencloud.Client
 }
 
 func connect(t *testing.T, tenant string) platform {
@@ -52,6 +54,7 @@ func connect(t *testing.T, tenant string) platform {
 	}
 	p.tokens = keycloak.NewSignedTokens(cfg.RealmsURL, tenant, keycloak.FilesClient, cfg.FileKeys)
 	p.daily = opencloud.New(p.endpoint, p.tokens)
+	p.destroyer = opencloud.New(p.endpoint, keycloak.NewSignedTokens(cfg.RealmsURL, tenant, keycloak.DestroyClient, cfg.DestroyKeys))
 	p.operator = opencloud.New(p.endpoint, keycloak.NewPasswordTokens(cfg.RealmsURL, tenant, keycloak.SpacesClient, password))
 	return p
 }
@@ -159,6 +162,30 @@ func TestContractTrashAndPurge(t *testing.T) {
 	if err := p.operator.Purge(t.Context(), id); err != nil {
 		t.Errorf("the operator cannot destroy files: %v", err)
 	}
+
+	// The account that only destroys. It finds copies by the name that they had.
+	name := rand.Text()
+	id, err := p.daily.Put(t.Context(), p.space, "contract test", name, strings.NewReader("secret"), 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.read(t, id)
+	if err := p.destroyer.Trash(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	trash, err := p.destroyer.ListTrash(t.Context(), p.space)
+	if err != nil || !slices.Contains(trash, opencloud.Trashed{ID: id, Path: "contract test/" + name}) {
+		t.Errorf("trash: %+v, %v", trash, err)
+	}
+	if err := p.destroyer.Purge(t.Context(), id); err != nil {
+		t.Errorf("the account for destroying cannot destroy: %v", err)
+	}
+	if err := p.destroyer.Purge(t.Context(), id); !opencloud.HasStatus(err, http.StatusConflict) {
+		t.Errorf("destroyed twice: %v", err)
+	}
+	if trash, err := p.destroyer.ListTrash(t.Context(), p.space); err != nil || slices.ContainsFunc(trash, func(x opencloud.Trashed) bool { return x.ID == id }) {
+		t.Errorf("it is still in the trash: %v", err)
+	}
 }
 
 func TestContractDailyAccountHasFewRights(t *testing.T) {
@@ -169,6 +196,12 @@ func TestContractDailyAccountHasFewRights(t *testing.T) {
 	me, err := p.daily.Me(t.Context())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if id, err := p.destroyer.EnsureSpace(t.Context(), "contract "+rand.Text()); !opencloud.HasStatus(err, http.StatusForbidden) {
+		t.Errorf("the account for destroying created a space: %s, %v", id, err)
+	}
+	if err := p.daily.AddManager(t.Context(), p.space, me); !opencloud.HasStatus(err, http.StatusForbidden) {
+		t.Errorf("it can make itself a manager: %v", err)
 	}
 	if err := p.daily.AddEditor(t.Context(), p.space, me); !opencloud.HasStatus(err, http.StatusForbidden) {
 		t.Errorf("it can give access to others: %v", err)

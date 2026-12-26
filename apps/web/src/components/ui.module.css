@@ -1370,3 +1370,29 @@ button.node:hover strong {
 .byline span {
   color: var(--muted);
 }
+
+.box {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0.8125rem;
+  accent-color: var(--action);
+}
+
+.between {
+  margin-bottom: 1rem;
+}
+
+.certificate {
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.sums {
+  margin-top: 0.75rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9375rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

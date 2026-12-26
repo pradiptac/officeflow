@@ -343,3 +343,46 @@ func TestOneCheckAtATime(t *testing.T) {
 		t.Errorf("the slow one finished: %v", err)
 	}
 }
+
+// Files that are being destroyed or were destroyed a moment ago are no differences.
+func TestDailyCheckKnowsDestruction(t *testing.T) {
+	s := start(t)
+	p, w := s.tenant("acme"), s.worker(patient)
+	for i := range 4 {
+		p.upload(fmt.Sprint(i, ".txt"), fmt.Sprint("content ", i))
+	}
+	s.run(w)
+	tenant := p.tenant.String()
+	s.db.Exec(t, `UPDATE file_verifications SET verified_at = '-infinity'`)
+	s.db.Exec(t, `INSERT INTO destruction_requests (id, tenant_id, reason, requested_by) SELECT $1, $1, 'r', id FROM users WHERE tenant_id = $1 LIMIT 1`, tenant)
+	s.db.Exec(t, `INSERT INTO destruction_items (tenant_id, request_id, document_id, number, title, added_at) VALUES ($1, $1, $1, '1', 't', now())`, tenant)
+	s.db.Exec(t, `INSERT INTO file_destructions (tenant_id, file_id, request_id, document_id) SELECT $1, f.id, $1, $1 FROM files f JOIN uploads u ON u.file_id = f.id WHERE u.name <> '3.txt'`, tenant)
+	// The first is still there, the second is changed, and the third is gone already.
+	for id, content := range s.oc.Files {
+		switch content {
+		case "content 1":
+			s.oc.Files[id] = "x"
+		case "content 2":
+			delete(s.oc.Files, id)
+		}
+	}
+	p.compare(w)
+	if got := p.open(); got != "" {
+		t.Errorf("being destroyed: %s", got)
+	}
+	// The check has the list, and then the content and all that the DMS knows disappear.
+	s.oc.Lose = func(r *http.Request) int {
+		if r.Method == "PROPFIND" && strings.Contains(r.URL.Path, "/20") {
+			for _, table := range []string{"file_destructions", "storage_attempts", "uploads", "files"} {
+				s.db.Exec(t, `DELETE FROM `+table)
+			}
+			clear(s.oc.Files)
+		}
+		return 0
+	}
+	p.compare(w)
+	s.oc.Lose = nil
+	if got := p.open(); got != "" {
+		t.Errorf("destroyed meanwhile: %s", got)
+	}
+}

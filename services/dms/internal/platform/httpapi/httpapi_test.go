@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -31,6 +32,7 @@ func serve(t *testing.T, method, target string, headers ...string) (*httptest.Re
 		}},
 		{"GET /panic", Public, func(http.ResponseWriter, *http.Request) error { panic("boom") }},
 		{"GET /fails", Public, func(http.ResponseWriter, *http.Request) error { return errors.New("boom") }},
+		{"GET /gone", Public, func(http.ResponseWriter, *http.Request) error { return fmt.Errorf("save: %w", gone{}) }},
 		{Pattern: "GET /forgotten", Handler: func(http.ResponseWriter, *http.Request) error { panic("reached") }},
 	})
 	req := httptest.NewRequestWithContext(t.Context(), method, target, nil)
@@ -49,6 +51,12 @@ func serve(t *testing.T, method, target string, headers ...string) (*httptest.Re
 	return w, body.Error, logs.String()
 }
 
+// gone is what the database says if a row that is needed was deleted at the same moment.
+type gone struct{}
+
+func (gone) Error() string    { return "boom" }
+func (gone) SQLState() string { return "23503" }
+
 func TestRouting(t *testing.T) {
 	for _, tc := range []struct {
 		method, target string
@@ -60,6 +68,7 @@ func TestRouting(t *testing.T) {
 		{"GET", "/nothing", 404, "NOT_FOUND"},
 		{"GET", "/panic", 500, "INTERNAL_ERROR"},
 		{"GET", "/fails", 500, "INTERNAL_ERROR"},
+		{"GET", "/gone", 409, "CHANGED_MEANWHILE"},
 		{"GET", "/forgotten", 401, "NOT_LOGGED_IN"},
 	} {
 		w, e, _ := serve(t, tc.method, tc.target)

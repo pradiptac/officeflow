@@ -72,6 +72,8 @@ services:
     memswap_limit: 3g
     environment:
       <<: [*files, *mail]
+      DMS_DESTRUCTION_SECRET: ${DMS_DESTRUCTION_SECRET:?run make dev} # the API must not have it
+      DMS_BACKUP_DAYS: ${DMS_BACKUP_DAYS:-} # empty: certificates say that it is not known
       DMS_BASE_URL: http://localhost:8080
       DMS_REALMS_URL: http://auth.localhost:8080/realms
       DMS_WORKER_DATABASE_URL: postgres://dms_worker:${DMS_WORKER_PASSWORD:?run make dev}@postgres:5432/dms?sslmode=disable
@@ -133,6 +135,7 @@ services:
     environment:
       <<: [*login, *mail]
       DMS_FILES_SECRET: ${DMS_FILES_SECRET:?}
+      DMS_DESTRUCTION_SECRET: ${DMS_DESTRUCTION_SECRET:?}
       DMS_MIGRATION_DATABASE_URL: postgres://dms_owner:${DMS_OWNER_PASSWORD:?}@postgres:5432/dms?sslmode=disable
       DMS_KEYCLOAK_CLIENT: tenantctl
       DMS_KEYCLOAK_SECRET: ${KEYCLOAK_TENANTCTL_SECRET:?}

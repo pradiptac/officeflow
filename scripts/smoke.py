@@ -640,6 +640,40 @@ check((code, out["error"]["code"]) == (409, "ARCHIVED"), "after the hold the arc
 check(all(b.api("smoke-b", "GET", path)[0] == 404 for path in (f"/retention-policies/{rule['id']}", f"/legal-holds/{hold['id']}", f"/documents/{kept}/legal-holds")), "another tenant sees none of this")
 check(a.api("smoke-a", "DELETE", f"/documents/{kept}/archive")[0] == 204 and a.api("smoke-a", "DELETE", f"/documents/{kept}")[0] == 204, "taken out of the archive, it can go into the trash")
 
+print("\n## Destruction")
+old = settle(upload(b"destroy me", "old.txt"))
+gone = old["document_id"]
+code, role = a.api("smoke-a", "POST", "/roles", {"name": f"{MARK} records", "permissions": ["documents.destroy"]})
+a.api("smoke-a", "POST", "/role-grants", {"role_id": role["id"], "user_id": me, "effect": "allow"})
+a.api("smoke-a", "POST", f"/documents/{gone}/shares", {"user_id": me})
+code, rule = a.api("smoke-a", "POST", "/retention-policies", {"name": f"{MARK} day", "period": {"starts": "registered", "counts_from": "day", "amount": 1, "unit": "day"}})
+a.api("smoke-a", "PUT", f"/documents/{gone}/retention-policy", {"policy_id": rule["id"]})
+wish = {"document_ids": [gone], "reason": "Not needed any more"}
+code, out = a.api("smoke-a", "POST", "/destruction-requests", wish)
+check((code, out["error"]["code"]) == (409, "NOT_DESTROYABLE"), "nobody can ask for it before the period is over", out)
+sql(f"UPDATE documents SET created_at = now() - interval '3 days' WHERE id = '{gone}'")
+code, wanted = a.api("smoke-a", "POST", "/destruction-requests", wish)
+at = f"/destruction-requests/{wanted['id']}"
+code2, out = a.api("smoke-a", "POST", f"{at}/approve")
+check(code == 201 and (code2, out["error"]["code"]) == (403, "SAME_PERSON"), "whoever asks cannot approve", (wanted, out))
+check(b.api("smoke-b", "GET", at)[0] == 404 and b.api("smoke-b", "POST", f"{at}/approve")[0] == 404, "another tenant does not reach the request")
+code, out = user.api("smoke-a", "POST", f"{at}/approve")
+time.sleep(6)  # the worker looks every 5 seconds
+check(code == 200 and load(old) == (200, b"destroy me"), "after the approval of a second person it still waits", out)
+sql(f"UPDATE destruction_requests SET due_at = now() WHERE id = '{wanted['id']}'")
+left = lambda: sql(f"SELECT count(*) FROM files WHERE id = '{old['file_id']}'")
+end = time.time() + 90
+while left() != "0" and time.time() < end:
+    time.sleep(1)
+check(left() == "0" and load(old)[0] == 404, "when the time has come, document and file are destroyed", sql("SELECT * FROM file_destructions"))
+item = a.api("smoke-a", "GET", at)[1]["items"][0]
+check(item["state"] == "destroying" and item["document_id"] is None, "the certificate waits for all programs", item)
+sql(f"UPDATE destruction_items SET begun_at = now() - interval '4 minutes' WHERE request_id = '{wanted['id']}'")
+end = time.time() + 20
+while (item := a.api("smoke-a", "GET", at)[1]["items"][0])["state"] != "destroyed" and time.time() < end:
+    time.sleep(0.5)
+check(item["state"] == "destroyed" and item["versions"][0]["sha256"] == hashlib.sha256(b"destroy me").hexdigest(), "then it says what is gone", item)
+
 print("\n## Quota and daily check")
 storage = lambda: a.api("smoke-a", "GET", "/storage")[1]
 now = storage()
@@ -716,7 +750,7 @@ for name, u in (("scanner", unchecked), ("OpenCloud", early), ("object storage",
     check(same(u), f"no file is lost: {name}", u)
 check(same(first), "the first file is still unchanged")
 got = sql(f"SELECT count(*), count(DISTINCT file_id) FROM uploads WHERE name LIKE '{MARK}%' AND state = 'stored'")
-check(got == "14|14", "every file is registered exactly once", got)
+check(got == "14|14", "every file is registered exactly once, and the destroyed one is gone", got)
 got = sql("SELECT count(*) FROM files f LEFT JOIN uploads u ON u.file_id = f.id WHERE u.id IS NULL")
 check(got == "0", "no file is registered without its upload", got)
 docker("stop", FILES)

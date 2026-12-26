@@ -29,21 +29,32 @@ const (
 	Stuck    = "stuck"    // nobody was found for a step
 	Finished = "finished" // a workflow has ended
 	Comment  = "comment"  // somebody has written about a document
+
+	Ending            = "ending"             // periods of documents end soon, for those who look after retention
+	EndingOwn         = "ending_own"         // the same, for the owner
+	Destruction       = "destruction"        // somebody asks to destroy documents
+	DestructionAnswer = "destruction_answer" // what became of that
+	DestructionOwn    = "destruction_own"    // documents of the person will be destroyed
 )
 
-// About says what a message is about: a workflow or a comment. From is who gave somebody a
-// task, if a person did.
+// About says what a message is about: a workflow, a comment, or a request to destroy documents.
+// Without all of them it is about several documents. From is who gave somebody a task, or who
+// has asked or answered, if a person did.
 type About struct {
-	Document                            uuid.UUID
-	Instance, Step, Task, Comment, From *uuid.UUID
+	Document                                     uuid.UUID // zero: not a single one
+	Instance, Step, Task, Comment, From, Request *uuid.UUID
 }
 
 // Tell writes a message to each of the users, once, but not to the actor: whoever does
 // something sees it at once. About comments there is only one unread message for each person
 // and document. It stands for all that are written until it is read. For that the caller
-// has to lock the document.
+// has to lock the document. About ending periods there is also only one unread message.
 func Tell(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, actor *uuid.UUID, kind string, about About, users ...uuid.UUID) error {
 	var told []uuid.UUID
+	var document *uuid.UUID
+	if about.Document != (uuid.UUID{}) {
+		document = &about.Document
+	}
 	for _, user := range users {
 		if actor != nil && *actor == user || slices.Contains(told, user) {
 			continue
@@ -51,13 +62,14 @@ func Tell(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, actor *uuid.UUID, ki
 		told = append(told, user)
 		if _, err := tx.Exec(ctx, `
 			WITH message AS (
-				INSERT INTO notifications (id, tenant_id, user_id, kind, document_id, instance_id, step_id, task_id, from_user_id, comment_id)
-				SELECT $1::uuid, $2::uuid, $3::uuid, $4::text, $5::uuid, $6::uuid, $7::uuid, $8::uuid, $9::uuid, $10::uuid
-				WHERE $4 <> 'comment' OR NOT EXISTS (SELECT FROM notifications WHERE tenant_id = $2 AND user_id = $3 AND document_id = $5 AND kind = 'comment' AND read_at IS NULL)
+				INSERT INTO notifications (id, tenant_id, user_id, kind, document_id, instance_id, step_id, task_id, from_user_id, comment_id, request_id)
+				SELECT $1::uuid, $2::uuid, $3::uuid, $4::text, $5::uuid, $6::uuid, $7::uuid, $8::uuid, $9::uuid, $10::uuid, $11::uuid
+				WHERE $4 NOT IN ('comment', 'ending', 'ending_own')
+					OR NOT EXISTS (SELECT FROM notifications WHERE tenant_id = $2 AND user_id = $3 AND document_id IS NOT DISTINCT FROM $5 AND kind = $4 AND read_at IS NULL)
 				RETURNING tenant_id, id
 			)
 			INSERT INTO notification_emails (tenant_id, notification_id) SELECT tenant_id, id FROM message`,
-			uuid.NewV7(), tenant, user, kind, about.Document, about.Instance, about.Step, about.Task, about.From, about.Comment); err != nil {
+			uuid.NewV7(), tenant, user, kind, document, about.Instance, about.Step, about.Task, about.From, about.Comment, about.Request); err != nil {
 			return err
 		}
 	}
@@ -66,7 +78,8 @@ func Tell(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, actor *uuid.UUID, ki
 
 // joins finds what a message n is about now.
 const joins = ` LEFT JOIN workflow_instances i ON i.tenant_id = n.tenant_id AND i.id = n.instance_id
-	JOIN documents d ON d.tenant_id = n.tenant_id AND d.id = n.document_id
+	LEFT JOIN documents d ON d.tenant_id = n.tenant_id AND d.id = n.document_id
+	LEFT JOIN destruction_requests q ON q.tenant_id = n.tenant_id AND q.id = n.request_id
 	LEFT JOIN workflow_steps s ON s.tenant_id = n.tenant_id AND s.id = n.step_id
 	LEFT JOIN workflow_tasks k ON k.tenant_id = n.tenant_id AND k.id = n.task_id
 	CROSS JOIN LATERAL (
@@ -76,14 +89,18 @@ const joins = ` LEFT JOIN workflow_instances i ON i.tenant_id = n.tenant_id AND 
 	) c `
 
 // current tells whether a message still matters. Somebody else may have done it meanwhile.
-const current = `CASE n.kind WHEN 'finished' THEN true
+const current = `CASE WHEN n.kind IN ('finished', 'ending', 'ending_own', 'destruction_answer') THEN true
+	ELSE CASE n.kind WHEN 'destruction' THEN q.state = 'open'
+	WHEN 'destruction_own' THEN q.state = 'approved' AND EXISTS (SELECT FROM destruction_items x WHERE x.tenant_id = n.tenant_id AND x.request_id = n.request_id AND x.state = 'waiting')
 	WHEN 'comment' THEN c.written > 0
 	WHEN 'stuck' THEN s.state = 'active' AND s.missing > 0
 	WHEN 'overdue' THEN s.state = 'active' AND coalesce(k.state = 'open', true)
-	ELSE k.state = 'open' END`
+	ELSE k.state = 'open' END END`
 
-// visible returns the condition for messages whose document the user may still know about:
-// they can open it, or they look after its workflows and have to help.
+// visible returns the condition for messages that the user may still know everything about:
+// they can open the document, or they look after its workflows and have to help. A message
+// about no single document tells nothing about any; one about a request for destruction only
+// interests people who still have to do with that.
 func visible(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, args *[]any) (string, error) {
 	documents, err := access.Documents(ctx, tx, tenant, user, access.ViewDocuments)
 	if err != nil {
@@ -93,7 +110,16 @@ func visible(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, args *[]any
 	if err != nil {
 		return "", err
 	}
-	return `(` + documents.Where(args) + ` OR n.kind = 'stuck' AND ` + workflows.Granted(args) + `)`, nil
+	destroy, err := access.Can(ctx, tx, tenant, user, access.DestroyDocuments, nil)
+	if err != nil {
+		return "", err
+	}
+	requests := `false`
+	if destroy {
+		requests = `true`
+	}
+	return `CASE WHEN n.document_id IS NOT NULL THEN ` + documents.Where(args) + ` OR n.kind = 'stuck' AND ` + workflows.Granted(args) + `
+		WHEN n.kind IN ('destruction', 'destruction_answer') THEN ` + requests + ` ELSE true END`, nil
 }
 
 // Service answers requests about messages. Everybody only reaches their own.
@@ -150,9 +176,10 @@ type Message struct {
 	Unread    bool       `json:"unread"`
 	Current   bool       `json:"current"`     // false: it has been settled meanwhile
 	Document  *document  `json:"document"`    // null: the person can no longer see it
-	Instance  *uuid.UUID `json:"instance_id"` // null: it is about a comment
+	Instance  *uuid.UUID `json:"instance_id"` // null: it is not about a workflow
+	Request   *uuid.UUID `json:"request_id"`  // to destroy documents; null: the person has nothing to do with it any more
 	Workflow  string     `json:"workflow"`
-	State     string     `json:"state"` // of the workflow
+	State     string     `json:"state"` // of the workflow or the request
 	Step      string     `json:"step"`  // its name, or empty
 	DueAt     *time.Time `json:"due_at"`
 	Task      *task      `json:"task"`
@@ -194,7 +221,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		rows, err := c.Query(c, `SELECT n.id, n.kind, n.created_at, `+unread+`, `+current+`, `+may+`, d.id, d.number, d.title, i.id, coalesce(t.name, ''), coalesce(i.state, ''), coalesce(s.name, ''), s.due_at,
+		rows, err := c.Query(c, `SELECT n.id, n.kind, n.created_at, `+unread+`, `+current+`, `+may+`, d.id, coalesce(d.number, ''), coalesce(d.title, ''), i.id, n.request_id, coalesce(t.name, ''), coalesce(i.state, q.state, ''), coalesce(s.name, ''), s.due_at,
 				k.kind, coalesce(k.escalated, false), nullif(k.for_user_id, k.user_id), coalesce(nullif(f.display_name, ''), f.email, ''), g.id, coalesce(nullif(g.display_name, ''), g.email, ''), c.written
 			FROM notifications n`+joins+`
 			LEFT JOIN workflow_templates t ON t.tenant_id = i.tenant_id AND t.id = i.template_id
@@ -208,16 +235,21 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 		found, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (m Message, err error) {
 			var may bool
 			var d document
+			var about *uuid.UUID
 			var kind *string
 			var t task
 			var meantFor, from *uuid.UUID
 			var meantForName, fromName string
-			if err := row.Scan(&m.ID, &m.Kind, &m.CreatedAt, &m.Unread, &m.Current, &may, &d.ID, &d.Number, &d.Title, &m.Instance, &m.Workflow, &m.State, &m.Step, &m.DueAt,
+			if err := row.Scan(&m.ID, &m.Kind, &m.CreatedAt, &m.Unread, &m.Current, &may, &about, &d.Number, &d.Title, &m.Instance, &m.Request, &m.Workflow, &m.State, &m.Step, &m.DueAt,
 				&kind, &t.Escalated, &meantFor, &meantForName, &from, &fromName, &m.Comments); err != nil {
 				return m, err
 			}
-			if may {
+			if may && about != nil {
+				d.ID = *about
 				m.Document = &d
+			}
+			if !may || m.Kind == DestructionOwn { // the owner sees the documents, not the request
+				m.Request = nil
 			}
 			if kind != nil {
 				t.Kind = *kind

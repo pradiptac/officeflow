@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.19.0
+  version: 0.20.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -398,7 +398,8 @@ paths:
         - { name: tag, in: query, description: Only documents with this tag, schema: { type: string, format: uuid } }
         - { name: trash, in: query, description: "true: only documents in the trash that the user may restore", schema: { type: boolean, default: false } }
         - { name: archive, in: query, description: "true: only archived documents. Otherwise both", schema: { type: boolean, default: false } }
-        - { name: retention, in: query, description: "over: only documents whose retention period has ended", schema: { enum: [over] } }
+        - { name: retention, in: query, description: "over: only documents whose retention period has ended. ending: only those for which it ends within 30 days", schema: { enum: [over, ending] } }
+        - { name: destruction, in: query, description: "Also documents in the trash. planned: those that will be destroyed, because somebody has approved it. possible: those that one can ask for now; it needs documents.destroy for the whole tenant", schema: { enum: [possible, planned] } }
         - { name: retention_policy, in: query, description: Only documents with this retention rule, schema: { type: string, format: uuid } }
         - { name: hold, in: query, description: "Only documents of this legal hold, also those in the trash. Needs legal_holds.manage for the whole tenant", schema: { type: string, format: uuid } }
       responses:
@@ -1632,11 +1633,82 @@ paths:
       responses:
         "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/destruction-requests:
+    get:
+      operationId: listDestructionRequests
+      summary: Requests to destroy documents, the newest first
+      description: This and everything else about destruction needs documents.destroy for the whole tenant.
+      parameters:
+        - { name: show, in: query, description: "open: nobody has decided. planned: approved, and not all documents are destroyed. done: the rest, with the certificates", schema: { enum: [open, planned, done], default: open } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [requests, next_cursor], properties: { requests: { type: array, items: { $ref: "#/components/schemas/DestructionRequest" } }, next_cursor: { type: [string, "null"] } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: requestDestruction
+      summary: Ask for the destruction of documents
+      description: |
+        Another person must approve it. 409 NOT_DESTROYABLE: for one of the documents the
+        retention period is not over, or it has no retention rule and was not in the trash for
+        30 days, or a legal hold, a running workflow or a version on its way protects it. 409
+        ALREADY_REQUESTED: one is part of another request. GET /api/v1/documents?destruction=possible
+        lists the documents that can be named.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [document_ids, reason], properties: { document_ids: { type: array, minItems: 1, maxItems: 200, uniqueItems: true, items: { type: string, format: uuid } }, reason: { type: string, minLength: 1, maxLength: 2000 } } } } }
+      responses:
+        "201": { description: The request as it is now, content: { application/json: { schema: { $ref: "#/components/schemas/DestructionRequest" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/destruction-requests/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: getDestructionRequest
+      summary: A request with its documents, and the certificate of those that are destroyed
+      responses:
+        "200": { description: The request as it is now, content: { application/json: { schema: { $ref: "#/components/schemas/DestructionRequest" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/destruction-requests/{id}/approve:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: approveDestruction
+      summary: Approve the destruction
+      description: |
+        The documents are destroyed 7 days later, if nothing speaks against it then. What must
+        stay already now is taken out of the request; 409 NOTHING_TO_DESTROY if that is
+        everything. 403 SAME_PERSON: whoever has asked cannot approve. 403 NOT_VISIBLE: the
+        user does not have access to all documents.
+      responses:
+        "200": { description: The request as it is now, content: { application/json: { schema: { $ref: "#/components/schemas/DestructionRequest" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/destruction-requests/{id}/reject:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: rejectDestruction
+      summary: Reject the request
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses:
+        "200": { description: The request as it is now, content: { application/json: { schema: { $ref: "#/components/schemas/DestructionRequest" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/destruction-requests/{id}/cancel:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: cancelDestruction
+      summary: Withdraw a request, or stop an approved one
+      description: It reaches all documents whose destruction has not begun.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses:
+        "200": { description: The request as it is now, content: { application/json: { schema: { $ref: "#/components/schemas/DestructionRequest" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/notifications:
     get:
       operationId: listNotifications
       summary: My messages, the newest first
-      description: "About tasks, workflows and comments. Everybody only gets their own."
+      description: "About tasks, workflows, comments, retention periods and destruction. Everybody only gets their own."
       parameters:
         - { name: show, in: query, schema: { enum: [all, unread], default: all } }
         - { name: document, in: query, description: Only those about this document, schema: { type: string, format: uuid } }
@@ -1925,7 +1997,7 @@ components:
         created_at: { type: string, format: date-time }
     Document:
       type: object
-      required: [id, number, title, description, classification, department, owner, created_at, updated_at, deleted_at, archived_at, legal_hold, retention, revision, version, template, tags, workflow, can_download, can_comment, can_edit, can_manage, can_set_retention]
+      required: [id, number, title, description, classification, department, owner, created_at, updated_at, deleted_at, archived_at, legal_hold, retention, destruction, revision, version, template, tags, workflow, can_download, can_comment, can_edit, can_manage, can_set_retention]
       properties:
         id: { type: string, format: uuid }
         number: { type: string, description: Unique in the tenant and never changed or used again }
@@ -1956,6 +2028,13 @@ components:
             begins_on: { type: [string, "null"], format: date, description: "null: not yet, because it is not archived or the field is empty" }
             ends_on: { type: [string, "null"], format: date, description: The last day of the period }
             over: { type: boolean, description: Whether that day has passed. Nothing happens by itself then }
+        destruction:
+          type: [object, "null"]
+          description: Somebody has asked for its destruction, and nobody has rejected or stopped that
+          required: [requested_at, due_at]
+          properties:
+            requested_at: { type: string, format: date-time }
+            due_at: { type: [string, "null"], format: date-time, description: "It is not destroyed before. null: nobody has approved it yet" }
         revision: { type: integer }
         version: { $ref: "#/components/schemas/Version" }
         template:
@@ -2030,6 +2109,44 @@ components:
         released_by: { type: string }
         release_reason: { type: string }
         documents: { type: integer, description: "Also those that the user cannot see. If it was released, those that it protected until then" }
+    DestructionRequest:
+      type: object
+      required: [id, reason, state, requested_by, requested_at, approved_by, approved_at, due_at, ended_by, ended_at, end_reason, documents, destroyed, kept, can_approve, can_cancel]
+      properties:
+        id: { type: string, format: uuid }
+        reason: { type: string }
+        state: { enum: [open, approved, rejected, cancelled] }
+        requested_by: { $ref: "#/components/schemas/Person" }
+        requested_at: { type: string, format: date-time }
+        approved_by: { anyOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
+        approved_at: { type: [string, "null"], format: date-time }
+        due_at: { type: [string, "null"], format: date-time, description: Nothing is destroyed before }
+        ended_by: { anyOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }], description: Who has rejected or stopped it }
+        ended_at: { type: [string, "null"], format: date-time }
+        end_reason: { type: string }
+        documents: { type: integer }
+        destroyed: { type: integer }
+        kept: { type: integer }
+        can_approve: { type: boolean, description: "For a single request also whether the user can see all documents that are left" }
+        can_cancel: { type: boolean }
+        items: { type: array, items: { $ref: "#/components/schemas/DestructionItem" }, description: Only for a single request }
+    DestructionItem:
+      type: object
+      description: One document of the request. Once it is destroyed, this is its certificate, and all that is left of it apart from the audit log.
+      required: [document_id, number, title, added_at, state, problem, rule, kept_until, versions, begun_at, ended_at, backups_until]
+      properties:
+        document_id: { type: [string, "null"], format: uuid, description: "null: it is destroyed, or the user cannot see it. Then title is empty, except in a certificate" }
+        number: { type: string }
+        title: { type: string }
+        added_at: { type: string, format: date-time, description: When the document was registered }
+        state: { enum: [waiting, destroying, destroyed, kept] }
+        problem: { enum: ["", LEGAL_HOLD, IN_WORKFLOW, VERSION_PENDING, NOT_IN_TRASH, NOT_LONG_IN_TRASH, PERIOD_RUNNING, REJECTED, CANCELLED], description: "Why it was kept. While it is waiting: what speaks against it now" }
+        rule: { type: [string, "null"], description: The retention rule that it had }
+        kept_until: { type: [string, "null"], format: date, description: The last day of its period }
+        versions: { type: [array, "null"], items: { type: object, required: [number, size, sha256], properties: { number: { type: integer }, size: { type: integer }, sha256: { type: string } } }, description: Which files were destroyed }
+        begun_at: { type: [string, "null"], format: date-time, description: From then on nobody could stop it }
+        ended_at: { type: [string, "null"], format: date-time, description: When it was destroyed or kept }
+        backups_until: { type: [string, "null"], format: date, description: "Until then a backup can still contain it. null: the operator has not said how long backups are kept" }
     DocumentPage:
       type: object
       required: [documents, next_cursor]
@@ -2277,27 +2394,32 @@ components:
             can_return: { type: boolean }
     Notification:
       type: object
-      required: [id, kind, created_at, unread, current, document, instance_id, workflow, state, step, due_at, task, from, comments]
+      required: [id, kind, created_at, unread, current, document, instance_id, request_id, workflow, state, step, due_at, task, from, comments]
       properties:
         id: { type: string, format: uuid }
         kind:
-          enum: [task, overdue, stuck, finished, comment]
+          enum: [task, overdue, stuck, finished, comment, ending, ending_own, destruction, destruction_answer, destruction_own]
           description: |
             task: something to do. overdue: an answer is late, with task it is one's own.
             stuck: nobody was found for a step, and one can add somebody. finished: the
             workflow of a document that one owns or has sent on its way has ended. comment: others have written about a
             document that one owns or has written about. It stands for all comments until it is read.
+            ending: retention periods end within 30 days, for people who look after them.
+            ending_own: the same for documents that one owns. destruction: somebody asks to
+            destroy documents. destruction_answer: somebody has decided about a request that
+            one has made or approved. destruction_own: documents that one owns will be destroyed.
         created_at: { type: string, format: date-time }
         unread: { type: boolean, description: "Not read, and still current" }
         current: { type: boolean, description: "false: it has been settled meanwhile" }
         document:
-          description: "null: one can no longer see it"
+          description: "null: one can no longer see it, or it is not about a single one"
           oneOf:
             - { type: object, required: [id, number, title], properties: { id: { type: string, format: uuid }, number: { type: string }, title: { type: string } } }
             - { type: "null" }
-        instance_id: { type: [string, "null"], format: uuid, description: "null: about a comment. Then workflow and state are empty" }
+        instance_id: { type: [string, "null"], format: uuid, description: "null: not about a workflow" }
+        request_id: { type: [string, "null"], format: uuid, description: The request to destroy documents }
         workflow: { type: string }
-        state: { enum: ["", running, returned, approved, completed, rejected, cancelled], description: Of the workflow now }
+        state: { enum: ["", running, returned, approved, completed, rejected, cancelled, open], description: Of the workflow or the request now }
         step: { type: string, description: Its name, or empty }
         due_at: { type: [string, "null"], format: date-time }
         task:
@@ -2309,14 +2431,14 @@ components:
                 escalated: { type: boolean, description: Others have not answered in time }
                 for: { description: Whom one stands in for, oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
             - { type: "null" }
-        from: { description: "Who gave one the task, or wrote the first comment. null: the workflow", oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
+        from: { description: "Who gave one the task, wrote the first comment, or has asked or decided. null: the workflow", oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
         comments: { type: integer, description: "comment: how many were written until it was read, without removed ones" }
     NotificationSettings:
       type: object
       required: [email_tasks, email_results, email_comments]
       properties:
-        email_tasks: { type: boolean, description: "Something to do: task, overdue, stuck" }
-        email_results: { type: boolean, description: finished }
+        email_tasks: { type: boolean, description: "Something to do: task, overdue, stuck, ending, ending_own, destruction, destruction_own" }
+        email_results: { type: boolean, description: "finished, destruction_answer" }
         email_comments: { type: boolean, description: comment }
     Absence:
       type: object

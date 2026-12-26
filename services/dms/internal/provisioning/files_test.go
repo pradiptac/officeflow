@@ -40,6 +40,9 @@ func TestConnectFiles(t *testing.T) {
 		t.Errorf("%d audit entries", n)
 	}
 
+	if destroyer := k.Clients["acme/"+keycloak.DestroyClient]; destroyer["clientAuthenticatorType"] != "client-jwt" || !oc.Managers[keycloak.DestroyClient] || len(oc.Managers) != 1 {
+		t.Errorf("only one account may destroy files: %v, %v", oc.Managers, destroyer)
+	}
 	daily, operator := k.Clients["acme/"+keycloak.FilesClient], k.Clients["acme/"+keycloak.SpacesClient]
 	if daily["clientAuthenticatorType"] != "client-jwt" || operator["clientAuthenticatorType"] != "client-secret" {
 		t.Errorf("wrong logins: %v, %v", daily, operator)

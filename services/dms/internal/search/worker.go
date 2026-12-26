@@ -42,6 +42,11 @@ func NewWorker(db *postgres.DB, index *Index, log *slog.Logger) *Worker {
 // Check tells whether the index can be written.
 func (w *Worker) Check(ctx context.Context) error { return w.index.write(ctx, []entry{}) }
 
+// Remove takes documents out of the index at once.
+func (w *Worker) Remove(ctx context.Context, documents ...uuid.UUID) error {
+	return w.index.remove(ctx, documents)
+}
+
 // Run works until ctx ends.
 func (w *Worker) Run(ctx context.Context, every time.Duration) {
 	var both sync.WaitGroup

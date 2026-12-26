@@ -179,6 +179,8 @@ func (c *Client) TrashByName(ctx context.Context, space string, path ...string) 
 }
 
 // Purge destroys a file that is in the trash. The account for the daily work must not do this.
+// Only success means that the content is gone. After any other answer it can be there although
+// the trash does not list it any more, and asking again does not help then.
 func (c *Client) Purge(ctx context.Context, id string) error {
 	space, file, ok := strings.Cut(id, "!")
 	if !ok {
@@ -251,12 +253,25 @@ func (c *Client) EnsureSpace(ctx context.Context, name string) (string, error) {
 	return created.ID, err
 }
 
-const editor = "58c63c02-1d89-4572-916a-870abc5a1b7d" // "Can edit" for spaces: no purging, no members
+// Roles in a space. "Can manage" is the only one with which single files can be destroyed.
+const (
+	editor  = "58c63c02-1d89-4572-916a-870abc5a1b7d" // "Can edit" for spaces: no purging, no members
+	manager = "312c0871-5ef7-4b3a-85b6-0e4074c64049" // "Can manage"
+)
 
 // AddEditor lets an account read, write and trash files in the space.
 func (c *Client) AddEditor(ctx context.Context, space, account string) error {
+	return c.invite(ctx, space, account, editor)
+}
+
+// AddManager lets an account also destroy files.
+func (c *Client) AddManager(ctx context.Context, space, account string) error {
+	return c.invite(ctx, space, account, manager)
+}
+
+func (c *Client) invite(ctx context.Context, space, account, role string) error {
 	return c.graph(ctx, http.MethodPost, "/v1beta1/drives/"+url.PathEscape(space)+"/root/invite", map[string]any{
 		"recipients": []any{map[string]any{"objectId": account, "@libre.graph.recipient.type": "user"}},
-		"roles":      []string{editor},
+		"roles":      []string{role},
 	}, nil, http.StatusOK, http.StatusConflict) // conflict: has access already
 }

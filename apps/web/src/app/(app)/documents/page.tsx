@@ -23,6 +23,9 @@ const fixed: Record<string, { name: string; query: Record<string, string>; empty
   given: { name: "Shared by me", query: { shared: "by_me" }, empty: "You are not sharing any documents. Open one of your documents to share it." },
   outside: { name: "Shared by link", query: { shared: "outside" }, empty: "There is no link for people outside to any document that you manage." },
   archive: { name: "Archive", query: { archive: "true" }, empty: "There are no archived documents that you can see." },
+  ending: { name: "Period ends soon", query: { retention: "ending" }, empty: "There is no document that you can see whose retention period ends within 30 days." },
+  "my-ending": { name: "My documents whose period ends soon", query: { retention: "ending", owner: "me" }, empty: "There is no document of yours whose retention period ends within 30 days." },
+  "my-destruction": { name: "My documents that will be destroyed", query: { destruction: "planned", owner: "me" }, empty: "No document of yours will be destroyed." },
   over: { name: "Period over", query: { retention: "over" }, empty: "There is no document that you can see whose retention period is over." },
   trash: { name: "Trash", query: { trash: "true" }, empty: "There is nothing in the trash that you could restore." },
 };
@@ -62,6 +65,9 @@ export default async function Documents({ searchParams }: Props) {
             <p className={styles.place}>
               {tagName ? <>With the tag <strong>{tagName}</strong></> : "With one tag"}. <Link href={listPath({ place, q, template })}>Show all tags</Link>
             </p>
+          )}
+          {may("documents.destroy") && (place === "over" || place === "trash") && (
+            <p className={styles.place}>Nothing disappears from here by itself. <Link href="/retention/destruction/new">Ask for destruction</Link></p>
           )}
           <form className={styles.inlineForm} role="search">
             {tag && <input type="hidden" name="tag" value={tag} />}

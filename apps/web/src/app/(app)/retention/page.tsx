@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ApiForm } from "@/components/api-form";
 import { LocalDate } from "@/components/local-date";
 import { RuleForm } from "@/components/rule-form";
@@ -23,6 +24,10 @@ export default async function Retention({ searchParams }: Props) {
   const [{ may }, params] = await Promise.all([signedIn(), searchParams]);
   const allowed = views.filter((v) => may(v.needs));
   const view = allowed.find((v) => v.show === params.show) ?? allowed[0];
+  const destroys = may("documents.destroy");
+  if (!view && destroys) {
+    redirect("/retention/destruction");
+  }
   if (!view) {
     return (
       <>
@@ -36,12 +41,13 @@ export default async function Retention({ searchParams }: Props) {
       <h1>Retention</h1>
       <p className={styles.intro}>
         {view.show === "rules"
-          ? "Rules say how long documents are kept. When the time is over, the document is listed under Period over. Nothing is deleted by itself."
+          ? "Rules say how long documents are kept. When the time is over, the document is listed under Period over. Nothing is deleted by itself: somebody has to ask for destruction, and another person has to approve it."
           : "A legal hold protects documents, for example during a lawsuit. They cannot be deleted, and their details cannot be changed, until every hold on them has ended."}
       </p>
-      {allowed.length > 1 && (
+      {(allowed.length > 1 || destroys) && (
         <nav aria-label="What to show" className={styles.views}>
           {allowed.map((v) => <Link key={v.show} href={`/retention?show=${v.show}`} aria-current={v === view ? "page" : undefined}>{v.name}</Link>)}
+          {destroys && <Link href="/retention/destruction">Destruction</Link>}
         </nav>
       )}
       {view.show === "rules" ? <Rules /> : <Holds released={view.show === "released"} cursor={String(params.cursor ?? "")} />}

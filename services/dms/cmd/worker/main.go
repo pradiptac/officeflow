@@ -1,5 +1,6 @@
 // Command worker checks uploads for malware, moves them into storage, has their text read,
-// draws pages, keeps the time for workflows, sends emails, and keeps the search index up to date.
+// draws pages, keeps the time for workflows, sends emails, keeps the search index up to date, and destroys
+// documents whose destruction was approved.
 package main
 
 import (
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/clamav"
+	"github.com/pradiptac/officeflow/services/dms/internal/destruction"
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
@@ -99,6 +101,8 @@ func run() error {
 	others.Go(func() { indexer.Run(ctx, time.Second) })
 	others.Go(func() { texts.NewWorker(db, platforms, reader, texts.DefaultTimes, log).Run(ctx, cfg.Readers) })
 	others.Go(func() { render.NewWorker(db, platforms, area, render.DefaultTimes, cfg.Drawing, log).Run(ctx) })
+	destroyer := files.NewDestroyer(db, files.NewDestroyers(cfg.RealmsURL, cfg.DestroyKeys), log)
+	others.Go(func() { destruction.NewWorker(db, destroyer, indexer, cfg.BackupDays, log).Run(ctx, 5*time.Second) })
 	files.NewWorker(db, area, scanner, platforms, documents.Stored, files.DefaultTimes, log).Run(ctx, cfg.Parallel)
 	log.Info("stopping")
 	<-checked

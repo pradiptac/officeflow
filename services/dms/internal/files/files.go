@@ -35,6 +35,7 @@ const (
 // Platforms gives access to the OpenCloud of each tenant.
 type Platforms struct {
 	realmsURL string
+	account   string
 	keys      *secret.Keys
 	mu        sync.Mutex
 	clients   map[[2]string]*opencloud.Client
@@ -42,7 +43,13 @@ type Platforms struct {
 
 // NewPlatforms needs the keys made from DMS_FILES_SECRET.
 func NewPlatforms(realmsURL string, keys *secret.Keys) *Platforms {
-	return &Platforms{realmsURL: realmsURL, keys: keys, clients: map[[2]string]*opencloud.Client{}}
+	return &Platforms{realmsURL: realmsURL, account: keycloak.FilesClient, keys: keys, clients: map[[2]string]*opencloud.Client{}}
+}
+
+// NewDestroyers gives access with the account that can destroy files. It needs the keys made
+// from DMS_DESTRUCTION_SECRET, which only the worker has.
+func NewDestroyers(realmsURL string, keys *secret.Keys) *Platforms {
+	return &Platforms{realmsURL: realmsURL, account: keycloak.DestroyClient, keys: keys, clients: map[[2]string]*opencloud.Client{}}
 }
 
 // Open streams a stored file of a tenant.
@@ -56,7 +63,7 @@ func (p *Platforms) client(slug, endpoint string) *opencloud.Client {
 	defer p.mu.Unlock()
 	key := [2]string{slug, endpoint}
 	if p.clients[key] == nil {
-		p.clients[key] = opencloud.New(endpoint, keycloak.NewSignedTokens(p.realmsURL, slug, keycloak.FilesClient, p.keys))
+		p.clients[key] = opencloud.New(endpoint, keycloak.NewSignedTokens(p.realmsURL, slug, p.account, p.keys))
 	}
 	return p.clients[key]
 }

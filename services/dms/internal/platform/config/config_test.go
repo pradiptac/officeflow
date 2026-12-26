@@ -21,6 +21,7 @@ func valid(t *testing.T) {
 func files(t *testing.T) {
 	t.Helper()
 	t.Setenv("DMS_FILES_SECRET", strings.Repeat("f", 32))
+	t.Setenv("DMS_DESTRUCTION_SECRET", strings.Repeat("d", 32))
 	t.Setenv("DMS_STAGING_URL", "https://s3.example/staging")
 	t.Setenv("DMS_STAGING_ACCESS_KEY", "staging")
 	t.Setenv("DMS_STAGING_SECRET_KEY", "pw")
@@ -95,6 +96,12 @@ func TestToolNeedsItsOwnFileSecret(t *testing.T) {
 	if _, err := LoadTenantctl(); err != nil {
 		t.Error(err)
 	}
+	for _, other := range []string{"DMS_SECRET", "DMS_FILES_SECRET"} { // the API has both
+		t.Setenv("DMS_DESTRUCTION_SECRET", os.Getenv(other))
+		if _, err := LoadTenantctl(); err == nil || !strings.Contains(err.Error(), other) {
+			t.Errorf("the account that destroys files uses %s: %v", other, err)
+		}
+	}
 }
 
 func TestLoadWorker(t *testing.T) {
@@ -110,8 +117,17 @@ func TestLoadWorker(t *testing.T) {
 	if c, err := LoadWorker(); err != nil || c.Parallel != 4 || c.Readers != 2 || c.Drawing != 1 || c.ReaderURL != "http://reader:9998" || c.RealmsURL != "https://auth.dms.example/realms" || c.Mail != (Mail{Host: "mail.example", Port: "587", From: "dms@dms.example", StartTLS: true}) {
 		t.Errorf("%d %q %v", c.Parallel, c.RealmsURL, err)
 	}
+	if c, err := LoadWorker(); err != nil || c.BackupDays != nil {
+		t.Errorf("nobody has said how long backups are kept: %v, %v", c.BackupDays, err)
+	}
+	t.Run("backups", func(t *testing.T) {
+		t.Setenv("DMS_BACKUP_DAYS", "35")
+		if c, err := LoadWorker(); err != nil || c.BackupDays == nil || *c.BackupDays != 35 {
+			t.Error(c.BackupDays, err)
+		}
+	})
 	for name, value := range map[string]string{
-		"DMS_WORKER_PARALLEL": "0", "DMS_READER_PARALLEL": "17", "DMS_PAGES_PARALLEL": "9", "DMS_READER_URL": "", "DMS_CLAMAV_ADDR": "", "DMS_SOLR_URL": "", "DMS_STAGING_SECRET_KEY": "", "DMS_STAGING_URL": "http://s3.example/staging", "DMS_LOG_LEVEL": "loud",
+		"DMS_DESTRUCTION_SECRET": strings.Repeat("f", 32), "DMS_BACKUP_DAYS": "never", "DMS_WORKER_PARALLEL": "0", "DMS_READER_PARALLEL": "17", "DMS_PAGES_PARALLEL": "9", "DMS_READER_URL": "", "DMS_CLAMAV_ADDR": "", "DMS_SOLR_URL": "", "DMS_STAGING_SECRET_KEY": "", "DMS_STAGING_URL": "http://s3.example/staging", "DMS_LOG_LEVEL": "loud",
 		"DMS_BASE_URL": "http://dms.example", "DMS_SMTP_HOST": "", "DMS_SMTP_PORT": "x", "DMS_SMTP_FROM": "DMS <dms@dms.example>", "DMS_SMTP_STARTTLS": "false",
 	} {
 		t.Run(name, func(t *testing.T) {

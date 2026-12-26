@@ -93,7 +93,13 @@ func NewHandler(log *slog.Logger, guard Guard, routes []Route) http.Handler {
 				return
 			}
 			var problem *Problem
-			if !errors.As(err, &problem) {
+			if database, ok := errors.AsType[interface {
+				error
+				SQLState() string
+			}](err); ok && database.SQLState() == "23503" { // foreign_key_violation: a document was destroyed at this moment
+				log.WarnContext(r.Context(), "something was removed during a request", "request_id", RequestID(r.Context()), "error", err)
+				problem = &Problem{http.StatusConflict, "CHANGED_MEANWHILE", "Something that this needs was removed meanwhile. Load the page again."}
+			} else if !errors.As(err, &problem) {
 				log.ErrorContext(r.Context(), "request failed", "request_id", RequestID(r.Context()), "error", err)
 				problem = &Problem{http.StatusInternalServerError, "INTERNAL_ERROR", "Something went wrong."}
 			}

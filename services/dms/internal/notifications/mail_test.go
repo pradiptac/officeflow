@@ -82,7 +82,7 @@ func TestEmailIsWellFormed(t *testing.T) {
 
 func TestWords(t *testing.T) {
 	id := uuid.NewV7()
-	base := facts{number: "2026-1", title: "Lease", document: id, instance: id, tenant: "Acme", url: func(p string) string { return "https://acme.dms.example" + p }}
+	base := facts{number: "2026-1", title: "Lease", document: &id, about: &id, tenant: "Acme", url: func(p string) string { return "https://acme.dms.example" + p }}
 	for _, c := range []struct {
 		change        func(*facts)
 		subject, text string
@@ -93,6 +93,11 @@ func TestWords(t *testing.T) {
 		{func(f *facts) { f.kind, f.task = Task, "correct" }, "To correct: 2026-1 Lease", "sent back to you"},
 		{func(f *facts) { f.kind, f.task = Overdue, "approve" }, "Overdue, to approve: 2026-1 Lease", "This is overdue. Please approve"},
 		{func(f *facts) { f.kind = Overdue }, "Overdue: 2026-1 Lease", "An answer about this document is overdue"},
+		{func(f *facts) { f.kind, f.document = Ending, nil }, "Retention periods end soon", "https://acme.dms.example/documents?place=ending\r\n"},
+		{func(f *facts) { f.kind, f.document = EndingOwn, nil }, "Retention periods of your documents end soon", "/documents?place=my-ending"},
+		{func(f *facts) { f.kind, f.document = Destruction, nil }, "To approve: destroy documents", "https://acme.dms.example/retention/destruction/" + id.String()},
+		{func(f *facts) { f.kind, f.document, f.state = DestructionAnswer, nil, "rejected" }, "Rejected: destroy documents", "They stay."},
+		{func(f *facts) { f.kind, f.document, f.destroyed = DestructionOwn, nil, "3 January 2027" }, "Documents of yours will be destroyed", "not before 3 January 2027."},
 		{func(f *facts) { f.kind = Stuck }, "Nobody found: 2026-1 Lease", "https://acme.dms.example/workflows/" + id.String()},
 		{func(f *facts) { f.kind = Comment }, "New comment: 2026-1 Lease", "Somebody has written a comment"},
 		{func(f *facts) { f.kind, f.state = Finished, "rejected" }, "Rejected: 2026-1 Lease", "has ended: rejected.\r\n"},

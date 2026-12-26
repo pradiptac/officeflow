@@ -65,6 +65,32 @@ func (s *Service) Reread(ctx context.Context, slug string) (files int64, err err
 	})
 }
 
+// ConfirmDestroyed notes that an operator has made sure that the content of a file is gone,
+// after OpenCloud did not say so. Then the certificate of the document can be completed.
+func (s *Service) ConfirmDestroyed(ctx context.Context, slug, file string) error {
+	id, err := uuid.Parse(file)
+	if err != nil {
+		return errors.New("this is not the ID of a file")
+	}
+	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		var tenant uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT x.tenant_id FROM file_destructions x JOIN tenants t ON t.id = x.tenant_id WHERE t.slug = $1 AND x.file_id = $2 AND x.next_try_at = 'infinity'`, slug, id).Scan(&tenant)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("tenant %s has no such file that waits for this", slug)
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenant.String()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT forget_file($1)`, id); err != nil {
+			return err
+		}
+		return audit.Write(ctx, tx, audit.Event{Tenant: tenant, Actor: audit.Operator, Action: "file.destruction_confirmed", ResourceType: "file", ResourceID: id.String()})
+	})
+}
+
 func (s *Service) changePlatform(ctx context.Context, slug, action string, details map[string]any, set string, args ...any) error {
 	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		var tenant uuid.UUID

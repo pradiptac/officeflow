@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
-import { news, place } from "./messages";
+import { news, place, subject } from "./messages";
 import type { Message } from "./types";
 
 const message = (change: Partial<Message>): Message => ({
-  id: "m", kind: "task", created_at: "", unread: true, current: true, document: { id: "d", number: "1", title: "Lease" }, instance_id: "i", workflow: "Release", state: "running", step: "Legal check", due_at: null,
+  id: "m", kind: "task", created_at: "", unread: true, current: true, document: { id: "d", number: "1", title: "Lease" }, instance_id: "i", request_id: null, workflow: "Release", state: "running", step: "Legal check", due_at: null,
   task: { kind: "approve", escalated: false, for: null }, from: null, comments: 0, ...change,
 });
 
@@ -32,4 +32,22 @@ it("leads to where something can be done", () => {
   expect(place(message({ kind: "stuck" }))).toBe("/workflows/i");
   expect(place(message({ kind: "comment" }))).toBe("/documents/d#comments");
   expect(place(message({ document: null }))).toBeNull();
+});
+
+it("speaks about several documents without naming them", () => {
+  const ada = { id: "u", name: "Ada" };
+  const several = (change: Partial<Message>) => {
+    const m = message({ document: null, instance_id: null, workflow: "", state: "", step: "", task: null, ...change });
+    return [subject(m), news(m), place(m)];
+  };
+  expect(subject(message({}))).toBe("Lease");
+  expect(subject(message({ document: null }))).toBe("A document that you can no longer see");
+  expect(several({ kind: "ending" })).toEqual(["Retention periods that end soon", "Nothing is deleted by itself. Look at them in time", "/documents?place=ending"]);
+  expect(several({ kind: "ending_own" })[2]).toBe("/documents?place=my-ending");
+  expect(several({ kind: "destruction", request_id: "q", state: "open", from: ada })).toEqual(["Request to destroy documents", "Ada asks for approval", "/retention/destruction/q"]);
+  expect(several({ kind: "destruction", request_id: "q", state: "approved", current: false })[1]).toBe("Somebody asked for approval (settled)");
+  expect(several({ kind: "destruction_answer", request_id: "q", state: "cancelled", from: ada })).toEqual(["Request to destroy documents", "Stopped by Ada", "/retention/destruction/q"]);
+  expect(several({ kind: "destruction_answer", state: "approved" })).toEqual(["Request to destroy documents", "Approved", null]);
+  expect(several({ kind: "destruction_own" })).toEqual(["Your documents that will be destroyed", "Somebody has approved it. Say in time if one of them is still needed", "/documents?place=my-destruction"]);
+  expect(several({ kind: "destruction_own", current: false })[1]).toBe("Settled");
 });

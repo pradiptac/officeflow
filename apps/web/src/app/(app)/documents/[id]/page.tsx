@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ApiButton, ApiForm } from "@/components/api-form";
 import { Comments } from "@/components/comments";
+import { DestructionNotice } from "@/components/destruction";
 import { DocumentFields, DocumentTags } from "@/components/document-fields";
 import { FieldValue } from "@/components/field-value";
 import { Fold } from "@/components/fold";
@@ -57,6 +58,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
         <p className={styles.intro}>
           {document.number} is in the trash since <LocalDate value={document.deleted_at} />. To open or change it, restore it first.
         </p>
+        <DestructionNotice document={document} />
         <div className={styles.actions}>
           <ApiButton method="POST" path={`${path}/restore`} label="Restore" about={title} />
         </div>
@@ -111,6 +113,8 @@ export default async function DocumentPage({ params, searchParams }: Props) {
 
       {archived && <p className={styles.intro}>In the archive since <LocalDate value={document.archived_at!} />. Everybody who could see it still can, but nobody can edit it.</p>}
       {document.legal_hold && <p className={styles.intro}>Under a legal hold. It cannot be deleted, and its details cannot be changed.</p>}
+
+      <DestructionNotice document={document} />
 
       {tasks.map((t) => (
         <section key={t.id} className={styles.task} aria-label={request(t)}>
@@ -305,7 +309,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
         <section className={styles.section} aria-labelledby="keeping">
           <h2 id="keeping">Archive and retention</h2>
           <p className={`${styles.intro} ${styles.before}`}>
-            {retention ? <>The rule <strong>{retention.name}</strong> says how long this document is kept. When the time is over, it is not deleted by itself.</> : "No rule says how long this document is kept."}
+            {retention ? <>The rule <strong>{retention.name}</strong> says how long this document is kept. When the time is over, it is not deleted by itself. Then somebody can ask to destroy it, and another person has to approve that.</> : "No rule says how long this document is kept."}
           </p>
           {holds.length > 0 && (
             <ul className={styles.list} aria-label="Legal holds">

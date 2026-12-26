@@ -156,7 +156,8 @@ func nextNumber(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, department, te
 		// After a change of the format two series can meet, as "#-000001" and "000001-#" do.
 		var taken bool
 		number := numbered(series, last)
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM documents WHERE tenant_id = $1 AND number = $2)`, tenant, number).Scan(&taken); err != nil || !taken {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM documents WHERE tenant_id = $1 AND number = $2)
+			OR EXISTS (SELECT FROM destruction_items WHERE tenant_id = $1 AND number = $2 AND state IN ('destroying', 'destroyed'))`, tenant, number).Scan(&taken); err != nil || !taken {
 			return number, err
 		}
 	}

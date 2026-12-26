@@ -49,6 +49,9 @@ func TestProblems(t *testing.T) {
 	db.Exec(t, `UPDATE file_texts SET next_try_at = now() - interval '2 hours' WHERE state = 'waiting'`)
 	db.Exec(t, `INSERT INTO file_pages (tenant_id, file_id, state, problem, finished_at, requested_at) SELECT $1, file_id, CASE n WHEN 3 THEN 'waiting' ELSE 'failed' END, CASE n WHEN 1 THEN 'DRAWING_STOPPED' WHEN 2 THEN 'HAS_PASSWORD' ELSE '' END, now(), now() - interval '2 hours'
 		FROM (SELECT file_id, row_number() OVER (ORDER BY file_id = $1 DESC) AS n FROM document_versions) v`, id)
+	db.Exec(t, `WITH second AS (INSERT INTO users (id, tenant_id, email) VALUES (gen_random_uuid(), $1, 'b@example.org') RETURNING id) INSERT INTO destruction_requests (id, tenant_id, reason, requested_by, approved_by, approved_at, state, due_at) VALUES ($1, $1, 'r', $1, (SELECT id FROM second), now(), 'approved', now() - interval '2 days')`, id)
+	db.Exec(t, `INSERT INTO destruction_items (tenant_id, request_id, document_id, number, title, added_at, state, begun_at) VALUES ($1, $1, $1, '2026/7', 'secret title', now(), 'destroying', now()), ($1, $1, gen_random_uuid(), '2026/8', 't', now(), 'waiting', NULL)`, id)
+	db.Exec(t, `INSERT INTO file_destructions (tenant_id, file_id, request_id, document_id, attempts, next_try_at, problem) SELECT $1, id, $1, $1, 3, CASE WHEN id = $1 THEN 'infinity' ELSE now() END, 'the storage is away' FROM files WHERE tenant_id = $1 ORDER BY id = $1 DESC LIMIT 2`, id)
 	problems, err := s.Problems(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -61,12 +64,13 @@ func TestProblems(t *testing.T) {
 		"unknown file in OpenCloud: day/strange", "not complete: no answer", "no storage check since", "1 files were not read back", "cannot go on by itself, 3 tries",
 		"2 emails are waiting", "1 emails to user", "answered 550", "refuses 1 documents, such as " + id + ": the search index answered 400", "2 documents are waiting for the search index", "was not compared since",
 		"the text of 1 files could not be read, such as file " + id + ": HAS_PASSWORD", "2 files are waiting for their text",
+		"did not confirm that file " + id + " of the destroyed document 2026/7 is gone", "x (the storage is away)", "1 files of destroyed documents could not be destroyed yet", "1 documents should be destroyed since",
 		"the pages of 1 files could not be drawn, such as file " + id + ": DRAWING_STOPPED", "1 files are waiting for their pages"} {
 		if !strings.Contains(text.String(), want) {
 			t.Errorf("%q is missing", want)
 		}
 	}
-	if len(problems) != 18 {
+	if len(problems) != 21 || strings.Contains(text.String(), "secret title") {
 		t.Errorf("got:\n%s", &text)
 	}
 }

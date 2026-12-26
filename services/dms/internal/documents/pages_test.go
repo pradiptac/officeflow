@@ -398,7 +398,7 @@ func TestDrawingPages(t *testing.T) {
 	})
 	t.Run("a file that does not arrive", func(t *testing.T) {
 		id := owner.pdf("Changed", nil, "internal", three)
-		key := "oc-" + s.fileOf(id, 1)
+		key := "space$acme!" + s.fileOf(id, 1)
 		s.oc.Files[key] = strings.Replace(string(three), "1 0 0 rg", "0 0 0 rg", 1)
 		if got := drawn(id); got != "waiting 0/<nil>" || row(id) != "waiting 0 0" {
 			t.Errorf("%s, %s", got, row(id))

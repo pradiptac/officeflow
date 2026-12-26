@@ -5,7 +5,7 @@ import { LocalDate } from "@/components/local-date";
 import styles from "@/components/ui.module.css";
 import { load } from "@/lib/api";
 import { signedIn } from "@/lib/me";
-import { news, place } from "@/lib/messages";
+import { news, place, subject } from "@/lib/messages";
 import type { Message, NotificationSettings, Page } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Messages" };
@@ -43,10 +43,10 @@ export default async function Messages({ searchParams }: Props) {
             return (
               <li key={m.id} className={styles.row}>
                 <span className={styles.what}>
-                  {to && m.document ? <Link href={to}>{m.document.title}</Link> : "A document that you can no longer see"}
+                  {to ? <Link href={to}>{subject(m)}</Link> : subject(m)}
                   <small>{news(m)}{m.current && m.kind !== "finished" && m.due_at && <>, due on <LocalDate value={m.due_at} /></>}</small>
                 </span>
-                {m.unread && <span className={styles.mark} data-tone={m.kind === "overdue" ? "bad" : undefined}>New</span>}
+                {m.unread && <span className={styles.mark} data-tone={m.kind === "overdue" || m.kind === "destruction_own" ? "bad" : undefined}>New</span>}
                 <span className={styles.aside}>{m.workflow}<small>{m.document?.number}</small></span>
                 <span className={styles.when}><LocalDate value={m.created_at} time /></span>
               </li>
@@ -61,10 +61,10 @@ export default async function Messages({ searchParams }: Props) {
         <ApiForm method="PUT" path="/notification-settings" submit="Save" done="Saved." keep>
           <p>Messages always appear on this page. Choose which of them also go to {me.user.email}.</p>
           <label className={styles.check}>
-            <input type="checkbox" name="email_tasks" defaultChecked={settings.email_tasks} /> When I have something to do, or something is overdue
+            <input type="checkbox" name="email_tasks" defaultChecked={settings.email_tasks} /> When I have something to do, something is overdue, or a deadline of my documents comes near
           </label>
           <label className={styles.check}>
-            <input type="checkbox" name="email_results" defaultChecked={settings.email_results} /> When a workflow of my documents has ended
+            <input type="checkbox" name="email_results" defaultChecked={settings.email_results} /> When a workflow of my documents has ended, or somebody has answered my request
           </label>
           <label className={styles.check}>
             <input type="checkbox" name="email_comments" defaultChecked={settings.email_comments} /> When others write about my documents, or where I have written too

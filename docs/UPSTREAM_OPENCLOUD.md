@@ -95,7 +95,8 @@ UI, leave `services/web/assets/core` empty except for `.keep` before `go build`
 5. **Delete, trash, versions.** Observed: delete moves to trash, restore keeps
    the file ID and content, overwrite keeps the file ID and creates a
    retrievable version. **Trash is purged after 30 days by default** through
-   `STORAGE_USERS_PURGE_TRASH_BIN_*`, which must be aligned with DMS retention.
+   `STORAGE_USERS_PURGE_TRASH_BIN_*`. This is a command that nothing starts by itself;
+   the DMS must not start it.
 6. **Custom metadata.** A custom WebDAV property round-trips. Good for a DMS
    back-reference; PostgreSQL stays authoritative.
 7. **Events.** NATS JetStream: upload received/ready, `UploadReady.IsVersion`,
@@ -221,6 +222,30 @@ repeats most of it against the running stack: `make contract`.
 - Inviting an account that already has access gives 409.
 - With `PROXY_TLS=false` an instance serves plain HTTP. The development stack uses this
   inside its private network.
+
+## Destroying files
+
+Tested 2026-12-26 on `decomposeds3` with v9.1.2.
+
+- `DELETE /dav/spaces/trash-bin/{file id}` answers 204, and the object is gone from the bucket. A second time gives 409.
+- Of the roles for spaces only "Can manage" may do this for single files. The account `dms-destroyer` has it; the
+  daily account "Can edit" gets 403.
+- `PROPFIND` with `Depth: 1` on `/dav/spaces/trash-bin/{space id}` lists the trash with the original places.
+- **If the object storage is down at that moment, OpenCloud answers 500, but has already forgotten the file and its place in
+  the trash. The content stays in the bucket for good**, and further tries give 500. The DMS therefore reads the file
+  first, counts only 204 as gone, and asks an operator if the file is neither confirmed nor in the trash.
+
+What the operator does when `tenantctl problems` shows such a file: look for leftovers inside the container of the tenant,
+
+```bash
+opencloud backup consistency -p /var/lib/opencloud/storage/users -b decomposeds3
+```
+
+remove the "blob orphaned" of this file from the bucket, and then tell the DMS:
+
+```bash
+docker compose run --rm tenantctl confirm-destroyed acme FILE_ID
+```
 
 ## Other observations for the adapter
 

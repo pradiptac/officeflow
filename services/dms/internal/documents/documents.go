@@ -111,6 +111,11 @@ type person struct {
 	Name string    `json:"name"` // email address before the first login
 }
 
+type destruction struct {
+	RequestedAt time.Time  `json:"requested_at"`
+	DueAt       *time.Time `json:"due_at"` // null: nobody has approved it yet
+}
+
 // Document is what a person sees in lists and on the page of a document.
 type Document struct {
 	ID             uuid.UUID          `json:"id"`
@@ -126,6 +131,7 @@ type Document struct {
 	ArchivedAt     *time.Time         `json:"archived_at"`
 	LegalHold      bool               `json:"legal_hold"` // why, is only for people who manage holds
 	Retention      *retention.Keeping `json:"retention"`
+	Destruction    *destruction       `json:"destruction"` // somebody has asked for it
 	Revision       int                `json:"revision"`
 	Version        Version            `json:"version"` // the current one
 	Template       *template          `json:"template"`
@@ -213,6 +219,8 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 		SELECT d.id, d.number, d.title, d.description, d.classification, d.department_id, p.name, d.owner_id, coalesce(nullif(o.display_name, ''), o.email),
 			d.created_at, d.updated_at, d.deleted_at, d.revision, `+download+`, `+comment+`, `+may[access.EditDocuments]+`, `+manage+`,
 			d.archived_at, `+retention.Held+`, `+retention.Column+`, `+keep+`,
+			(SELECT json_build_object('requested_at', q.requested_at, 'due_at', q.due_at) FROM destruction_items i JOIN destruction_requests q ON q.tenant_id = i.tenant_id AND q.id = i.request_id
+				WHERE i.tenant_id = d.tenant_id AND i.document_id = d.id AND i.state = 'waiting'),
 			d.template_id, t.name, d.template_version, t.current_version, d.fields,
 			(SELECT coalesce(json_agg(json_build_object('id', x.tag_id, 'name', n.name) ORDER BY lower(n.name)), '[]') FROM document_tags x
 				JOIN tag_names n ON n.tenant_id = x.tenant_id AND n.tag_id = x.tag_id AND n.main WHERE x.tenant_id = d.tenant_id AND x.document_id = d.id),
@@ -236,7 +244,7 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 		var version, latest *int
 		err = row.Scan(append([]any{&d.ID, &d.Number, &d.Title, &d.Description, &d.Classification, &dep, &name, &d.Owner.ID, &d.Owner.Name,
 			&d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Revision, &d.CanDownload, &d.CanComment, &d.CanEdit, &d.CanManage,
-			&d.ArchivedAt, &d.LegalHold, &d.Retention, &d.CanSetRetention,
+			&d.ArchivedAt, &d.LegalHold, &d.Retention, &d.CanSetRetention, &d.Destruction,
 			&kind, &kindName, &version, &latest, &d.Fields, &d.Tags, &d.Workflow}, d.Version.fields()...)...)
 		d.CanDownload = d.CanDownload || d.CanEdit || d.CanManage // they could replace or share it
 		d.CanComment = d.CanComment || d.CanEdit || d.CanManage
@@ -261,6 +269,11 @@ func Visible(ctx context.Context, tx pgx.Tx, tenant, user, id uuid.UUID) (d Docu
 		return d, httpapi.ErrNotFound
 	}
 	return found[0], nil
+}
+
+// All returns those of the documents that the user can see, also in the trash.
+func All(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, ids []uuid.UUID) ([]Document, error) {
+	return call{ctx, tx, tenant, user}.find(`d.id = ANY ($2)`, ids) //nolint:contextcheck // a call is a context
 }
 
 // Among returns those of the documents that the user may see and that are not in the trash.
@@ -335,8 +348,24 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 	case "":
 	case "over":
 		only += ` AND ` + retention.Over
+	case "ending":
+		only += ` AND ` + retention.Ending
 	default:
-		return httpapi.Invalid("retention must be over.")
+		return httpapi.Invalid("retention must be over or ending.")
+	}
+	destroy := false
+	switch q.Get("destruction") {
+	case "":
+	case "possible": // now, if somebody asks for it and another person approves
+		destroy, deleted = true, `NOT DISTINCT FROM d.deleted_at`
+		only += ` AND (` + retention.Over + ` OR y.id IS NULL AND d.deleted_at IS NOT NULL) AND destruction_problem(d.id) = ''
+			AND NOT EXISTS (SELECT FROM destruction_items i WHERE i.tenant_id = d.tenant_id AND i.document_id = d.id AND i.state = 'waiting')`
+	case "planned": // approved
+		deleted = `NOT DISTINCT FROM d.deleted_at`
+		only += ` AND EXISTS (SELECT FROM destruction_items i JOIN destruction_requests q ON q.tenant_id = i.tenant_id AND q.id = i.request_id
+			WHERE i.tenant_id = d.tenant_id AND i.document_id = d.id AND i.state = 'waiting' AND q.state = 'approved')`
+	default:
+		return httpapi.Invalid("destruction must be possible or planned.")
 	}
 	switch q.Get("archive") {
 	case "", "false":
@@ -379,6 +408,11 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 		args := []any{c.tenant, last, department, owner, strings.TrimSpace(q.Get("q")), limit + 1, c.user, template, tag, hold, policy}
 		if hold != nil {
 			if err := c.allowed(access.Can(c, c.Tx, c.tenant, c.user, access.ManageHolds, nil)); err != nil {
+				return err
+			}
+		}
+		if destroy {
+			if err := c.allowed(access.Can(c, c.Tx, c.tenant, c.user, access.DestroyDocuments, nil)); err != nil {
 				return err
 			}
 		}
@@ -751,7 +785,7 @@ func (c call) notInWorkflow(id uuid.UUID, returned bool) error {
 
 func same(a, b *uuid.UUID) bool { return a == b || a != nil && b != nil && *a == *b }
 
-// trash hides a document. Its files stay, until destruction exists (M9). A document in the
+// trash hides a document. Its files stay until it is destroyed, which needs an approval (package destruction). A document in the
 // archive or under a legal hold cannot go there.
 func (s *Service) trash(w http.ResponseWriter, r *http.Request) error {
 	return s.move(w, r, "document.trashed", `deleted_at = now(), deleted_by = $3`, `deleted_at IS NULL AND archived_at IS NULL`)

@@ -174,14 +174,15 @@ func (w *Worker) compose(ctx context.Context, e postgres.Email) (to string, cont
 		var f facts
 		var created time.Time
 		err = tx.QueryRow(ctx, `
-			SELECT n.kind, n.created_at, coalesce(k.kind, ''), coalesce(k.escalated, false), coalesce(i.state, ''), coalesce(s.name, ''), d.number, CASE d.classification WHEN 'internal' THEN d.title ELSE '' END,
-				coalesce(to_char(s.due_at AT TIME ZONE coalesce((SELECT time_zone FROM document_settings WHERE tenant_id = $1), 'UTC'), 'FMDD FMMonth YYYY'), ''), n.document_id, coalesce(n.instance_id, n.document_id)
+			SELECT n.kind, n.created_at, coalesce(k.kind, ''), coalesce(k.escalated, false), coalesce(i.state, q.state, ''), coalesce(s.name, ''), coalesce(d.number, ''), CASE d.classification WHEN 'internal' THEN d.title ELSE '' END,
+				coalesce(to_char(s.due_at AT TIME ZONE coalesce((SELECT time_zone FROM document_settings WHERE tenant_id = $1), 'UTC'), 'FMDD FMMonth YYYY'), ''), n.document_id, coalesce(n.instance_id, n.request_id),
+				coalesce(to_char(q.due_at AT TIME ZONE coalesce((SELECT time_zone FROM document_settings WHERE tenant_id = $1), 'UTC'), 'FMDD FMMonth YYYY'), '')
 			FROM notifications n`+joins+`
 			JOIN users u ON u.tenant_id = n.tenant_id AND u.id = n.user_id
 			LEFT JOIN notification_preferences p ON p.tenant_id = n.tenant_id AND p.user_id = n.user_id
 			WHERE n.tenant_id = $1 AND n.id = $2 AND n.read_at IS NULL AND u.status <> 'disabled'
-				AND coalesce(CASE n.kind WHEN 'finished' THEN p.email_results WHEN 'comment' THEN p.email_comments ELSE p.email_tasks END, true) AND `+current+` AND `+may, args...).
-			Scan(&f.kind, &created, &f.task, &f.escalated, &f.state, &f.step, &f.number, &f.title, &f.due, &f.document, &f.instance)
+				AND coalesce(CASE n.kind WHEN 'finished' THEN p.email_results WHEN 'destruction_answer' THEN p.email_results WHEN 'comment' THEN p.email_comments ELSE p.email_tasks END, true) AND `+current+` AND `+may, args...).
+			Scan(&f.kind, &created, &f.task, &f.escalated, &f.state, &f.step, &f.number, &f.title, &f.due, &f.document, &f.about, &f.destroyed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -216,17 +217,21 @@ func (w *Worker) composeCode(_ context.Context, e postgres.Email) (string, []byt
 // facts are what an email can mention. The title is empty for confidential documents:
 // emails are not encrypted on their whole way, and other people may see them.
 type facts struct {
-	kind, task, state  string
-	escalated          bool
-	step               string
-	number, title      string
-	due, tenant        string
-	document, instance uuid.UUID
-	url                func(path string) string
+	kind, task, state string
+	escalated         bool
+	step              string
+	number, title     string
+	due, tenant       string
+	document, about   *uuid.UUID // about: the workflow or the request
+	destroyed         string     // the first possible day
+	url               func(path string) string
 }
 
 func (f facts) words() (string, string) {
 	var subject []rune
+	if f.document == nil {
+		return f.several()
+	}
 	paper, path := strings.TrimSpace(f.number+" "+f.title), "/documents/"+f.document.String()
 	var what, sentence string
 	switch f.kind {
@@ -241,7 +246,7 @@ func (f facts) words() (string, string) {
 			sentence += " It comes to you because others have not answered in time."
 		}
 	case Stuck:
-		path = "/workflows/" + f.instance.String()
+		path = "/workflows/" + f.about.String()
 		what, sentence = "Nobody found", "The DMS did not find enough people for a step of a workflow. Please add somebody."
 	case Comment: // who wrote it, and what, is not for an email
 		what, sentence = "New comment", "Somebody has written a comment about this document. More may have come since. The next email comes only after you have opened it."
@@ -262,4 +267,25 @@ func (f facts) words() (string, string) {
 		subject = append(subject[:longestSubject-1], '…')
 	}
 	return string(subject), strings.Join(lines, "\r\n") + "\r\n"
+}
+
+// several writes an email about more than one document. It names none of them.
+func (f facts) several() (string, string) {
+	var subject, sentence, path string
+	switch f.kind {
+	case Ending:
+		subject, sentence, path = "Retention periods end soon", "The retention period of some documents ends within 30 days. Nothing is deleted by itself. Please look at them in time.", "/documents?place=ending"
+	case EndingOwn:
+		subject, sentence, path = "Retention periods of your documents end soon", "The retention period of some documents that you own ends within 30 days. Nothing is deleted by itself, but afterwards somebody can ask to destroy them.", "/documents?place=my-ending"
+	case Destruction:
+		subject, sentence, path = "To approve: destroy documents", "Somebody asks to destroy documents for good. Please look at them, and approve or reject the request.", "/retention/destruction/"+f.about.String()
+	case DestructionAnswer:
+		subject = map[string]string{"approved": "Approved: destroy documents", "rejected": "Rejected: destroy documents", "cancelled": "Stopped: destroy documents"}[f.state]
+		sentence = map[string]string{"approved": "The request to destroy documents was approved.", "rejected": "The request to destroy documents was rejected. They stay.", "cancelled": "The destruction of documents was stopped."}[f.state]
+		path = "/retention/destruction/" + f.about.String()
+	case DestructionOwn:
+		subject, sentence, path = "Documents of yours will be destroyed", "Documents that you own will be destroyed for good, not before "+f.destroyed+". If one of them is still needed, tell your records manager in time.", "/documents?place=my-destruction"
+	}
+	lines := []string{sentence, "", "Open it: " + f.url(path), "", "-- ", f.tenant + ", document management", "Choose which emails you get: " + f.url("/messages")}
+	return subject, strings.Join(lines, "\r\n") + "\r\n"
 }

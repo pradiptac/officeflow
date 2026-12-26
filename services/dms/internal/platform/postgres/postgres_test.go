@@ -325,6 +325,9 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`INSERT INTO document_retention (tenant_id, document_id, policy_id) VALUES ($1, $2, $2)`,
 		`INSERT INTO legal_holds (id, tenant_id, name, reason, created_by) VALUES ($2, $1, 'h', 'r', $2)`,
 		`INSERT INTO legal_hold_documents (id, tenant_id, hold_id, document_id, added_by) VALUES ($2, $1, $2, $2, $2)`,
+		`INSERT INTO destruction_requests (id, tenant_id, reason, requested_by) VALUES ($2, $1, 'r', $2)`,
+		`INSERT INTO destruction_items (tenant_id, request_id, document_id, number, title, added_at) VALUES ($1, $2, $2, '1', 't', now())`,
+		`INSERT INTO file_destructions (tenant_id, file_id, request_id, document_id) VALUES ($1, $2, $2, $2)`,
 		`WITH deputy AS (INSERT INTO users (id, tenant_id, email) VALUES (gen_random_uuid(), $1, 'deputy@example.org') RETURNING id)
 			INSERT INTO absences (tenant_id, user_id, deputy_id, first_day, last_day) SELECT $1, $2, id, now(), now() FROM deputy`,
 		`INSERT INTO external_link_settings (tenant_id) SELECT tenant_id FROM users WHERE tenant_id = $1 AND id = $2`,
@@ -373,7 +376,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 			}
 		}
 	}
-	if err := rows.Err(); err != nil || tables < 48 {
+	if err := rows.Err(); err != nil || tables < 51 {
 		t.Fatalf("%d tables, %v", tables, err)
 	}
 	err = roles[0].InTenant(t.Context(), a, func(tx pgx.Tx) error {
@@ -416,6 +419,9 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 	d.Exec(t, `INSERT INTO external_link_codes (id, tenant_id, link_id, address, code, expires_at, state) VALUES ($1, $1, $1, 'x@example.org', 'x', now(), 'waiting')`, id)
 	d.Exec(t, `INSERT INTO file_pages (tenant_id, file_id) VALUES ($1, $1)`, id)
 	d.Exec(t, `INSERT INTO file_page_views (tenant_id, viewer, file_id) VALUES ($1, $1, $1)`, id)
+	d.Exec(t, `INSERT INTO destruction_requests (id, tenant_id, reason, requested_by) VALUES ($1, $1, 'r', $1)`, id)
+	d.Exec(t, `INSERT INTO destruction_items (tenant_id, request_id, document_id, number, title, added_at) VALUES ($1, $1, $1, '1', 't', now())`, id)
+	d.Exec(t, `INSERT INTO file_destructions (tenant_id, file_id, request_id, document_id) VALUES ($1, $1, $1, $1)`, id)
 	for role, statements := range map[string][]string{
 		"dms_app": {
 			`UPDATE uploads SET state = 'stored'`,
@@ -442,6 +448,12 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`UPDATE document_comments SET author_id = id`, `UPDATE document_comments SET version = 2`, `UPDATE document_comments SET created_at = now()`, `DELETE FROM document_comments`,
 			`DELETE FROM retention_policies`, `UPDATE document_retention SET document_id = policy_id`, `DELETE FROM legal_holds`, `UPDATE legal_holds SET reason = 'x'`, `UPDATE legal_holds SET name = 'x'`,
 			`DELETE FROM legal_hold_documents`, `UPDATE legal_hold_documents SET document_id = hold_id`, `UPDATE legal_hold_documents SET added_by = document_id`,
+			`SELECT destroy_document(gen_random_uuid(), gen_random_uuid())`, `SELECT forget_file(gen_random_uuid())`, `SELECT finish_destruction(gen_random_uuid(), gen_random_uuid(), 1)`,
+			`SELECT * FROM destructions_due(1)`, `SELECT * FROM claim_file_destruction(gen_random_uuid(), interval '1 hour')`, `SELECT * FROM file_destructions`,
+			`DELETE FROM destruction_requests`, `DELETE FROM destruction_items`, `UPDATE destruction_requests SET requested_by = id`, `UPDATE destruction_requests SET reason = 'x'`,
+			`UPDATE destruction_requests SET state = 'approved', approved_by = requested_by, approved_at = now(), due_at = now()`, `UPDATE destruction_requests SET state = 'approved'`,
+			`UPDATE destruction_items SET state = 'destroying'`, `UPDATE destruction_items SET state = 'destroyed', ended_at = now()`, `UPDATE destruction_items SET document_id = gen_random_uuid()`, `UPDATE destruction_items SET number = '2'`,
+			`UPDATE document_retention SET reminded_for = now()`,
 			`SELECT * FROM search_entries`, `UPDATE search_entries SET wanted = 9`, `DELETE FROM search_entries`, `SELECT * FROM search_checks`,
 			`SELECT * FROM file_texts`, `SELECT text FROM file_texts`, `UPDATE file_texts SET state = 'read'`, `UPDATE file_texts SET text = 'x'`, `DELETE FROM file_texts`, `SELECT * FROM claim_file_text(gen_random_uuid(), gen_random_uuid(), interval '1 hour')`,
 			`UPDATE external_links SET expires_at = now()`, `UPDATE external_links SET emails = '{}'`, `UPDATE external_links SET password = NULL`, `UPDATE external_links SET version = 1`,
@@ -462,6 +474,8 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`UPDATE workflow_template_versions SET definition = '[]'`, `SELECT * FROM workflow_templates`, `DELETE FROM workflow_events`, `UPDATE workflow_events SET kind = 'x'`,
 			`INSERT INTO workflow_instances SELECT * FROM workflow_instances`, `UPDATE workflow_tasks SET user_id = for_user_id`, `DELETE FROM absences`,
 			`UPDATE retention_policies SET amount = NULL`, `UPDATE document_retention SET policy_id = document_id`, `DELETE FROM document_retention`, `SELECT * FROM legal_holds`, `SELECT * FROM legal_hold_documents`,
+			`INSERT INTO destruction_requests SELECT * FROM destruction_requests`, `UPDATE destruction_requests SET due_at = now()`, `UPDATE destruction_requests SET state = 'approved'`, `UPDATE destruction_items SET state = 'waiting'`,
+			`DELETE FROM file_destructions`, `UPDATE file_destructions SET file_id = gen_random_uuid()`, `INSERT INTO file_destructions SELECT * FROM file_destructions`,
 			`SELECT * FROM storage_usage`, `DELETE FROM storage_findings`, `DELETE FROM storage_checks`,
 			`SELECT * FROM find_active_tenant('tenant-a')`,
 			`UPDATE notifications SET read_at = now()`, `DELETE FROM notifications`, `DELETE FROM notification_emails`, `UPDATE notification_emails SET attempts = 0`,

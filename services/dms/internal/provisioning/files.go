@@ -55,15 +55,16 @@ func (s *Service) ConnectFiles(ctx context.Context, slug, endpoint string) error
 	}
 	operator := opencloud.New(endpoint, keycloak.NewPasswordTokens(s.RealmsURL, slug, keycloak.SpacesClient, password))
 	daily := opencloud.New(endpoint, keycloak.NewSignedTokens(s.RealmsURL, slug, keycloak.FilesClient, s.FileKeys))
+	destroyer := opencloud.New(endpoint, keycloak.NewSignedTokens(s.RealmsURL, slug, keycloak.DestroyClient, s.DestroyKeys))
 
-	space, err := prepareSpace(ctx, operator, daily, known)
+	space, err := prepareSpace(ctx, operator, daily, destroyer, known)
 	if known != "" && errors.Is(err, opencloud.ErrNotFound) {
 		return fmt.Errorf("the OpenCloud at %s does not have the files of %s", endpoint, slug)
 	}
 	if err != nil {
 		return fmt.Errorf("prepare %s: %w", endpoint, err)
 	}
-	if err := prove(ctx, operator, daily, space); err != nil {
+	if err := prove(ctx, daily, destroyer, space); err != nil {
 		return fmt.Errorf("test with a file at %s: %w", endpoint, err)
 	}
 	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
@@ -81,11 +82,14 @@ func (s *Service) ConnectFiles(ctx context.Context, slug, endpoint string) error
 
 // prepareSpace creates a space only for a tenant that has none. Otherwise a wrong address,
 // or an instance that lost its data, would get a new empty one.
-func prepareSpace(ctx context.Context, operator, daily *opencloud.Client, space string) (string, error) {
+func prepareSpace(ctx context.Context, operator, daily, destroyer *opencloud.Client, space string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, startTime)
 	defer cancel()
-	var account string
+	var account, second string
 	if err := patiently(ctx, func() (err error) { account, err = daily.Me(ctx); return err }); err != nil {
+		return "", err
+	}
+	if err := patiently(ctx, func() (err error) { second, err = destroyer.Me(ctx); return err }); err != nil {
 		return "", err
 	}
 	if space == "" {
@@ -93,11 +97,15 @@ func prepareSpace(ctx context.Context, operator, daily *opencloud.Client, space 
 			return "", err
 		}
 	}
-	return space, patiently(ctx, func() error { return operator.AddEditor(ctx, space, account) })
+	if err := patiently(ctx, func() error { return operator.AddEditor(ctx, space, account) }); err != nil {
+		return "", err
+	}
+	return space, patiently(ctx, func() error { return operator.AddManager(ctx, space, second) })
 }
 
-// prove stores a file with the daily account, reads it back and destroys it.
-func prove(ctx context.Context, operator, daily *opencloud.Client, space string) error {
+// prove stores a file with the daily account, reads it back, and destroys it with the account
+// for that, which is the only one that can.
+func prove(ctx context.Context, daily, destroyer *opencloud.Client, space string) error {
 	ctx, cancel := context.WithTimeout(ctx, startTime)
 	defer cancel()
 	want := rand.Text()
@@ -130,7 +138,7 @@ func prove(ctx context.Context, operator, daily *opencloud.Client, space string)
 	if err := daily.Purge(ctx, id); !opencloud.HasStatus(err, http.StatusForbidden) {
 		return fmt.Errorf("the account for the daily work can destroy files (%w)", err)
 	}
-	return operator.Purge(ctx, id)
+	return destroyer.Purge(ctx, id)
 }
 
 // patiently repeats a step until it works or the time is over.

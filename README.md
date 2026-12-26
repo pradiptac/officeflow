@@ -102,6 +102,9 @@ example after a restore:
 docker compose run --rm tenantctl check acme
 ```
 
+Certificates of destruction say when the last backup with the document ends if the worker knows for how many
+days backups are kept, for example `DMS_BACKUP_DAYS=90`. Otherwise they say that it is not known.
+
 Tenants are managed with a tool; run it without arguments to see what it can do:
 
 ```bash

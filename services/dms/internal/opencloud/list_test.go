@@ -50,3 +50,30 @@ func TestIncompleteListIsAnError(t *testing.T) {
 		t.Error("a page with status 200 was taken for a list")
 	}
 }
+
+// If something was missing in the list of the trash, a certificate could say too much.
+func TestIncompleteTrashIsAnError(t *testing.T) {
+	entry := func(key, path string) string {
+		return `<d:response><d:href>/dav/spaces/trash-bin/s%241/` + key + `</d:href><d:propstat><d:prop><oc:trashbin-original-location>` + path + `</oc:trashbin-original-location></d:prop></d:propstat></d:response>`
+	}
+	begin, end := `<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">`, `</d:multistatus>`
+	good := begin + entry("", "") + entry("x", "day/a b") + end
+	answer := good
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusMultiStatus)
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer server.Close()
+	c := opencloud.New(server.URL, fixedToken{})
+	if got, err := c.ListTrash(t.Context(), "s$1"); err != nil || len(got) != 1 || got[0] != (opencloud.Trashed{ID: "s$1!x", Path: "day/a b"}) {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	for name, a := range map[string]string{
+		"empty": "", "cut off": strings.TrimSuffix(good, end), "without itself": begin + entry("x", "day/a") + end, "no path": begin + entry("", "") + entry("x", "") + end, "no XML": "error",
+	} {
+		answer = a
+		if got, err := c.ListTrash(t.Context(), "s$1"); err == nil {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}

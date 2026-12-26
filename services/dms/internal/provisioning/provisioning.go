@@ -32,7 +32,9 @@ type Service struct {
 	RealmsURL string
 	Keys      *secret.Keys
 	FileKeys  *secret.Keys // for the service account that works with files
-	SMTP      map[string]string
+	// For the service account that can destroy files.
+	DestroyKeys *secret.Keys
+	SMTP        map[string]string
 }
 
 // Create sets up a tenant with its realm and first administrator. After an
@@ -249,21 +251,29 @@ func (s *Service) syncRealm(ctx context.Context, slug, name string) error {
 	return s.syncFileAccounts(ctx, slug)
 }
 
-// syncFileAccounts prepares the two service accounts for OpenCloud (ADR-008, ADR-016).
+// syncFileAccounts prepares the service accounts for OpenCloud (ADR-008, ADR-016, ADR-033).
 func (s *Service) syncFileAccounts(ctx context.Context, slug string) error {
-	jwks, err := keycloak.PublicJWKS(s.FileKeys)
+	signed := func(keys *secret.Keys) (map[string]any, error) {
+		jwks, err := keycloak.PublicJWKS(keys)
+		return map[string]any{"clientAuthenticatorType": "client-jwt", "attributes": map[string]string{
+			"use.jwks.string": "true", "jwks.string": strings.TrimSpace(jwks), "use.jwks.url": "false", "token.endpoint.auth.signing.alg": "EdDSA"}}, err
+	}
+	daily, err := signed(s.FileKeys)
 	if err != nil {
 		return err
 	}
-	signed := map[string]any{"clientAuthenticatorType": "client-jwt", "attributes": map[string]string{
-		"use.jwks.string": "true", "jwks.string": strings.TrimSpace(jwks), "use.jwks.url": "false", "token.endpoint.auth.signing.alg": "EdDSA"}}
+	destroys, err := signed(s.DestroyKeys)
+	if err != nil {
+		return err
+	}
 	// Keycloak makes this password. Only an operator can read it, and nobody stores it.
 	password := map[string]any{"clientAuthenticatorType": "client-secret"}
 	for _, account := range []struct {
 		client, role string
 		login        map[string]any
 	}{
-		{keycloak.FilesClient, "opencloudUser", signed},
+		{keycloak.FilesClient, "opencloudUser", daily},
+		{keycloak.DestroyClient, "opencloudUser", destroys},
 		{keycloak.SpacesClient, "opencloudSpaceAdmin", password},
 	} {
 		settings := map[string]any{

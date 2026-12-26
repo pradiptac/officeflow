@@ -33,6 +33,8 @@ const (
 	FilesClient = "dms-service"
 	// SpacesClient creates the space for documents. Only operators can use it.
 	SpacesClient = "dms-provisioner"
+	// DestroyClient destroys files for good. Only the worker can use it (ADR-033).
+	DestroyClient = "dms-destroyer"
 )
 
 // NewAdmin returns an operator that may create realms. realmsURL ends in /realms.

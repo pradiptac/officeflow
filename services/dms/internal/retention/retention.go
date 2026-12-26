@@ -90,6 +90,9 @@ const Joins = `LEFT JOIN document_retention r ON r.tenant_id = d.tenant_id AND r
 // Over is the condition that the period of a document has ended. It needs Joins.
 const Over = `coalesce(e.day < (now() AT TIME ZONE coalesce(z.time_zone, 'UTC'))::date, false)`
 
+// Ending is the condition that the period of a document ends within the next 30 days. It needs Joins.
+const Ending = `coalesce(e.day BETWEEN (now() AT TIME ZONE coalesce(z.time_zone, 'UTC'))::date AND (now() AT TIME ZONE coalesce(z.time_zone, 'UTC'))::date + 30, false)`
+
 // Held is the condition that a row d of documents is under a legal hold.
 const Held = `EXISTS (SELECT FROM legal_hold_documents h JOIN legal_holds j ON j.tenant_id = h.tenant_id AND j.id = h.hold_id
 	WHERE h.tenant_id = d.tenant_id AND h.document_id = d.id AND h.removed_at IS NULL AND j.released_at IS NULL)`

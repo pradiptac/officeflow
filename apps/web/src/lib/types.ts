@@ -63,6 +63,7 @@ export type Document = {
   archived_at: string | null; // then nobody edits it, whatever can_edit says
   legal_hold: boolean;
   retention: (Named & { starts: Period["starts"]; forever: boolean; begins_on: string | null; ends_on: string | null; over: boolean }) | null;
+  destruction: { requested_at: string; due_at: string | null } | null; // somebody has asked for it, and with due_at another person has approved it
   revision: number;
   version: Version;
   template: { id: string; name: string; version: number; latest: number; fields?: Field[] } | null;
@@ -96,6 +97,42 @@ export type RetentionRule = {
   active: boolean;
   revision: number;
   usage?: { documents: number; departments: Named[]; templates: Named[] }; // only for a single rule
+};
+
+export type DestructionRequest = {
+  id: string;
+  reason: string;
+  state: "open" | "approved" | "rejected" | "cancelled";
+  requested_by: Named;
+  requested_at: string;
+  approved_by: Named | null;
+  approved_at: string | null;
+  due_at: string | null; // not before
+  ended_by: Named | null;
+  ended_at: string | null;
+  end_reason: string;
+  documents: number;
+  destroyed: number;
+  kept: number;
+  can_approve: boolean;
+  can_cancel: boolean;
+  items?: DestructionItem[]; // only for a single request
+};
+
+/** One document of a request. Once it is destroyed, this is its certificate. */
+export type DestructionItem = {
+  document_id: string | null; // null: it is destroyed, or they cannot see it
+  number: string;
+  title: string;
+  added_at: string;
+  state: "waiting" | "destroying" | "destroyed" | "kept";
+  problem: "" | "LEGAL_HOLD" | "IN_WORKFLOW" | "VERSION_PENDING" | "NOT_IN_TRASH" | "NOT_LONG_IN_TRASH" | "PERIOD_RUNNING" | "REJECTED" | "CANCELLED";
+  rule: string | null;
+  kept_until: string | null;
+  versions: { number: number; size: number; sha256: string }[] | null;
+  begun_at: string | null;
+  ended_at: string | null;
+  backups_until: string | null; // null: the operator has not said how long backups are kept
 };
 
 export type LegalHold = {
@@ -285,14 +322,15 @@ export type MyTask = Task & {
 /** Something that the signed-in person should know. */
 export type Message = {
   id: string;
-  kind: "task" | "overdue" | "stuck" | "finished" | "comment";
+  kind: "task" | "overdue" | "stuck" | "finished" | "comment" | "ending" | "ending_own" | "destruction" | "destruction_answer" | "destruction_own";
   created_at: string;
   unread: boolean;
   current: boolean; // false: it has been settled meanwhile
-  document: Instance["document"] | null; // null: they can no longer see it
-  instance_id: string | null; // null: it is about comments
+  document: Instance["document"] | null; // null: they can no longer see it, or it is about several
+  instance_id: string | null; // null: not about a workflow
+  request_id: string | null; // to destroy documents
   workflow: string;
-  state: WorkflowState | "";
+  state: WorkflowState | DestructionRequest["state"] | "";
   step: string;
   due_at: string | null;
   task: Pick<Task, "kind" | "escalated" | "for"> | null;

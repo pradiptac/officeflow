@@ -88,3 +88,59 @@ func (c *Client) List(ctx context.Context, space string, folder ...string) ([]En
 	}
 	return entries, nil
 }
+
+// Trashed is a file in the trash.
+type Trashed struct {
+	ID   string
+	Path string // where it was in the space: folder/name
+}
+
+const wantedTrash = `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><oc:trashbin-original-location/></d:prop></d:propfind>`
+
+// ListTrash returns everything in the trash of a space.
+func (c *Client) ListTrash(ctx context.Context, space string) ([]Trashed, error) {
+	address := "/dav/spaces/trash-bin/" + url.PathEscape(space)
+	resp, err := c.request(ctx, "PROPFIND", address, map[string]string{"Depth": "1", "Content-Type": "application/xml"},
+		strings.NewReader(wantedTrash), int64(len(wantedTrash)), http.StatusMultiStatus)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var list struct {
+		XMLName   xml.Name `xml:"DAV: multistatus"`
+		Responses []struct {
+			Href string `xml:"DAV: href"`
+			Prop []struct {
+				Path string `xml:"http://owncloud.org/ns trashbin-original-location"`
+			} `xml:"DAV: propstat>prop"`
+		} `xml:"DAV: response"`
+	}
+	if err := xml.NewDecoder(resp.Body).Decode(&list); err != nil { // also if it breaks off
+		return nil, fmt.Errorf("trash of %s: %w", space, err)
+	}
+	var found []Trashed
+	itself := false
+	for _, r := range list.Responses {
+		u, err := url.Parse(r.Href)
+		if err != nil {
+			return nil, fmt.Errorf("trash of %s: %w", space, err)
+		}
+		key := strings.Trim(strings.TrimPrefix(u.Path, "/dav/spaces/trash-bin/"+space), "/")
+		if key == "" {
+			itself = true
+			continue
+		}
+		t := Trashed{ID: space + "!" + key}
+		for _, p := range r.Prop {
+			t.Path += p.Path
+		}
+		if t.Path == "" {
+			return nil, fmt.Errorf("trash of %s: %s has no path", space, key)
+		}
+		found = append(found, t)
+	}
+	if !itself {
+		return nil, fmt.Errorf("trash of %s is not complete", space)
+	}
+	return found, nil
+}

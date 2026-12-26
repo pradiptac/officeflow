@@ -136,15 +136,21 @@ M8, sharing, external links and comments (`docs/milestones/M08-sharing.md`)
 - Retention rules for templates and departments, with the last day on every document and the list "Period over" (ADR-032).
 - Archive, by hand or at the end of a workflow. Legal holds with their own page and permission.
 - New permissions `retention.manage` and `legal_holds.manage`, only for administrators by default. Pages under "Retention".
-- Nothing is destroyed yet, and nobody is reminded before a period ends.
+
+## Done in M9, part B
+- Destruction with a request, the approval of a second person, seven days to stop it, and a certificate (ADR-033). Emptying
+  the trash is the same. Pages under "Retention", new permission `documents.destroy`.
+- An account of its own in every OpenCloud destroys the files. **Tenants from before need `tenantctl connect` again**
+  (in development `make dev` does it), and the worker needs `DMS_DESTRUCTION_SECRET`.
+- `DMS_BACKUP_DAYS` (not set) lets the certificate say when the last backup ends. `tenantctl confirm-destroyed` for operators.
+- Messages 30 days before a period ends, and about requests to destroy.
+- `409 CHANGED_MEANWHILE` in the API if something disappears while a request is running.
 
 ## Blockers
-- The backup lifetime (ADR-010) must be chosen
-  before production use.
+- The backup lifetime (ADR-010) must be chosen before production use. The certificates need it as `DMS_BACKUP_DAYS`.
 
 ## Next smallest task
-After approval of ADR-032: M9 part B, reminders before a period ends, and destruction with a request, an approval by a
-second person and a certificate. The certificate needs the backup lifetime (ADR-010).
+After approval of ADR-033: M9 part C, searching and exporting the audit log.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

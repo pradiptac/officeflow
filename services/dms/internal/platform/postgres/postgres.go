@@ -197,3 +197,24 @@ func refusePrivilegedRole(ctx context.Context, conn *pgx.Conn) error {
 	}
 	return nil
 }
+
+// Destruction is a document that has to be destroyed (Begun: whose files are gone already).
+type Destruction struct {
+	Tenant, Request, Document uuid.UUID
+	Begun                     bool
+}
+
+// DestructionsDue returns documents of all active tenants whose destruction is due.
+func (db *DB) DestructionsDue(ctx context.Context, most int) ([]Destruction, error) {
+	rows, err := db.pool.Query(ctx, `SELECT tenant, request, document, begun FROM destructions_due($1)`, most)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Destruction])
+}
+
+// ClaimFileDestruction reserves the next file to destroy; pgx.ErrNoRows: there is none.
+func (db *DB) ClaimFileDestruction(ctx context.Context, last uuid.UUID, lease time.Duration) (tenant, file uuid.UUID, attempt int, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT tenant, file, attempt FROM claim_file_destruction($1, $2)`, last, lease).Scan(&tenant, &file, &attempt)
+	return tenant, file, attempt, err
+}

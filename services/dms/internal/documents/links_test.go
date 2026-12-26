@@ -131,7 +131,7 @@ func TestExternalLinks(t *testing.T) {
 	}
 	w := v.send("POST", "/open", obj{"token": v.token})
 	// Visitors see what they need, and nothing that is only for the organization.
-	for _, hidden := range []string{id, number, "Contoso", "@acme.example", owner.id.String(), "sha256", "oc-"} {
+	for _, hidden := range []string{id, number, "Contoso", "@acme.example", owner.id.String(), "sha256", "space$"} {
 		if strings.Contains(w.Body.String(), hidden) {
 			t.Errorf("visitors see %q: %s", hidden, w.Body)
 		}

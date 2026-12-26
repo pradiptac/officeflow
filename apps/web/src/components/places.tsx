@@ -26,6 +26,7 @@ export function Places({ departments, current, over }: { departments: Place[]; c
           {item("given", "Shared by me")}
           {item("outside", "Shared by link")}
           {item("archive", "Archive")}
+          {over && item("ending", "Period ends soon")}
           {over && item("over", "Period over")}
           {item("trash", "Trash")}
         </ul>

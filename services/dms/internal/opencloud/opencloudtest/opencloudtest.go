@@ -4,6 +4,7 @@
 package opencloudtest
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,20 +26,21 @@ type Server struct {
 	URL      string
 	Operator string // the token that may create spaces and destroy files
 
-	mu      sync.Mutex
-	Spaces  []Object
-	Editors []string          // spaces that were shared
-	Files   map[string]string // content by ID
-	Names   map[string]string // ID by path
-	Folders map[string]bool
-	Trash   map[string]string
-	Fail    func(r *http.Request) int // answers with this status unless it is 0
-	Lose    func(r *http.Request) int // the same, but after doing what was asked
+	mu       sync.Mutex
+	Spaces   []Object
+	Editors  []string          // spaces that were shared
+	Managers map[string]bool   // tokens of accounts that may destroy files too
+	Files    map[string]string // content by ID
+	Names    map[string]string // ID by path
+	Folders  map[string]bool
+	Trash    map[string]string
+	Fail     func(r *http.Request) int // answers with this status unless it is 0
+	Lose     func(r *http.Request) int // the same, but after doing what was asked
 }
 
 // New starts a server for the time of the test.
 func New(t *testing.T, operator string) *Server {
-	s := &Server{Operator: operator, Files: map[string]string{}, Names: map[string]string{}, Folders: map[string]bool{}, Trash: map[string]string{}}
+	s := &Server{Operator: operator, Files: map[string]string{}, Names: map[string]string{}, Folders: map[string]bool{}, Trash: map[string]string{}, Managers: map[string]bool{}}
 	server := httptest.NewServer(s)
 	t.Cleanup(server.Close)
 	s.URL = server.URL
@@ -96,17 +98,28 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(r.URL.Path, "/root/invite"):
 		for _, space := range s.Spaces {
 			if space["id"] == path[3] {
-				s.Editors = append(s.Editors, path[3])
+				var in struct {
+					Recipients []struct{ ObjectID string }
+					Roles      []string
+				}
+				_ = json.Unmarshal(raw, &in)
+				if in.Roles[0] == "312c0871-5ef7-4b3a-85b6-0e4074c64049" {
+					s.Managers[strings.TrimPrefix(in.Recipients[0].ObjectID, "account of ")] = true
+				} else {
+					s.Editors = append(s.Editors, path[3])
+				}
 				reply(200, Object{})
 				return
 			}
 		}
 		reply(404, Object{})
+	case r.Method == "PROPFIND" && strings.Contains(r.URL.Path, "/trash-bin/"):
+		s.listTrash(w, path[3])
 	case strings.Contains(r.URL.Path, "/trash-bin/"):
 		file := path[3] + "!" + path[4]
 		if _, ok := s.Trash[file]; !ok {
-			reply(404, Object{})
-		} else if !operator {
+			reply(409, Object{})
+		} else if !operator && !s.Managers[token] {
 			reply(403, Object{})
 		} else {
 			delete(s.Trash, file)
@@ -165,6 +178,24 @@ func (s *Server) list(w http.ResponseWriter, path string) {
 		content, there := s.Files[id]
 		if there && parentOf(name) == path {
 			entry(name, id, fmt.Sprintf(`<d:getcontentlength>%d</d:getcontentlength><d:resourcetype/>`, len(content)))
+		}
+	}
+	_, _ = io.WriteString(w, `</d:multistatus>`)
+}
+
+func (s *Server) listTrash(w http.ResponseWriter, space string) {
+	w.WriteHeader(207)
+	bin := "/dav/spaces/trash-bin/" + space
+	_, _ = fmt.Fprintf(w, `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>%s/</d:href></d:response>`, bin) //nolint:gosec // a test server
+	names := map[string]string{}
+	for name, id := range s.Names {
+		names[id] = name
+	}
+	for id := range s.Trash {
+		if name := cmp.Or(names[id], "somewhere/"+id); strings.HasPrefix(id, space+"!") {
+			//nolint:gosec // a test server
+			_, _ = fmt.Fprintf(w, `<d:response><d:href>%s/%s</d:href><d:propstat><d:prop><oc:trashbin-original-location>%s</oc:trashbin-original-location></d:prop></d:propstat></d:response>`,
+				bin, strings.TrimPrefix(id, space+"!"), strings.TrimPrefix(name, "/dav/spaces/"+space+"/"))
 		}
 	}
 	_, _ = io.WriteString(w, `</d:multistatus>`)

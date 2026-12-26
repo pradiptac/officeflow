@@ -694,7 +694,7 @@ understand. Without changes nobody can put other words under an answer that was 
 - The search does not look into comments.
 - Whoever destroys a document (M9) must also delete its comments. A legal hold must keep them from being removed.
 
-## ADR-032: Retention rules, archive and legal holds — Proposed
+## ADR-032: Retention rules, archive and legal holds — Accepted (owner, 2026-12-26)
 **Decision.**
 - *Rules say how long documents are kept*: a time counted from when a document was added or archived, or from a date in
   its template; from that day, or from the end of that calendar or financial year; or forever. The end is calculated when it
@@ -726,3 +726,38 @@ corrected when a law changes. Two permissions make it harder for one person to m
 - Merging or renaming tags in the library also reaches archived and held documents.
 - A department that is moved or gets another rule changes nothing for documents that already have one.
 - This is not storage that nobody can change (WORM). The protection is in the DMS, not in the object storage.
+
+## ADR-033: Destroying documents, and reminders — Proposed
+**Decision.**
+- *Two people.* One asks for destruction and gives a reason, another one approves. Both need the new permission
+  `documents.destroy`, which counts only for the whole tenant. Nobody approves their own request, also not administrators.
+- *What can be destroyed*: documents whose retention period is over, and documents without a rule that have been in the trash
+  for 30 days. Never one with a legal hold, a running workflow or a file that is still being checked. Emptying the trash is
+  the same request. A request has up to 200 documents.
+- *Who sees what.* People can only ask for documents they can see. Whoever approves must be able to see all of them.
+- *Seven days to stop it.* After the approval the documents wait for seven days. The owners get a message, and
+  everybody with the permission can stop it. A legal hold stops it too. When the time has come the database checks everything once
+  more, under the lock of the document. What does not fit any more is kept, and the request says why.
+- *What is destroyed*: the file of every version, its text, pictures, fields, tags, comments, shares, links, messages and history of
+  workflows, and the entry in the search. This goes in one step that cannot be undone; the files follow within minutes.
+- *What stays*: the certificate with number, title, rule, versions with their SHA-256, who asked, who approved and
+  when; and the audit log. The number is never used again.
+- *The certificate is honest.* It is complete only when OpenCloud has confirmed for every file that it is gone. If OpenCloud
+  does not confirm it, an operator has to look. It also names the day on which the last backup with the document
+  ends, from the setting `DMS_BACKUP_DAYS`. Without this setting it says that this is not known.
+- *An account of its own.* Only the account `dms-destroyer` in each OpenCloud can destroy files. Its secret,
+  `DMS_DESTRUCTION_SECRET`, is known to the worker and to `tenantctl`, not to the API.
+- *Reminders.* 30 days before a period ends, the owner and the people with `retention.manage` get one message. If the
+  end moves, there is another one. Nothing else happens at the end.
+**Why.** One person alone, one mistake or one stolen login must not make documents disappear. OpenCloud can lose track of a
+file without removing its content when its storage fails at the wrong moment (`docs/UPSTREAM_OPENCLOUD.md`), so its silence is no proof.
+**Consequence.**
+- A tenant needs two people with the permission. With only one, nothing can be destroyed.
+- The certificate shows the titles of destroyed documents to everybody with the permission.
+- The only role in OpenCloud that may destroy single files, "Can manage", may also change who has access to the space. The
+  worker has more power there than before; the API does not.
+- Backups are not changed. After a restore, later destructions must be repeated (ADR-010), and their certificates are missing
+  if they are younger than the backup. The logs of the worker name them. Making this easy belongs to M12.
+- PostgreSQL and Solr remove deleted text from their files on disk only when they tidy up. Nothing is overwritten
+  on the disks themselves.
+- Existing tenants must be connected again once, so that they get the new account.

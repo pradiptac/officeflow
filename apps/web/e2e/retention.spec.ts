@@ -109,9 +109,9 @@ test("retention rules, the archive and legal holds", async ({ browser }) => {
 
   await test.step("templates and workflows remember their part", async () => {
     await openTab(ada, "Templates");
-    await ada.getByLabel("Name", { exact: true }).fill(`Bill ${run}`);
+    await ada.getByLabel("Name", { exact: true }).fill(`Voucher ${run}`);
     await ada.getByRole("button", { name: "Add template" }).click();
-    await openItem(ada, `Bill ${run}`);
+    await openItem(ada, `Voucher ${run}`);
     await ada.getByLabel("Retention rule").selectOption(rule);
     await ada.getByRole("button", { name: "Save draft" }).click();
     await expect(ada.getByText("Draft saved.")).toBeVisible();
@@ -120,9 +120,9 @@ test("retention rules, the archive and legal holds", async ({ browser }) => {
 
     await openTab(ada, "Workflows");
     await open(ada, ada.getByRole("link", { name: "Build workflows" }), "Build workflows");
-    await ada.getByLabel("Name", { exact: true }).fill(`Release ${run}`);
+    await ada.getByLabel("Name", { exact: true }).fill(`Filing ${run}`);
     await ada.getByRole("button", { name: "Add workflow" }).click();
-    await openItem(ada, `Release ${run}`);
+    await openItem(ada, `Filing ${run}`);
     await ada.getByRole("checkbox", { name: /^Archive the document/ }).check();
     await ada.getByRole("button", { name: "Save draft" }).click();
     await expect(ada.getByText("Draft saved.")).toBeVisible();

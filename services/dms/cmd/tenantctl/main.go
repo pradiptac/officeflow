@@ -29,6 +29,7 @@ const usage = `usage:
   tenantctl check SLUG                     compare its files with OpenCloud within a minute
   tenantctl reindex SLUG                   write its search index again, starting within a minute
   tenantctl reread SLUG                    try all files again whose text could not be read
+  tenantctl confirm-destroyed SLUG FILE_ID  the content of this file is gone, although OpenCloud did not say so
   tenantctl problems                       what needs the attention of an operator`
 
 func main() {
@@ -39,7 +40,7 @@ func main() {
 }
 
 func run(args []string) error {
-	want := map[string]int{"create": 3, "connect": 2, "list": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "check": 1, "reindex": 1, "reread": 1}
+	want := map[string]int{"create": 3, "connect": 2, "list": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "check": 1, "reindex": 1, "reread": 1, "confirm-destroyed": 2}
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -58,7 +59,7 @@ func run(args []string) error {
 	}
 	defer func() { _ = db.Close(context.WithoutCancel(ctx)) }()
 	s := provisioning.Service{DB: db, Keycloak: keycloak.NewAdmin(cfg.RealmsURL, cfg.KeycloakClient, cfg.KeycloakSecret),
-		Base: cfg.BaseURL, RealmsURL: cfg.RealmsURL, Keys: cfg.Keys, FileKeys: cfg.FileKeys, SMTP: cfg.SMTP}
+		Base: cfg.BaseURL, RealmsURL: cfg.RealmsURL, Keys: cfg.Keys, FileKeys: cfg.FileKeys, DestroyKeys: cfg.DestroyKeys, SMTP: cfg.SMTP}
 
 	switch args[0] {
 	case "create":
@@ -105,6 +106,8 @@ func run(args []string) error {
 			return err
 		}
 		fmt.Println("Files to read again:", files)
+	case "confirm-destroyed":
+		return s.ConfirmDestroyed(ctx, args[1], args[2])
 	case "problems":
 		problems, err := s.Problems(ctx)
 		if err != nil {

@@ -1,6 +1,6 @@
 # Architecture
 
-State: M9, part A. What is built is listed in `docs/STATUS.md`.
+State: M9, part B. What is built is listed in `docs/STATUS.md`.
 Reasons for each choice are in `docs/DECISIONS.md`; threats are in `docs/SECURITY.md`.
 
 ## Overview
@@ -142,7 +142,30 @@ sequenceDiagram
 - `retention.Give` gives a document its rule in the transaction that adds, moves or archives it. API and worker use it.
 - `internal/documents/keeping.go` checks archive and holds after it has locked the document. Whatever takes
   something away from a document must call `unprotected` there.
-- The worker cannot read the table of holds yet. Destruction (part B) will need that.
+
+## Destruction
+
+```mermaid
+sequenceDiagram
+  participant A as First person
+  participant B as Second person
+  participant P as PostgreSQL
+  participant W as Worker
+  participant O as OpenCloud
+  A->>P: request with documents and reason
+  B->>P: approval, starts seven days
+  W->>P: destroy_document: last check, removes everything, writes the certificate
+  W->>O: remove the files
+  O-->>W: confirmed
+  W->>P: certificate is complete
+```
+
+- `internal/destruction` owns requests and certificates (ADR-033); `internal/files/destroy.go` destroys the content.
+- `destroy_document` in PostgreSQL is the only way to remove a document. It locks the document, checks approval, hold, rule,
+  trash and workflow, and removes all rows in one transaction. The worker can call it but cannot read the holds.
+- What another program still does with the document fails or finds nothing. In the API this is `409 CHANGED_MEANWHILE`.
+- The certificate waits at least three minutes, so that no other worker can write the document to the search again.
+- A file for which OpenCloud neither confirms the removal nor still lists it in its trash waits for an operator.
 
 ## Search
 
@@ -214,6 +237,7 @@ sequenceDiagram
 | A file breaks the drawing of pages | only its closed box ends; three attempts, then it is listed for operators | tested, `TestDrawingPages`, `TestPDFThatNeverEnds` |
 | Index lost or wrong | it never shows more than PostgreSQL allows; the hourly comparison or `tenantctl reindex` repairs it | tested, `make smoke` |
 | Valkey down | slower; rate limits fail closed for login and public links | planned |
+| OpenCloud or its storage down during destruction | the document is gone from the DMS, the certificate waits and the file is tried again, or an operator is asked | tested, `TestDestructionDuringFailures` |
 | Restore from backup | reconcile files, then repeat later destructions (ADR-010) | restore proven, `poc/tenant-lifecycle` |
 
 ## Repository boundaries

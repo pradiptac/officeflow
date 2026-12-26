@@ -5,6 +5,7 @@ package keycloaktest
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
 )
 
 // Object is what Keycloak calls a representation.
@@ -54,6 +57,9 @@ func (k *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		token := "t"
 		if name, ok := strings.CutPrefix(r.PostFormValue("client_secret"), "secret of "); ok {
 			token = name
+		}
+		if client := signer(r.PostFormValue("client_assertion")); client == keycloak.DestroyClient {
+			token = client
 		}
 		reply(200, Object{"access_token": token, "expires_in": 60})
 		return
@@ -131,4 +137,14 @@ func (k *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(200, found)
 	}
+}
+
+// signer returns the client that a signed login names. The signature is not checked.
+func signer(assertion string) string {
+	var claims struct{ Sub string }
+	if parts := strings.Split(assertion, "."); len(parts) == 3 {
+		raw, _ := base64.RawURLEncoding.DecodeString(parts[1])
+		_ = json.Unmarshal(raw, &claims)
+	}
+	return claims.Sub
 }

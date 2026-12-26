@@ -11,7 +11,7 @@ const tabs: { href: string; label: string; needs?: string | string[] }[] = [
   { href: "/documents", label: "Documents" },
   { href: "/templates", label: "Templates", needs: "templates.manage" },
   { href: "/workflows", label: "Workflows", needs: "workflows.manage" },
-  { href: "/retention", label: "Retention", needs: ["retention.manage", "legal_holds.manage"] },
+  { href: "/retention", label: "Retention", needs: ["retention.manage", "legal_holds.manage", "documents.destroy"] },
   { href: "/tags", label: "Tags" },
   { href: "/people", label: "People" },
   { href: "/departments", label: "Departments" },

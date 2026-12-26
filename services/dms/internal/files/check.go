@@ -195,10 +195,11 @@ func (c *storageCheck) compareFolder(ctx context.Context, folder string, exists 
 	var names []known
 	err = c.db.InTenant(ctx, c.tenant, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT a.id, a.outcome, f.id, f.external_id, f.size
+			SELECT a.id, CASE WHEN x.file_id IS NULL THEN a.outcome ELSE 'removing' END, CASE WHEN x.file_id IS NULL THEN f.id END, f.external_id, f.size
 			FROM storage_attempts a
 			LEFT JOIN uploads u ON u.tenant_id = a.tenant_id AND u.id = a.upload_id AND a.outcome = 'used'
 			LEFT JOIN files f ON f.tenant_id = u.tenant_id AND f.id = u.file_id
+			LEFT JOIN file_destructions x ON x.tenant_id = f.tenant_id AND x.file_id = f.id
 			WHERE a.tenant_id = $1 AND a.folder = $2`, c.tenant, folder)
 		if err != nil {
 			return err
@@ -214,7 +215,7 @@ func (c *storageCheck) compareFolder(ctx context.Context, folder string, exists 
 		if n.File != nil {
 			expected[*n.External] = n
 		} else if n.Outcome == "open" || n.Outcome == "removing" {
-			cleaning[n.Name.String()] = true // Clean takes care of it
+			cleaning[n.Name.String()] = true // Clean or Destroy takes care of it
 		}
 	}
 	for _, e := range listed {
@@ -226,7 +227,7 @@ func (c *storageCheck) compareFolder(ctx context.Context, folder string, exists 
 		case ok:
 			err = c.report(ctx, "changed", e.ID, path, n.File)
 		case !cleaning[e.Name]:
-			err = c.report(ctx, "unknown", e.ID, path, nil)
+			err = c.unknown(ctx, e.ID, path)
 		}
 		if err != nil {
 			return err
@@ -252,6 +253,19 @@ func (c *storageCheck) compareFolder(ctx context.Context, folder string, exists 
 	return nil
 }
 
+// unknown reports a file that the DMS does not know, unless it was destroyed since the list
+// was made.
+func (c *storageCheck) unknown(ctx context.Context, id, path string) error {
+	content, err := c.client.Open(ctx, id, 0)
+	if errors.Is(err, opencloud.ErrNotFound) {
+		return nil
+	}
+	if err == nil {
+		_ = content.Close()
+	}
+	return c.report(ctx, "unknown", id, path, nil)
+}
+
 // readOldest reads the files whose last proof is oldest, for a limited time.
 func (c *storageCheck) readOldest(ctx context.Context) error {
 	type file struct {
@@ -271,6 +285,7 @@ func (c *storageCheck) readOldest(ctx context.Context) error {
 					WHERE a.tenant_id = $1 AND u.file_id = f.id AND a.outcome = 'used'), '')
 				FROM file_verifications v JOIN files f ON f.id = v.file_id
 				WHERE v.tenant_id = $1 AND f.tenant_id = $1 AND v.verified_at < now() - interval '`+readEvery+`' AND f.id <> ALL ($2)
+					AND NOT EXISTS (SELECT FROM file_destructions x WHERE x.tenant_id = $1 AND x.file_id = f.id)
 				ORDER BY v.verified_at LIMIT 50`, c.tenant, done)
 			if err != nil {
 				return err
@@ -333,6 +348,12 @@ func (c *storageCheck) report(ctx context.Context, kind, external, path string, 
 		return fmt.Errorf("stopped after %d differences", maxFindings)
 	}
 	return c.db.InTenant(ctx, c.tenant, func(tx pgx.Tx) error {
+		if file != nil { // it may have been destroyed a moment ago
+			var wanted bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM files WHERE tenant_id = $1 AND id = $2) AND NOT EXISTS (SELECT FROM file_destructions WHERE tenant_id = $1 AND file_id = $2)`, c.tenant, file).Scan(&wanted); err != nil || !wanted {
+				return err
+			}
+		}
 		if kind == "changed" { // read it in every check until it is right again
 			if _, err := tx.Exec(ctx, `UPDATE file_verifications SET verified_at = '-infinity' WHERE tenant_id = $1 AND file_id = $2`, c.tenant, file); err != nil {
 				return err

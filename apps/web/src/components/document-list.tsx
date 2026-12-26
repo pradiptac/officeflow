@@ -21,6 +21,7 @@ export function DocumentList({ documents, extra }: { documents: Document[]; extr
           {d.classification === "confidential" && <span className={styles.mark}>Confidential</span>}
           {d.archived_at && <span className={styles.mark}>Archived</span>}
           {d.legal_hold && <span className={styles.mark}>Legal hold</span>}
+          {d.destruction && <span className={styles.mark} data-tone={d.destruction.due_at ? "bad" : undefined}>{d.destruction.due_at ? "Will be destroyed" : "Destruction requested"}</span>}
           <span className={styles.aside}>{d.department?.name ?? "No department"}<small>{d.owner.name}</small></span>
           <span className={styles.when}><LocalDate value={d.deleted_at ?? d.updated_at} /></span>
           {extra?.(d)}

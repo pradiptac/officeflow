@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { send, toBody } from "@/lib/form";
+import { call, send, toBody } from "@/lib/form";
 import styles from "./ui.module.css";
 
 type Props = {
@@ -14,6 +14,7 @@ type Props = {
   keep?: boolean; // keep the entered values
   inline?: boolean;
   goTo?: string; // where to continue if this page is gone
+  follow?: string; // continue at this address with the ID of what was made
   children: ReactNode;
 };
 
@@ -27,7 +28,7 @@ function useFocusAfterwards() {
 }
 
 /** A form whose fields are sent to the API. Afterwards the page shows the new state. */
-export function ApiForm({ method, path, fixed, submit, done, keep, inline, goTo, children }: Props) {
+export function ApiForm({ method, path, fixed, submit, done, keep, inline, goTo, follow, children }: Props) {
   const router = useRouter();
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [round, setRound] = useState(0);
@@ -44,14 +45,18 @@ export function ApiForm({ method, path, fixed, submit, done, keep, inline, goTo,
     const body = { ...toBody(event.currentTarget), ...fixed };
     setSending(true);
     setResult(null);
-    const problem = await send(method, path, body);
+    const { data, problem } = await call<{ id: string } | null>(method, path, body);
     setSending(false);
-    setResult(problem === null ? { ok: true, text: done } : { ok: false, text: problem });
-    if (problem === null) {
+    setResult(problem === undefined ? { ok: true, text: done } : { ok: false, text: problem });
+    if (problem === undefined) {
       if (!keep) {
         setRound((n) => n + 1);
       }
       startRefresh(() => {
+        if (follow && data) {
+          router.push(`${follow}/${data.id}`);
+          return;
+        }
         if (goTo) {
           router.replace(goTo);
         }

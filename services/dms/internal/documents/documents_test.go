@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/access"
+	"github.com/pradiptac/officeflow/services/dms/internal/destruction"
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
@@ -74,7 +75,7 @@ func start(t *testing.T) *system {
 	s.shelf = &shelf{pictures: map[string]string{}}
 	pictures := pages.New(db, s.shelf, slog.New(slog.DiscardHandler))
 	s.routes = documents.New(db, content, pictures).Routes()
-	more := slices.Concat(templates.New(db).Routes(), workflows.New(db).Routes(), tags.New(db).Routes(), notifications.New(db).Routes(), retention.New(db).Routes(), search.New(db, index, keys, slog.New(slog.DiscardHandler)).Routes(), organization.New(db, base, kc.RealmsURL(), keys, log).Routes(), links.New(db, content, pictures, base, keys).Routes())
+	more := slices.Concat(templates.New(db).Routes(), workflows.New(db).Routes(), tags.New(db).Routes(), notifications.New(db).Routes(), retention.New(db).Routes(), destruction.New(db).Routes(), search.New(db, index, keys, slog.New(slog.DiscardHandler)).Routes(), organization.New(db, base, kc.RealmsURL(), keys, log).Routes(), links.New(db, content, pictures, base, keys).Routes())
 	s.api = httpapi.NewHandler(log, users.Guard, slices.Concat(users.Routes(), s.routes, more))
 	return s
 }
@@ -194,9 +195,9 @@ func (p person) upload(name, state string) string {
 // The content of every file is its name.
 func (p person) store(id, content string) {
 	sum := sha256.Sum256([]byte(content))
-	p.oc.Files["oc-"+id] = content
+	p.oc.Files["space$"+p.slug+"!"+id] = content
 	p.db.Exec(p.t, `INSERT INTO files (id, tenant_id, platform_id, external_id, size, sha256, media_type) VALUES ($1, $2, $2, $3, $4, $5, 'application/pdf')`,
-		id, p.tenant.id.String(), "oc-"+id, len(content), sum[:])
+		id, p.tenant.id.String(), "space$"+p.slug+"!"+id, len(content), sum[:])
 }
 
 func registered(out obj) (id, number string) {

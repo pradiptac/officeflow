@@ -39,6 +39,17 @@ func (s *Service) Problems(ctx context.Context) ([]Problem, error) {
 			SELECT tenant_id, min(verified_at), format('%s files were not read back for more than 45 days', count(*))
 			FROM file_verifications WHERE verified_at < now() - interval '45 days' AND verified_at > '-infinity' GROUP BY tenant_id
 		UNION ALL
+			SELECT x.tenant_id, i.begun_at, format('OpenCloud did not confirm that file %s of the destroyed document %s is gone; look for it as docs/UPSTREAM_OPENCLOUD.md says, then use confirm-destroyed: %s (%s)', x.file_id, i.number, f.external_id, x.problem)
+			FROM file_destructions x JOIN files f ON f.tenant_id = x.tenant_id AND f.id = x.file_id
+			JOIN destruction_items i ON i.tenant_id = x.tenant_id AND i.request_id = x.request_id AND i.document_id = x.document_id WHERE x.next_try_at = 'infinity'
+		UNION ALL
+			SELECT tenant_id, min(next_try_at), format('%s files of destroyed documents could not be destroyed yet, such as file %s: %s', count(*), min(file_id::text), min(problem))
+			FROM file_destructions WHERE attempts >= 3 AND problem <> '' AND next_try_at < 'infinity' GROUP BY tenant_id
+		UNION ALL
+			SELECT i.tenant_id, min(q.due_at), format('%s documents should be destroyed since %s', count(*), date_trunc('minute', min(q.due_at)))
+			FROM destruction_items i JOIN destruction_requests q ON q.tenant_id = i.tenant_id AND q.id = i.request_id
+			WHERE i.state = 'waiting' AND q.state = 'approved' AND q.due_at < now() - interval '1 day' GROUP BY i.tenant_id
+		UNION ALL
 			SELECT tenant_id, fires_at, format('workflow %s cannot go on by itself, %s tries', instance_id, attempts)
 			FROM workflow_timers WHERE attempts >= 3
 		UNION ALL

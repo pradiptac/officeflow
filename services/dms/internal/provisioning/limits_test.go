@@ -84,3 +84,41 @@ func TestReindex(t *testing.T) {
 		t.Errorf("%d audit entries", n)
 	}
 }
+
+func TestConfirmDestroyed(t *testing.T) {
+	db, _, s := setup(t)
+	acme, other := db.AddTenant(t, "acme").String(), db.AddTenant(t, "other").String()
+	for _, id := range []string{acme, other} {
+		for _, stmt := range []string{
+			`INSERT INTO users (id, tenant_id, email) VALUES ($1, $1, 'a@example.org')`,
+			`INSERT INTO file_platforms (id, tenant_id, endpoint, space_id) VALUES ($1, $1, 'http://files', $1::uuid::text)`,
+			`INSERT INTO files (id, tenant_id, platform_id, external_id, size, sha256, media_type) VALUES ($1, $1, $1, $1::uuid::text, 1, sha256('x'), 't')`,
+			`INSERT INTO uploads (id, tenant_id, user_id, idempotency_key, name, size, state, file_id) VALUES ($1, $1, $1, 'k', 'n', 1, 'stored', $1)`,
+			`INSERT INTO destruction_requests (id, tenant_id, reason, requested_by) VALUES ($1, $1, 'r', $1)`,
+			`INSERT INTO destruction_items (tenant_id, request_id, document_id, number, title, added_at) VALUES ($1, $1, $1, '1', 't', now())`,
+			`INSERT INTO file_destructions (tenant_id, file_id, request_id, document_id) VALUES ($1, $1, $1, $1)`,
+		} {
+			db.Exec(t, stmt, id)
+		}
+	}
+	try := func(slug, file string) bool { return s.ConfirmDestroyed(t.Context(), slug, file) == nil }
+	if try("acme", acme) {
+		t.Error("the worker has not even tried it")
+	}
+	db.Exec(t, `UPDATE file_destructions SET next_try_at = 'infinity'`)
+	if try("acme", other) || try("nobody", acme) || try("acme", "x") || try("acme", "") {
+		t.Error("a wrong file was accepted")
+	}
+	if err := s.ConfirmDestroyed(t.Context(), "acme", acme); err != nil {
+		t.Fatal(err)
+	}
+	if try("acme", acme) {
+		t.Error("confirmed twice")
+	}
+	if n := db.Count(t, `SELECT count(*) FROM files WHERE tenant_id = $1`, other); n != 1 || db.Count(t, `SELECT count(*) FROM files`) != 1 {
+		t.Error("the wrong files were forgotten")
+	}
+	if n := db.Count(t, `SELECT count(*) FROM audit_logs WHERE action = 'file.destruction_confirmed' AND actor_kind = 'operator' AND tenant_id = $1`, acme); n != 1 {
+		t.Errorf("%d audit entries", n)
+	}
+}

@@ -74,6 +74,8 @@ type Worker struct {
 	BaseURL      *url.URL
 	Mail         Mail
 	Files
+	DestroyKeys *secret.Keys // for the account that can destroy files; the API must not have them
+	BackupDays  *int         // how long backups are kept; nil: nobody has said so yet
 }
 
 // LoadWorker reads the settings of the worker.
@@ -92,8 +94,12 @@ func LoadWorker() (Worker, error) {
 		Drawing:      r.number("DMS_PAGES_PARALLEL", 1, 8),
 		BaseURL:      r.baseURL(),
 		Files:        r.files(),
+		DestroyKeys:  r.destroyKeys(),
 	}
 	c.Mail = r.mail(c.BaseURL)
+	if r.value("DMS_BACKUP_DAYS") != "" {
+		c.BackupDays = new(r.number("DMS_BACKUP_DAYS", 0, 3650))
+	}
 	r.encryptedStaging(c.RealmsURL, c.Staging)
 	return c, errors.Join(r.errs...)
 }
@@ -133,6 +139,7 @@ type Tenantctl struct {
 	Login
 	DatabaseURL    string // the schema owner
 	FileKeys       *secret.Keys
+	DestroyKeys    *secret.Keys
 	KeycloakClient string
 	KeycloakSecret string
 	SMTP           map[string]string // in the format of Keycloak
@@ -145,6 +152,7 @@ func LoadTenantctl() (Tenantctl, error) {
 		Login:          r.login(),
 		DatabaseURL:    r.url("DMS_MIGRATION_DATABASE_URL", "postgres", "postgresql"),
 		FileKeys:       r.fileKeys(),
+		DestroyKeys:    r.destroyKeys(),
 		KeycloakClient: r.required("DMS_KEYCLOAK_CLIENT"),
 		KeycloakSecret: r.required("DMS_KEYCLOAK_SECRET"),
 	}
@@ -199,6 +207,18 @@ func (r *reader) fileKeys() *secret.Keys {
 		r.fail("DMS_FILES_SECRET and DMS_SECRET must be different")
 	}
 	return r.keys("DMS_FILES_SECRET")
+}
+
+// destroyKeys refuses the secrets that the API has: whoever takes it over must not be able to
+// destroy files.
+func (r *reader) destroyKeys() *secret.Keys {
+	v := r.value("DMS_DESTRUCTION_SECRET")
+	for _, other := range []string{"DMS_FILES_SECRET", "DMS_SECRET"} {
+		if v != "" && v == r.value(other) {
+			r.fail("DMS_DESTRUCTION_SECRET and %s must be different", other)
+		}
+	}
+	return r.keys("DMS_DESTRUCTION_SECRET")
 }
 
 func (r *reader) files() Files {

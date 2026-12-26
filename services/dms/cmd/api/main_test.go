@@ -16,6 +16,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/destruction"
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
@@ -61,7 +62,7 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 }
 
 func allDocs() []httpapi.Route {
-	return slices.Concat((&documents.Service{}).Routes(), (&templates.Service{}).Routes(), (&tags.Service{}).Routes(), (&workflows.Service{}).Routes(), (&notifications.Service{}).Routes(), (&retention.Service{}).Routes(), (&search.Service{}).Routes(), (&links.Service{}).Routes())
+	return slices.Concat((&documents.Service{}).Routes(), (&templates.Service{}).Routes(), (&tags.Service{}).Routes(), (&workflows.Service{}).Routes(), (&notifications.Service{}).Routes(), (&retention.Service{}).Routes(), (&destruction.Service{}).Routes(), (&search.Service{}).Routes(), (&links.Service{}).Routes())
 }
 
 func get(t *testing.T, h http.Handler, path string) (int, map[string]any) {
