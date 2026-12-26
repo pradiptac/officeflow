@@ -65,8 +65,7 @@ The new design of the website (ADR-040) was made between part B and part C, beca
 | Every image has a list of its parts | `make sbom`, in CI |
 
 ## Known limits of the first half of part C
-- Getting new signatures for ClamAV could not be tried where this was built, because the address is not reachable there. The first start with
-  the internet must be watched (part E).
+- Getting new signatures for ClamAV is shown by the log of each CI run, but no test fails without them, because that depends on a server of ClamAV.
 - The limits were chosen without real traffic (part D).
 - The list of parts of the website has what its image contains. Libraries that are built into its scripts are in `apps/web/pnpm-lock.yaml`.
 - Secrets cannot be changed yet, and connections between the services are not encrypted. Both follow in the second half.
