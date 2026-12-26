@@ -7,6 +7,7 @@ export const metadata: Metadata = { title: { default: "Platform administration",
 
 const tabs = [
   { href: "/platform/tenants", label: "Organizations" },
+  { href: "/platform/health", label: "Health" },
   { href: "/platform/log", label: "Log" },
 ];
 

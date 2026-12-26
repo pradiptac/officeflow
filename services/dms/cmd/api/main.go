@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"sync"
 	"syscall"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/pages"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/heartbeat"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/retention"
@@ -84,7 +86,13 @@ func run() error {
 		health.Check{Name: "solr", Run: index.Check},
 	)
 	checksDone := make(chan struct{})
-	go func() { monitor.Run(ctx, checkInterval); close(checksDone) }()
+	go func() {
+		var both sync.WaitGroup
+		both.Go(func() { heartbeat.Run(ctx, db.InPlatform, "api", monitor, heartbeat.Interval, log) })
+		monitor.Run(ctx, checkInterval)
+		both.Wait()
+		close(checksDone)
+	}()
 	defer func() { stop(); <-checksDone }() // before the connections above are closed
 
 	org := organization.New(db, cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)

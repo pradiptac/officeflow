@@ -26,6 +26,11 @@ const (
 // ConnectFiles links a tenant with its own OpenCloud. It proves with a real file that
 // everything works before the DMS uses it, and it can be repeated.
 func (s *Service) ConnectFiles(ctx context.Context, slug, endpoint string) error {
+	return s.connect(ctx, slug, endpoint, nil, nil)
+}
+
+// connect also sets the first limits. Later they are left alone.
+func (s *Service) connect(ctx context.Context, slug, endpoint string, quotaGB, maxFileMB *int64) error {
 	endpoint = strings.TrimRight(endpoint, "/")
 	if u, err := url.Parse(endpoint); err != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.User != nil {
 		return errors.New("the address must look like https://files.example")
@@ -68,13 +73,13 @@ func (s *Service) ConnectFiles(ctx context.Context, slug, endpoint string) error
 	}
 	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO file_platforms (id, tenant_id, endpoint, space_id) VALUES ($1, $2, $3, $4)
+			INSERT INTO file_platforms (id, tenant_id, endpoint, space_id, quota, max_file_size) VALUES ($1, $2, $3, $4, coalesce($5::bigint, 10) << 30, coalesce($6::bigint, 1024) << 20)
 			ON CONFLICT (tenant_id) DO UPDATE SET endpoint = excluded.endpoint, updated_at = now()
-			WHERE file_platforms.endpoint <> excluded.endpoint`, uuid.NewV7(), tenant, endpoint, space)
+			WHERE file_platforms.endpoint <> excluded.endpoint`, uuid.NewV7(), tenant, endpoint, space, quotaGB, maxFileMB)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		return record(ctx, tx, tenant, "files.connected", map[string]any{"endpoint": endpoint})
+		return s.record(ctx, tx, tenant, "files.connected", map[string]any{"endpoint": endpoint})
 	})
 }
 

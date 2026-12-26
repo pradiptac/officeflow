@@ -105,6 +105,26 @@ func TestToolNeedsItsOwnFileSecret(t *testing.T) {
 	}
 }
 
+func TestLoadProvisioner(t *testing.T) {
+	valid(t)
+	t.Setenv("DMS_MIGRATION_DATABASE_URL", "postgres://dms_owner:pw@db/dms")
+	t.Setenv("DMS_KEYCLOAK_CLIENT", "tenantctl")
+	t.Setenv("DMS_KEYCLOAK_SECRET", "pw")
+	t.Setenv("DMS_SMTP_HOST", "mail")
+	t.Setenv("DMS_SMTP_FROM", "dms@dms.example")
+	for address, ok := range map[string]bool{"https://{tenant}.files.example": true, "https://files-{tenant}.example:9200/": true, "": false, "https://files.example": false,
+		"http://{tenant}.files.example": false, "https://files.example/{tenant}": false, "https://{tenant}@files.example": false, "https://{tenant}.{tenant}.example": false, "{tenant}.files.example": false} {
+		t.Setenv("DMS_OPENCLOUD_URL", address)
+		c, err := LoadProvisioner()
+		if (err == nil) != ok {
+			t.Errorf("%q: %v", address, err)
+		}
+		if ok && (c.OpenCloudURL != strings.TrimRight(address, "/") || c.DestroyKeys == nil) {
+			t.Errorf("%q: %q", address, c.OpenCloudURL)
+		}
+	}
+}
+
 func TestPlatformHasKeysOfItsOwn(t *testing.T) {
 	valid(t)
 	t.Setenv("DMS_PLATFORM_DATABASE_URL", "postgres://dms_platform:pw@db/dms")

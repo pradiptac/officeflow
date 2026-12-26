@@ -23,6 +23,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/pages/render"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/heartbeat"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/search"
 	"github.com/pradiptac/officeflow/services/dms/internal/staging"
@@ -96,6 +97,7 @@ func run() error {
 		}
 	}()
 	var others sync.WaitGroup
+	others.Go(func() { heartbeat.Run(ctx, db.InPlatform, "worker", monitor, heartbeat.Interval, log) })
 	others.Go(func() { workflows.NewWorker(db, log).Run(ctx, 5*time.Second) })
 	others.Go(func() { mailer.Run(ctx, 5*time.Second) })
 	others.Go(func() { indexer.Run(ctx, time.Second) })

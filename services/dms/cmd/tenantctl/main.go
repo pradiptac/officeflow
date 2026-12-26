@@ -15,6 +15,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
 	"github.com/pradiptac/officeflow/services/dms/internal/operators"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
+	"github.com/pradiptac/officeflow/services/dms/internal/platformlog"
 	"github.com/pradiptac/officeflow/services/dms/internal/provisioning"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
@@ -23,6 +24,7 @@ const usage = `usage:
   tenantctl create SLUG NAME ADMIN_EMAIL   set up a tenant and invite its first administrator; can be repeated
   tenantctl connect SLUG ADDRESS           use the OpenCloud at this address for its files; can be repeated
   tenantctl list
+  tenantctl waiting                        those that wait for their OpenCloud, for the tool that starts it
   tenantctl suspend SLUG                   lock everybody out, keep all data
   tenantctl activate SLUG                  end a suspension
   tenantctl sync                           bring all realms up to date, for example after a secret changed
@@ -47,7 +49,7 @@ func main() {
 }
 
 func run(args []string) error {
-	want := map[string]int{"create": 3, "connect": 2, "list": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "check": 1, "reindex": 1, "reread": 1, "confirm-destroyed": 2,
+	want := map[string]int{"create": 3, "connect": 2, "list": 0, "waiting": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "check": 1, "reindex": 1, "reread": 1, "confirm-destroyed": 2,
 		"operators": 0, "operator-add": 1, "operator-reset": 1, "operator-remove": 1}
 	if len(args) == 0 {
 		return errors.New(usage)
@@ -66,7 +68,7 @@ func run(args []string) error {
 		return err
 	}
 	defer func() { _ = db.Close(context.WithoutCancel(ctx)) }()
-	s := provisioning.Service{DB: db, Keycloak: keycloak.NewAdmin(cfg.RealmsURL, cfg.KeycloakClient, cfg.KeycloakSecret),
+	s := provisioning.Service{DB: db, Actor: platformlog.Command, Keycloak: keycloak.NewAdmin(cfg.RealmsURL, cfg.KeycloakClient, cfg.KeycloakSecret),
 		Base: cfg.BaseURL, RealmsURL: cfg.RealmsURL, Keys: cfg.Keys, FileKeys: cfg.FileKeys, DestroyKeys: cfg.DestroyKeys, PlatformKeys: cfg.PlatformKeys, SMTP: cfg.SMTP}
 
 	switch args[0] {
@@ -87,6 +89,14 @@ func run(args []string) error {
 		}
 		for _, t := range tenants {
 			fmt.Printf("%-20s %-13s %8.1f of %6d GB  %-40s %s\n", t.Slug, t.Status, float64(t.Stored)/(1<<30), t.Quota>>30, t.Files, t.Name)
+		}
+	case "waiting":
+		slugs, err := s.Waiting(ctx)
+		if err != nil {
+			return err
+		}
+		for _, slug := range slugs {
+			fmt.Println(slug)
 		}
 	case "suspend":
 		return s.Suspend(ctx, args[1])

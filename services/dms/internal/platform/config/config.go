@@ -189,6 +189,34 @@ func LoadTenantctl() (Tenantctl, error) {
 	return c, errors.Join(r.errs...)
 }
 
+// Provisioner holds the settings of the program that sets tenants up. It can do the same as tenantctl.
+type Provisioner struct {
+	Tenantctl
+	InternalAddr string // health endpoints, never published
+	LogLevel     slog.Level
+	OpenCloudURL string // of a tenant, with {tenant} where its short name belongs
+}
+
+// LoadProvisioner reads the settings of the provisioner.
+func LoadProvisioner() (Provisioner, error) {
+	common, err := LoadTenantctl()
+	r := reader{}
+	if err != nil {
+		r.errs = append(r.errs, err)
+	}
+	c := Provisioner{Tenantctl: common, InternalAddr: r.optional("DMS_INTERNAL_ADDR", ":8081"), LogLevel: r.logLevel(),
+		OpenCloudURL: strings.TrimRight(r.required("DMS_OPENCLOUD_URL"), "/")}
+	if c.OpenCloudURL != "" {
+		example, err := url.Parse(strings.ReplaceAll(c.OpenCloudURL, "{tenant}", "example"))
+		if err != nil || strings.Count(c.OpenCloudURL, "{tenant}") != 1 || !strings.Contains(example.Host, "example") || example.Path != "" || example.User != nil {
+			r.fail("DMS_OPENCLOUD_URL must look like https://{tenant}.files.example")
+		} else if example.Scheme != "https" && (example.Scheme != "http" || common.BaseURL.Scheme != "http") {
+			r.fail("DMS_OPENCLOUD_URL must use https")
+		}
+	}
+	return c, errors.Join(r.errs...)
+}
+
 type reader struct{ errs []error }
 
 func (r *reader) required(name string) string {

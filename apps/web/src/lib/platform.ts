@@ -15,7 +15,15 @@ export type Tenant = {
   stored: number; // bytes
   address: string;
   suspension: { since: string; by: string; reason: string } | null;
+  setup: Setup | null; // null: it was set up at the command line
 };
+
+export type Step = "login" | "storage" | "administrator" | "invitation";
+export type Setup = { todo: Step[]; stopped: boolean; problem: string; attempts: number; next_try_at: string; admin_email: string };
+
+export type Program = { name: string; instance: string; status: "ok" | "degraded" | "unavailable" | "silent"; services: Record<string, boolean>; seen_at: string | null };
+export type Trouble = { tenant_id: string; tenant_name: string; kind: string; count: number; since: string };
+export type Health = { programs: Program[]; problems: Trouble[]; problems_total: number };
 
 export type PlatformEvent = {
   id: string;
@@ -46,6 +54,10 @@ export const actions: Record<string, string> = {
   "tenant.created": "created an organization",
   "tenant.activated": "activated an organization",
   "tenant.suspended": "suspended an organization",
+  "tenant.renamed": "renamed an organization",
+  "tenant.setup_continued": "went on with setting up an organization",
+  "tenant.setup_stopped": "stopped setting up an organization",
+  "tenant.invitation_repeated": "sent the invitation of the first administrator again",
   "user.invited": "invited an administrator",
   "role.granted": "gave somebody the administrator role",
   "files.connected": "connected the file storage",
@@ -72,7 +84,10 @@ const asNumber = (value: unknown, unit: string) => (typeof value === "number" ? 
 /** What else the entry says, in words. IDs help nobody here. */
 export function facts({ details: d }: Pick<PlatformEvent, "details">): string[] {
   const changed = (name: string, now: string | null, before: string | null) => (now === null || now === before ? null : before === null ? `${name}: ${now}` : `${name}: ${before} → ${now}`);
+  const name = d.name as { from?: unknown; to?: unknown } | undefined;
   return [
+    typeof name?.from === "string" && typeof name.to === "string" ? `Name: ${name.from} → ${name.to}` : null,
+    d.administrator_corrected === true ? "With another address for the first administrator" : null,
     typeof d.reason === "string" ? `Reason: ${d.reason}` : null,
     changed("Storage", asNumber(d.quota_gb, "GB"), asNumber(d.old_quota_gb, "GB")),
     changed("Largest file", asNumber(d.max_file_mb, "MB"), asNumber(d.old_max_file_mb, "MB")),
@@ -83,3 +98,83 @@ export function facts({ details: d }: Pick<PlatformEvent, "details">): string[] 
 
 /** The share of the space that is used, from 0 to 1. */
 export const share = (t: Pick<Tenant, "stored" | "quota_gb">) => (t.quota_gb === null ? 0 : t.stored === 0 ? 0 : Math.min(1, t.stored / (t.quota_gb * 2 ** 30)));
+
+const steps: { key: Step; name: string; what: string }[] = [
+  { key: "login", name: "Sign-in page", what: "A place of its own where only its people sign in." },
+  { key: "storage", name: "File storage", what: "Its own storage must be running. It is connected and tested with a small file." },
+  { key: "administrator", name: "First administrator", what: "The organization opens, with one person in it." },
+  { key: "invitation", name: "Invitation", what: "An email with a link to choose a password." },
+];
+
+/** How far setting up is. Null: there is nothing to show. */
+export function setupSteps(t: Pick<Tenant, "status" | "setup">) {
+  if (t.status !== "provisioning" || t.setup === null) {
+    return null;
+  }
+  const { todo, stopped } = t.setup;
+  const opened = !todo.includes("administrator");
+  const left = steps.filter(({ key }) => (key === "invitation" ? !opened || todo.includes(key) : todo.includes(key)));
+  return steps.map((step) => ({ ...step, state: !left.includes(step) ? "done" as const : step === left[0] ? (stopped ? "stopped" as const : "active" as const) : "ahead" as const }));
+}
+
+/** What is still going on after an organization was opened. */
+export function afterwards(t: Pick<Tenant, "status" | "setup">): string | null {
+  if (t.status === "provisioning" || t.setup === null) {
+    return null;
+  }
+  const { todo } = t.setup;
+  return todo.includes("invitation") ? "The invitation of the first administrator is on its way." : todo.includes("login") ? "The new name is on its way to the sign-in page." : null;
+}
+
+/** Whether the page will change by itself soon. */
+export const working = ({ setup }: Pick<Tenant, "setup">) => setup !== null && setup.todo.length > 0 && !setup.stopped;
+
+export const programs: Record<string, { name: string; what: string }> = {
+  api: { name: "Website", what: "answers the people of all organizations" },
+  worker: { name: "Worker", what: "checks and stores files, sends emails, keeps the time for workflows" },
+  provisioner: { name: "Setup", what: "prepares new organizations" },
+  platform: { name: "Administration", what: "answers these pages" },
+};
+
+export const programStates: Record<Program["status"], string> = { ok: "Works", degraded: "Works in part", unavailable: "Does not work", silent: "No sign of life" };
+
+const services: Record<string, string> = {
+  postgres: "database", valkey: "cache", staging: "place for uploads", solr: "search", clamav: "virus scanner", mail: "mail server", reader: "text reader", keycloak: "sign-in service",
+};
+
+/** What a program cannot reach, in words. */
+export function unreachable(p: Pick<Program, "services">): string {
+  const names = Object.entries(p.services).filter(([, up]) => !up).map(([name]) => services[name] ?? name);
+  return names.length === 0 ? "" : `Cannot reach: ${names.join(", ")}`;
+}
+
+/** Kinds of problems: one of them, and several of them. */
+export const troubles: Record<string, [one: string, several: string]> = {
+  upload_waiting: ["1 upload waits to be stored", "# uploads wait to be stored"],
+  upload_failed: ["1 upload could not be stored", "# uploads could not be stored"],
+  upload_infected: ["1 upload has a virus and is locked away", "# uploads have a virus and are locked away"],
+  storage_leftover: ["1 unused file cannot be removed from the storage", "# unused files cannot be removed from the storage"],
+  storage_finding: ["1 file in the storage is missing, changed or unknown", "# files in the storage are missing, changed or unknown"],
+  check_incomplete: ["The last check of the storage was not complete", "The last check of the storage was not complete"],
+  check_late: ["The daily check of the storage is late", "The daily check of the storage is late"],
+  read_back_late: ["1 file was not read again for more than 45 days", "# files were not read again for more than 45 days"],
+  destruction_unconfirmed: ["1 destroyed file is not confirmed to be gone", "# destroyed files are not confirmed to be gone"],
+  destruction_failing: ["1 file could not be destroyed yet", "# files could not be destroyed yet"],
+  destruction_late: ["The destruction of 1 document is late", "The destruction of # documents is late"],
+  workflow_stuck: ["1 workflow cannot go on by itself", "# workflows cannot go on by themselves"],
+  email_waiting: ["1 email waits for the mail server", "# emails wait for the mail server"],
+  email_failed: ["1 email could not be sent", "# emails could not be sent"],
+  search_refused: ["The search does not accept 1 document", "The search does not accept # documents"],
+  search_late: ["1 document waits for the search", "# documents wait for the search"],
+  search_check_late: ["The daily check of the search is late", "The daily check of the search is late"],
+  text_failed: ["The text of 1 file could not be read", "The text of # files could not be read"],
+  text_waiting: ["1 file waits for its text to be read", "# files wait for their text to be read"],
+  pages_failed: ["The pages of 1 file could not be drawn", "The pages of # files could not be drawn"],
+  pages_waiting: ["1 file waits for its pages to be drawn", "# files wait for their pages to be drawn"],
+  setup_waiting: ["Setting up does not go on", "Setting up does not go on"],
+};
+
+export function trouble({ kind, count }: Pick<Trouble, "kind" | "count">): string {
+  const words = troubles[kind];
+  return words ? words[count === 1 ? 0 : 1].replace("#", count.toLocaleString("en")) : kind;
+}

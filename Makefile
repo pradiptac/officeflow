@@ -10,7 +10,7 @@ OUT := .build
 IN_REPO := docker run --rm -v "$(CURDIR):/repo:ro" -w /repo
 WITH_DOCKER := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
 
-.PHONY: help dev tenants stop reset smoke contract e2e check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
+.PHONY: help dev storage tenants stop reset smoke contract e2e check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
 	vulnerabilities vulnerabilities-api vulnerabilities-web secrets scan-images licences
 
 help: ## Show this list
@@ -24,9 +24,13 @@ dev: ## Build and start everything with the tenants dev and demo
 	docker compose up --remove-orphans --wait --wait-timeout 300
 	scripts/files.sh staging
 	scripts/files.sh start
+	scripts/files.sh pending
 	scripts/files.sh add dev "Development" admin@dev.example
 	scripts/files.sh add demo "Demo Company" admin@demo.example
 	@echo "Mail with the links to set a password: http://mail.localhost:8080"
+
+storage: ## Start the file storage of organizations ordered on the website for operators
+	scripts/files.sh pending
 
 tenants: ## List the tenants
 	@docker compose run --rm tenantctl list

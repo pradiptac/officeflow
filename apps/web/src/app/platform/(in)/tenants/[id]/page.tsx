@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ApiForm } from "@/components/api-form";
 import { LocalDate } from "@/components/local-date";
 import { PlatformEventList } from "@/components/platform-events";
+import { TenantSetup } from "@/components/tenant-setup";
 import styles from "@/components/ui.module.css";
 import { load } from "@/lib/api";
 import { share, statuses, type PlatformEvents, type Tenant } from "@/lib/platform";
@@ -33,6 +34,8 @@ export default async function TenantPage({ params, searchParams }: Props) {
         </section>
       )}
 
+      <TenantSetup tenant={t} />
+
       <section className={styles.section} aria-labelledby="space">
         <h2 id="space">Storage</h2>
         {t.quota_gb === null || t.max_file_mb === null ? (
@@ -54,6 +57,17 @@ export default async function TenantPage({ params, searchParams }: Props) {
             </ApiForm>
           </>
         )}
+      </section>
+
+      <section className={styles.section}>
+        <h2>Name</h2>
+        <p className={`${styles.intro} ${styles.before}`}>People of the organization see it when they sign in. The address stays the same.</p>
+        <ApiForm key={t.name} method="PATCH" path={`/platform/tenants/${t.id}`} submit="Save name" done="Saved." keep inline>
+          <label className={styles.field}>
+            Name of the organization
+            <input name="name" data-as="text" required maxLength={200} defaultValue={t.name} />
+          </label>
+        </ApiForm>
       </section>
 
       {t.status !== "provisioning" && <Switch tenant={t} />}

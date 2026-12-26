@@ -787,7 +787,7 @@ on the customer; this needs the legal review.
   copies outside of the database belong to M11.
 - The export is a normal file. Whoever has it can change it; it proves nothing by itself.
 
-## ADR-035: The people who run the platform — Proposed
+## ADR-035: The people who run the platform — Accepted (owner, 2026-12-26)
 **Decision.**
 - *Operators are not users of a tenant.* They have their own login, their own address (`platform.` before the base address),
   their own program and their own website. The programs of the tenants cannot do their work, and theirs not that of tenants.
@@ -814,3 +814,27 @@ everybody can reach must not open this door. Tenants must be able to trust that 
 - Whoever has the server itself, the database or the keys can still read everything (threat 18 in `docs/SECURITY.md`).
 - `tenantctl` does not know who is sitting there. The log says "at the command line", without a name.
 - Keycloak pauses an account after many wrong passwords. Limits for somebody who tries many accounts belong to M11.
+
+## ADR-036: Setting up organizations from the website — Proposed
+**Decision.**
+- *The website only writes down what is wanted.* Its program gets no new power: it holds no key to Keycloak, OpenCloud or the
+  tables with people. A program of its own, `provisioner`, does the work. It accepts no requests; it looks into the database.
+- *Four steps, each can be repeated*: sign-in page, file storage, first administrator, invitation. A failed step is tried again after
+  15 seconds up to 5 minutes, and the operator sees why. After a crash another copy goes on.
+- *An organization opens only when it is complete.* Before that nobody can sign in, and the address looks like one that nobody has.
+- *The website can put a person only into an organization that has never been open.* The database refuses to turn an open one back
+  into a new one. So whoever takes over the website for operators still cannot get into the documents of a customer.
+- *The DMS does not start the OpenCloud of a new organization.* This stays the work of the tool that runs the servers, because whoever
+  may start containers controls the whole server. The provisioner waits until the storage answers at the address that the
+  setting `DMS_OPENCLOUD_URL` gives, such as `https://{tenant}.files.example`.
+- *The short name is for ever*, also if setting up is stopped. The name can be changed at any time; people see it when they sign in.
+- *Operators see problems as numbers*: which organization, what kind, how many, since when. Names of people and files stay with `tenantctl problems`.
+**Why.** Creating a customer needs the most powerful passwords of the system. They must not be in a program that answers requests from
+outside. And setting up touches three systems that can fail one by one, so it must be able to go on where it stopped.
+**Consequence.**
+- One more program with the passwords of `tenantctl`. It must run where nobody from outside reaches it, like the worker.
+- An organization is not ready at once. In development somebody runs `make storage`; in production the deployment tool asks
+  `tenantctl waiting` which storage is missing.
+- Organizations whose storage has another address than the rule says are still connected with `tenantctl connect`.
+- The email address of the first administrator stays in the order, so that the invitation can be sent again. Operators can read it.
+- An organization cannot be deleted yet. An order with a typing error in the short name can only be stopped.

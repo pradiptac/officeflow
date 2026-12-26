@@ -13,6 +13,7 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
 	"github.com/pradiptac/officeflow/services/dms/internal/login"
@@ -25,9 +26,18 @@ import (
 
 const invitationTime = 72 * time.Hour
 
+// Database is one connection, or a pool of them.
+type Database interface {
+	Begin(context.Context) (pgx.Tx, error)
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
 // Service holds what provisioning needs.
 type Service struct {
-	DB        *pgx.Conn
+	DB        Database
+	Actor     platformlog.Actor // who does it: tenantctl or the provisioner
 	Keycloak  *keycloak.Admin
 	Base      *url.URL
 	RealmsURL string
@@ -64,7 +74,7 @@ func (s *Service) Create(ctx context.Context, slug, name, email string) error {
 		if err := s.ensureAdministrator(ctx, tx, tenant, slug, email, account.ID); err != nil {
 			return err
 		}
-		_, err := tenants.SetStatus(ctx, tx, tenant, platformlog.Command, "", "active", "provisioning")
+		_, err := tenants.SetStatus(ctx, tx, tenant, s.Actor, "", "active", "provisioning")
 		return err
 	})
 	if err != nil {
@@ -73,7 +83,11 @@ func (s *Service) Create(ctx context.Context, slug, name, email string) error {
 	if !account.NeedsPassword() {
 		return nil
 	}
-	return s.Keycloak.SendInvitation(ctx, slug, account.ID, login.ClientID, tenancy.URL(s.Base, slug, "/"), invitationTime, false)
+	return s.sendInvitation(ctx, slug, account.ID)
+}
+
+func (s *Service) sendInvitation(ctx context.Context, slug, account string) error {
+	return s.Keycloak.SendInvitation(ctx, slug, account, login.ClientID, tenancy.URL(s.Base, slug, "/"), invitationTime, false)
 }
 
 func (s *Service) ensureTenant(ctx context.Context, slug, name string) (id uuid.UUID, status string, err error) {
@@ -92,7 +106,7 @@ func (s *Service) ensureTenant(ctx context.Context, slug, name string) (id uuid.
 		if tag.RowsAffected() == 0 {
 			return nil
 		}
-		return record(ctx, tx, id, "tenant.created", nil)
+		return s.record(ctx, tx, id, "tenant.created", nil)
 	})
 	return id, status, err
 }
@@ -110,7 +124,7 @@ func (s *Service) ensureAdministrator(ctx context.Context, tx pgx.Tx, tenant uui
 	if err := organization.Link(ctx, tx, tenant, s.RealmsURL+"/"+slug, subject, user); err != nil {
 		return err
 	}
-	event := platformlog.Event{Actor: platformlog.Command, Tenant: tenant, Action: "user.invited", ResourceType: "user", ResourceID: user.String()}
+	event := platformlog.Event{Actor: s.Actor, Tenant: tenant, Action: "user.invited", ResourceType: "user", ResourceID: user.String()}
 	if created {
 		if err := platformlog.Write(ctx, tx, event); err != nil {
 			return err
@@ -132,9 +146,9 @@ func (s *Service) ensureAdministrator(ctx context.Context, tx pgx.Tx, tenant uui
 	return platformlog.Write(ctx, tx, event)
 }
 
-// record notes that somebody has done this to a tenant with tenantctl.
-func record(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, action string, details map[string]any) error {
-	return platformlog.Write(ctx, tx, platformlog.Event{Actor: platformlog.Command, Tenant: tenant, Action: action, Details: details})
+// record notes that somebody has done this to a tenant from outside.
+func (s *Service) record(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, action string, details map[string]any) error {
+	return platformlog.Write(ctx, tx, platformlog.Event{Actor: s.Actor, Tenant: tenant, Action: action, Details: details})
 }
 
 // Suspend locks everybody out at once. Data and realm stay.
@@ -161,7 +175,7 @@ func (s *Service) change(ctx context.Context, slug, to, from string) error {
 		if status != to && status != from {
 			return fmt.Errorf("tenant %s is %s", slug, status)
 		}
-		_, err = tenants.SetStatus(ctx, tx, id, platformlog.Command, "", to, from)
+		_, err = tenants.SetStatus(ctx, tx, id, s.Actor, "", to, from)
 		return err
 	})
 }

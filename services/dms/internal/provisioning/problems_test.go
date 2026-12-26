@@ -3,6 +3,8 @@ package provisioning_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/provisioning"
 )
 
 func TestProblems(t *testing.T) {
@@ -55,6 +57,18 @@ func TestProblems(t *testing.T) {
 	problems, err := s.Problems(t.Context())
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The website gets one row for each kind, without the texts.
+	if err := s.NoteProblems(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range provisioning.ProblemKinds {
+		if kind != "setup_waiting" && db.Count(t, `SELECT count(*) FROM platform_problems WHERE kind = $1`, kind) != 1 {
+			t.Errorf("no problem of the kind %s", kind)
+		}
+	}
+	if db.Count(t, `SELECT count(*) FROM platform_problems WHERE count < 1 OR NOT kind = ANY (string_to_array($1, ','))`, strings.Join(provisioning.ProblemKinds, ",")) != 0 {
+		t.Error("unknown kinds of problems")
 	}
 	var text strings.Builder
 	for _, p := range problems {

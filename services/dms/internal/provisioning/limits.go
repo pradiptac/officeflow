@@ -20,7 +20,7 @@ func (s *Service) SetLimits(ctx context.Context, slug string, quotaGB, maxFileMB
 		if err := tx.QueryRow(ctx, `SELECT id FROM tenants WHERE slug = $1`, slug).Scan(&tenant); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		err := tenants.SetLimits(ctx, tx, tenant, platformlog.Command, quotaGB, maxFileMB)
+		err := tenants.SetLimits(ctx, tx, tenant, s.Actor, quotaGB, maxFileMB)
 		if errors.Is(err, tenants.ErrNoFiles) {
 			return fmt.Errorf("there is no tenant %s with files", slug)
 		}
@@ -43,7 +43,7 @@ func (s *Service) CheckNow(ctx context.Context, slug string) error {
 		if err != nil {
 			return err
 		}
-		return record(ctx, tx, tenant, "files.check_requested", nil)
+		return s.record(ctx, tx, tenant, "files.check_requested", nil)
 	})
 }
 
@@ -60,7 +60,7 @@ func (s *Service) Reindex(ctx context.Context, slug string) error {
 		if err != nil {
 			return err
 		}
-		return record(ctx, tx, tenant, "search.reindex_requested", nil)
+		return s.record(ctx, tx, tenant, "search.reindex_requested", nil)
 	})
 }
 
@@ -80,7 +80,7 @@ func (s *Service) Reread(ctx context.Context, slug string) (files int64, err err
 			return err
 		}
 		files = tag.RowsAffected()
-		return record(ctx, tx, tenant, "files.reread_requested", map[string]any{"files": files})
+		return s.record(ctx, tx, tenant, "files.reread_requested", map[string]any{"files": files})
 	})
 }
 
@@ -106,6 +106,6 @@ func (s *Service) ConfirmDestroyed(ctx context.Context, slug, file string) error
 		if _, err := tx.Exec(ctx, `SELECT forget_file($1)`, id); err != nil {
 			return err
 		}
-		return platformlog.Write(ctx, tx, platformlog.Event{Tenant: tenant, Actor: platformlog.Command, Action: "file.destruction_confirmed", ResourceType: "file", ResourceID: id.String()})
+		return platformlog.Write(ctx, tx, platformlog.Event{Tenant: tenant, Actor: s.Actor, Action: "file.destruction_confirmed", ResourceType: "file", ResourceID: id.String()})
 	})
 }

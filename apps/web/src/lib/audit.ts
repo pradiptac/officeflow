@@ -127,6 +127,10 @@ export const actions = {
     "tenant.created": "created this company",
     "tenant.activated": "switched this company on",
     "tenant.suspended": "switched this company off",
+    "tenant.renamed": "gave this company another name",
+    "tenant.setup_continued": "went on with setting up this company",
+    "tenant.setup_stopped": "stopped setting up this company",
+    "tenant.invitation_repeated": "sent the invitation of the first administrator again",
   } },
 } as const satisfies Record<string, { name: string; actions: Record<string, string> }>;
 

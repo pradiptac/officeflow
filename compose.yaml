@@ -169,6 +169,28 @@ services:
       DMS_KEYCLOAK_SECRET: ${KEYCLOAK_TENANTCTL_SECRET:?}
     networks: [data, files]
 
+  # Sets up the organizations that operators order on their website (ADR-036). Holds the same
+  # powerful passwords as tenantctl, so it is in no network from which requests come.
+  provisioner:
+    <<: *hardened
+    image: dms:dev
+    pull_policy: never
+    command: [/provisioner]
+    environment:
+      <<: [*login, *mail]
+      DMS_FILES_SECRET: ${DMS_FILES_SECRET:?}
+      DMS_DESTRUCTION_SECRET: ${DMS_DESTRUCTION_SECRET:?}
+      DMS_PLATFORM_SECRET: ${DMS_PLATFORM_SECRET:?}
+      DMS_MIGRATION_DATABASE_URL: postgres://dms_owner:${DMS_OWNER_PASSWORD:?}@postgres:5432/dms?sslmode=disable
+      DMS_KEYCLOAK_CLIENT: tenantctl
+      DMS_KEYCLOAK_SECRET: ${KEYCLOAK_TENANTCTL_SECRET:?}
+      DMS_OPENCLOUD_URL: http://opencloud-{tenant}:9200 # started by scripts/files.sh
+      DMS_INTERNAL_ADDR: 127.0.0.1:8081 # nobody in its networks has business there
+    networks: [data, files]
+    stop_grace_period: 25s
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck: { test: [CMD, /provisioner, healthcheck], interval: 5s, timeout: 3s, retries: 12 }
+
   # Shows all mail instead of sending it: http://mail.localhost:8080
   mail:
     <<: *hardened

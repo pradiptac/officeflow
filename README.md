@@ -63,7 +63,7 @@ cd apps/web && pnpm install && DMS_API_URL=http://localhost:8080 pnpm dev
 This shows pages without a login only, because Keycloak sends people back to port 8080.
 To see changes behind the login, rebuild with `docker compose up -d --build web`.
 
-Every tenant has its own OpenCloud. This creates another tenant with its files:
+Every tenant has its own OpenCloud. This creates another tenant with its files at the command line:
 
 ```bash
 scripts/files.sh add acme "Acme" admin@acme.example
@@ -112,7 +112,14 @@ The people who run the platform have their own website. This adds one; the invit
 docker compose run --rm tenantctl operator-add olga@host.example
 ```
 
-Tenants are managed with a tool; run it without arguments to see what it can do:
+Operators can create organizations there. In production the deployment tool starts the file storage of a new one; in development this
+command does it:
+
+```bash
+make storage
+```
+
+Tenants can also be managed with a tool; run it without arguments to see what it can do:
 
 ```bash
 docker compose run --rm tenantctl

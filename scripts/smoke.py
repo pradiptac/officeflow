@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BASE, HOST, AUTH = "http://127.0.0.1:8080", "localhost:8080", "auth.localhost:8080"
 MAIL = "mail.localhost:8080"
-SERVICES = {"api", "web", "proxy", "postgres", "valkey", "solr", "keycloak", "s3", "mail", "worker", "clamav", "reader", "platform", "platform-web"}
+SERVICES = {"api", "web", "proxy", "postgres", "valkey", "solr", "keycloak", "s3", "mail", "worker", "clamav", "reader", "platform", "platform-web", "provisioner"}
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 failed = 0
 
@@ -177,7 +177,7 @@ for host, port in (("postgres", 5432), ("opencloud-dev", 9200), ("s3", 7070), ("
     check(reach(host, port) == "closed", f"the website does not reach {host}")
 
 check(reach("platform", 8080, "platform-web") == "open", "the administration has its own website, which reaches its API")
-for site, host, port in (("web", "platform", 8080), ("platform-web", "api", 8080), ("platform-web", "postgres", 5432), ("platform-web", "keycloak", 8080)):
+for site, host, port in (("web", "platform", 8080), ("platform-web", "api", 8080), ("platform-web", "postgres", 5432), ("platform-web", "keycloak", 8080), ("platform-web", "provisioner", 8081)):
     check(reach(host, port, site) == "closed", f"{site} does not reach {host}")
 
 print("\n## Sign-in and tenants")
@@ -296,6 +296,37 @@ check(olga.api("platform", "GET", of_b)[1]["suspension"]["reason"] == "Smoke tes
 b.login("smoke-b", "admin@smoke-b.example", PASSWORD)
 seen = json.dumps(b.api("smoke-b", "GET", "/audit-events?limit=20")[1])
 check("tenant.suspended" in seen and "Smoke test" not in seen and OPERATOR not in seen and "Olga" not in seen, "the tenant sees the suspension, but not the reason or by whom", seen[:400])
+
+NEW = f"smoke-{int(time.time()):x}"  # a tenant can be ordered only once
+code, ordered = olga.api("platform", "POST", "/platform/tenants", {"slug": NEW, "name": "Ordered", "admin_email": f"admin@{NEW}.example", "quota_gb": 3, "max_file_mb": 20})
+of_new = f"/platform/tenants/{ordered.get('id')}"
+check((code, ordered.get("status")) == (201, "provisioning") and olga.api("platform", "POST", "/platform/tenants", {"slug": NEW, "name": "x", "admin_email": "x@x.example", "quota_gb": 1, "max_file_mb": 1})[0] == 409,
+      "an operator orders a tenant on the website, once", (code, ordered))
+
+
+def setup(wanted, seconds=60):
+    """Waits until setting up has come this far."""
+    end = time.time() + seconds
+    while not wanted(t := olga.api("platform", "GET", of_new)[1]) and time.time() < end:
+        time.sleep(0.5)
+    return wanted(t), t
+
+
+ok, state = setup(lambda t: t["setup"]["todo"] == ["storage", "administrator"] and t["setup"]["problem"].startswith("No answer from the file storage"))
+check(ok and http("/api/v1/auth/login", f"{NEW}.{HOST}")[0] == 404, "it waits for its file storage, and nobody can log in yet", state)
+subprocess.run(["scripts/files.sh", "pending"], cwd=ROOT, check=True, capture_output=True)
+check(olga.api("platform", "POST", of_new + "/setup/continue", {})[0] == 200, "the operator does not have to wait for the next try")
+ok, state = setup(lambda t: t["status"] == "active" and t["setup"]["todo"] == [], 120)
+check(ok and (state["quota_gb"], state["max_file_mb"], state["setup"]["problem"]) == (3, 20, ""), "then it is ready, with its limits", state)
+n = enter(NEW, f"admin@{NEW}.example")
+seen = json.dumps(n.api(NEW, "GET", "/audit-events?limit=20")[1])
+check(n.api(NEW, "GET", "/users")[0] == 200 and "tenant.created" in seen and "files.connected" in seen and "Olga" not in seen, "the first administrator can begin", seen[:400])
+check(olga.api("platform", "PATCH", of_new, {"name": "Renamed & Co"})[0] == 200 and setup(lambda t: t["setup"]["todo"] == [])[0] and "Renamed &amp; Co" in Browser().open(f"http://{NEW}.{HOST}/api/v1/auth/login").body,
+      "a new name reaches the login page")
+code, health = olga.api("platform", "GET", "/platform/health")
+check(code == 200 and [p["name"] for p in health["programs"]] == ["api", "worker", "provisioner", "platform"] and all(p["status"] == "ok" and p["services"] and all(p["services"].values()) for p in health["programs"]),
+      "all programs give signs of life", health)
+check("@" not in json.dumps(health["problems"]), "problems name nobody", health["problems"])
 tenantctl("operator-remove", OPERATOR)
 check(olga.api("platform", "GET", "/platform/me")[0] == 401, "a removed operator is out at once")
 

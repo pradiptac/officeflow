@@ -15,6 +15,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/testdb"
+	"github.com/pradiptac/officeflow/services/dms/internal/platformlog"
 	"github.com/pradiptac/officeflow/services/dms/internal/provisioning"
 )
 
@@ -44,7 +45,7 @@ func setup(t *testing.T) (testdb.DB, *keycloaktest.Server, *provisioning.Service
 	if err != nil {
 		t.Fatal(err)
 	}
-	return d, k, &provisioning.Service{PlatformKeys: platform, DB: db, Keycloak: keycloak.NewAdmin(realms, "tenantctl", "x"), Base: base, RealmsURL: realms, Keys: keys, FileKeys: files, DestroyKeys: destroys}
+	return d, k, &provisioning.Service{Actor: platformlog.Command, PlatformKeys: platform, DB: db, Keycloak: keycloak.NewAdmin(realms, "tenantctl", "x"), Base: base, RealmsURL: realms, Keys: keys, FileKeys: files, DestroyKeys: destroys}
 }
 
 func TestCreateContinuesAfterAFailure(t *testing.T) {
@@ -146,8 +147,8 @@ func TestSuspendAndActivate(t *testing.T) {
 	if s.Suspend(t.Context(), "nobody") == nil {
 		t.Error("an unknown tenant was suspended")
 	}
-	d.Exec(t, `UPDATE tenants SET status = 'provisioning'`)
-	if s.Activate(t.Context(), "acme") == nil {
+	d.Exec(t, `INSERT INTO tenants (id, slug, name) VALUES (gen_random_uuid(), 'new', 'New')`)
+	if s.Activate(t.Context(), "new") == nil {
 		t.Error("an unfinished tenant was activated")
 	}
 }

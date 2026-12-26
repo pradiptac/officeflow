@@ -54,10 +54,14 @@ var ErrNoFiles = &httpapi.Problem{Status: http.StatusConflict, Code: "NO_FILES",
 // ErrLimits says that limits are out of range.
 var ErrLimits = httpapi.Invalid("The storage must be 0 to 1048576 GB, the largest file 1 to 1024 MB.")
 
+func possible(quotaGB, largestMB int64) bool {
+	return quotaGB >= 0 && quotaGB <= mostQuota && largestMB >= 1 && largestMB <= mostFile
+}
+
 // SetLimits changes how much a tenant can store and its largest file. A quota below what
 // is stored already deletes nothing; it only stops further uploads.
 func SetLimits(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, by platformlog.Actor, quotaGB, largestMB int64) error {
-	if quotaGB < 0 || quotaGB > mostQuota || largestMB < 1 || largestMB > mostFile {
+	if !possible(quotaGB, largestMB) {
 		return ErrLimits
 	}
 	var oldQuota, oldLargest int64
@@ -76,6 +80,8 @@ func SetLimits(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, by platformlog.
 		Internal: map[string]any{"old_quota_gb": oldQuota, "old_max_file_mb": oldLargest}})
 }
 
+var errWrongStatus = &httpapi.Problem{Status: http.StatusConflict, Code: "WRONG_STATUS", Message: "This is not possible in the present state of the organization. Load the page again."}
+
 // Service answers the requests of the website for operators.
 type Service struct {
 	db   *postgres.DB
@@ -89,10 +95,15 @@ func New(db *postgres.DB, base *url.URL) *Service { return &Service{db, base} }
 func (s *Service) Routes() []httpapi.Route {
 	return []httpapi.Route{
 		{Pattern: "GET /api/v1/platform/tenants", Handler: s.list},
+		{Pattern: "POST /api/v1/platform/tenants", Handler: s.create},
 		{Pattern: "GET /api/v1/platform/tenants/{id}", Handler: s.show},
 		{Pattern: "PATCH /api/v1/platform/tenants/{id}", Handler: s.change},
 		{Pattern: "POST /api/v1/platform/tenants/{id}/suspend", Handler: s.suspend},
 		{Pattern: "POST /api/v1/platform/tenants/{id}/activate", Handler: s.activate},
+		{Pattern: "POST /api/v1/platform/tenants/{id}/setup/continue", Handler: s.continueSetup},
+		{Pattern: "POST /api/v1/platform/tenants/{id}/setup/stop", Handler: s.stopSetup},
+		{Pattern: "POST /api/v1/platform/tenants/{id}/invitation", Handler: s.inviteAgain},
+		{Pattern: "GET /api/v1/platform/health", Handler: s.health},
 	}
 }
 
@@ -109,6 +120,7 @@ type Tenant struct {
 	Stored     int64       `json:"stored"`            // bytes
 	Address    string      `json:"address" db:"-"`    // of its website
 	Suspension *Suspension `json:"suspension" db:"-"` // only for one tenant
+	Setup      *Setup      `json:"setup" db:"-"`      // only for one tenant; null: it was set up with tenantctl
 }
 
 // Suspension says why a tenant is suspended.
@@ -167,13 +179,11 @@ func (s *Service) show(w http.ResponseWriter, r *http.Request) error {
 
 // in runs f for the tenant in the address and answers with its new state.
 func (s *Service) in(w http.ResponseWriter, r *http.Request, f func(context.Context, pgx.Tx, uuid.UUID) error) error {
-	ctx := r.Context()
 	id, err := httpapi.PathID(r, "id")
 	if err != nil {
 		return err
 	}
-	var t Tenant
-	err = s.db.InTenant(ctx, id, func(tx pgx.Tx) error {
+	return s.answer(w, r, http.StatusOK, id, func(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 		var known bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM tenants WHERE id = $1)`, id).Scan(&known); err != nil {
 			return err
@@ -181,6 +191,14 @@ func (s *Service) in(w http.ResponseWriter, r *http.Request, f func(context.Cont
 		if !known {
 			return httpapi.ErrNotFound
 		}
+		return f(ctx, tx, id)
+	})
+}
+
+func (s *Service) answer(w http.ResponseWriter, r *http.Request, status int, id uuid.UUID, f func(context.Context, pgx.Tx, uuid.UUID) error) error {
+	ctx := r.Context()
+	var t Tenant
+	err := s.db.InTenant(ctx, id, func(tx pgx.Tx) error {
 		if err := f(ctx, tx, id); err != nil {
 			return err
 		}
@@ -188,7 +206,10 @@ func (s *Service) in(w http.ResponseWriter, r *http.Request, f func(context.Cont
 		if err != nil {
 			return err
 		}
-		if t, err = pgx.CollectExactlyOneRow(rows, s.scan); err != nil || t.Status != "suspended" {
+		if t, err = pgx.CollectExactlyOneRow(rows, s.scan); err != nil {
+			return err
+		}
+		if t.Setup, err = setupOf(ctx, tx, id); err != nil || t.Status != "suspended" {
 			return err
 		}
 		var why Suspension
@@ -207,22 +228,31 @@ func (s *Service) in(w http.ResponseWriter, r *http.Request, f func(context.Cont
 	if err != nil {
 		return err
 	}
-	httpapi.WriteJSON(w, http.StatusOK, t)
+	httpapi.WriteJSON(w, status, t)
 	return nil
 }
 
 func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		QuotaGB   *int64 `json:"quota_gb"`
-		MaxFileMB *int64 `json:"max_file_mb"`
+		Name      *string `json:"name"`
+		QuotaGB   *int64  `json:"quota_gb"`
+		MaxFileMB *int64  `json:"max_file_mb"`
 	}
 	if err := httpapi.ReadJSON(w, r, &in); err != nil {
 		return err
 	}
-	if in.QuotaGB == nil || in.MaxFileMB == nil {
-		return httpapi.Invalid("quota_gb and max_file_mb are required.")
+	if (in.QuotaGB == nil) != (in.MaxFileMB == nil) || in.Name == nil && in.QuotaGB == nil {
+		return httpapi.Invalid("Give a name, or quota_gb and max_file_mb together.")
 	}
 	return s.in(w, r, func(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) error {
+		if in.Name != nil {
+			if err := rename(ctx, tx, tenant, *in.Name); err != nil {
+				return err
+			}
+		}
+		if in.QuotaGB == nil {
+			return nil
+		}
 		return SetLimits(ctx, tx, tenant, by(ctx), *in.QuotaGB, *in.MaxFileMB)
 	})
 }
@@ -253,6 +283,6 @@ func (s *Service) setStatus(w http.ResponseWriter, r *http.Request, to, from str
 		if err != nil || done {
 			return err
 		}
-		return &httpapi.Problem{Status: http.StatusConflict, Code: "WRONG_STATUS", Message: "This is not possible in the present state of the organization. Load the page again."}
+		return errWrongStatus
 	})
 }

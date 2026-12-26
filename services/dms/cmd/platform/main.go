@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"sync"
 	"syscall"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/operators"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/heartbeat"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenants"
@@ -53,7 +55,13 @@ func run() error {
 	defer db.Close()
 	monitor := health.NewMonitor(log, checkTimeout, health.Check{Name: "postgres", Required: true, Run: db.Ping})
 	checksDone := make(chan struct{})
-	go func() { monitor.Run(ctx, checkInterval); close(checksDone) }()
+	go func() {
+		var both sync.WaitGroup
+		both.Go(func() { heartbeat.Run(ctx, db.InPlatform, "platform", monitor, heartbeat.Interval, log) })
+		monitor.Run(ctx, checkInterval)
+		both.Wait()
+		close(checksDone)
+	}()
 	defer func() { stop(); <-checksDone }() // before the connection above is closed
 
 	people := operators.New(db, cfg.BaseURL, login.New(cfg.RealmsURL, cfg.Keys, cfg.BaseURL.Scheme == "https", log), log)

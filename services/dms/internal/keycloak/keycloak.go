@@ -51,6 +51,11 @@ func newAdmin(realmsURL string, tokens *Tokens, timeout time.Duration) *Admin {
 	return &Admin{strings.TrimSuffix(realmsURL, "/realms"), tokens, &http.Client{Timeout: timeout}}
 }
 
+// Check tells whether Keycloak answers and accepts this account.
+func (a *Admin) Check(ctx context.Context) error {
+	return a.call(ctx, http.MethodGet, "/master", nil, nil, nil)
+}
+
 // StatusError is an unexpected answer of Keycloak.
 type StatusError struct {
 	Status int

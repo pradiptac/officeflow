@@ -1,0 +1,136 @@
+package tenants_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"uuid"
+)
+
+const order = `{"slug":"acme","name":" Acme & Söhne ","admin_email":"Boss@acme.example","quota_gb":20,"max_file_mb":100}`
+
+func TestCreate(t *testing.T) {
+	s := start(t)
+	olga := s.operator()
+	globex := s.customer("globex")
+	b := s.browser()
+	b.login("olga")
+	with := func(old, now string) string { return strings.Replace(order, old, now, 1) }
+	for _, body := range []string{`{}`, with("acme", ""), with("acme", "Acme"), with("acme", "-a"), with("acme", "a.b"), with(`"acme"`, `"`+strings.Repeat("a", 64)+`"`), with(`"acme"`, `"platform"`), with(`"acme"`, `"master"`),
+		with(" Acme & Söhne ", "  "), with("Acme", strings.Repeat("x", 201)), with("Acme", `A\nB`), with("Boss@", ""), with("Boss@acme.example", "Boss <a@b.example>"),
+		with("20", "-1"), with("20", "1048577"), with("100", "0"), with("100", "1025"), with("20", `20,"status":"active"`)} {
+		b.want(400, "POST", "/tenants", body)
+	}
+	b.want(409, "POST", "/tenants", with("acme", "globex"))
+	if s.db.Count(t, `SELECT count(*) FROM tenants`) != 1 || s.logged("tenant.created") != 0 {
+		t.Error("a refused order left something")
+	}
+	got := b.want(201, "POST", "/tenants", order)
+	id, _ := got["id"].(string)
+	setup, _ := got["setup"].(map[string]any)
+	if got["name"] != "Acme & Söhne" || got["status"] != "provisioning" || got["address"] != "https://acme.dms.example" || got["quota_gb"] != nil ||
+		fmt.Sprint(setup["todo"]) != "[login storage administrator]" || setup["admin_email"] != "boss@acme.example" || setup["stopped"] != false {
+		t.Errorf("ordered: %v", got)
+	}
+	b.want(409, "POST", "/tenants", order)
+	if s.db.Count(t, `SELECT count(*) FROM platform_logs WHERE action = 'tenant.created' AND operator_id = $1 AND tenant_id = $2`, olga, id) != 1 {
+		t.Error("not in the log")
+	}
+	if other := b.want(200, "GET", "/tenants/"+globex, ""); other["setup"] != nil {
+		t.Errorf("made at the command line: %v", other)
+	}
+
+	path := "/tenants/" + id
+	b.want(409, "POST", path+"/invitation", "")
+	b.want(400, "POST", path+"/setup/continue", `{"admin_email":"x"}`)
+	if got := b.want(200, "POST", path+"/setup/stop", "")["setup"].(map[string]any); got["stopped"] != true {
+		t.Errorf("stopped: %v", got)
+	}
+	b.want(409, "POST", path+"/setup/stop", "")
+	s.db.Exec(t, `UPDATE tenant_setups SET attempts = 4, problem = 'p', next_try_at = now() + interval '1 hour'`)
+	if got := b.want(200, "POST", path+"/setup/continue", `{"admin_email":"new@acme.example"}`)["setup"].(map[string]any); got["stopped"] != false || got["admin_email"] != "new@acme.example" || got["attempts"] != 0.0 || got["problem"] != "" {
+		t.Errorf("continued: %v", got)
+	}
+	if s.db.Count(t, `SELECT count(*) FROM tenant_setups WHERE changes = 2 AND next_try_at <= now()`) != 1 {
+		t.Error("the provisioner would not notice the correction")
+	}
+	for _, p := range []string{"/tenants/" + globex, "/tenants/" + uuid.NewV7().String()} {
+		status := map[bool]int{true: 409, false: 404}[p == "/tenants/"+globex]
+		b.want(status, "POST", p+"/setup/stop", "")
+		b.want(status, "POST", p+"/setup/continue", `{}`)
+		b.want(status, "POST", p+"/invitation", "")
+	}
+
+	// Once the first administrator was added, nobody can take this place.
+	s.db.Exec(t, `UPDATE tenants SET status = 'active' WHERE slug = 'acme'`)
+	s.db.Exec(t, `UPDATE tenant_setups SET todo = '{invitation}'`)
+	b.want(409, "POST", path+"/setup/continue", `{"admin_email":"thief@evil.example"}`)
+	b.want(409, "POST", path+"/setup/stop", "")
+	b.want(200, "POST", path+"/setup/continue", `{}`)
+	s.db.Exec(t, `UPDATE tenant_setups SET todo = '{}'`)
+	b.want(409, "POST", path+"/setup/continue", `{}`)
+	if got := b.want(200, "POST", path+"/invitation", "")["setup"].(map[string]any); fmt.Sprint(got["todo"]) != "[invitation]" || got["admin_email"] != "new@acme.example" {
+		t.Errorf("invited again: %v", got)
+	}
+	for action, want := range map[string]int{"tenant.setup_stopped": 1, "tenant.setup_continued": 2, "tenant.invitation_repeated": 1} {
+		if n := s.logged(action); n != want {
+			t.Errorf("%s: %d entries, want %d", action, n, want)
+		}
+	}
+	// No address of a person in the log that the tenant or other operators read.
+	if s.db.Count(t, `SELECT count(*) FROM platform_logs WHERE details::text LIKE '%@%'`)+s.db.Count(t, `SELECT count(*) FROM audit_logs WHERE details::text LIKE '%@%'`) != 0 {
+		t.Error("addresses in the log")
+	}
+}
+
+func TestRename(t *testing.T) {
+	s := start(t)
+	s.operator()
+	acme, globex := s.customer("acme"), s.customer("globex")
+	b := s.browser()
+	b.login("olga")
+	path := "/tenants/" + acme
+	for _, body := range []string{`{}`, `{"name":""}`, `{"name":" "}`, `{"name":"x","quota_gb":1}`, `{"quota_gb":1}`, `{"name":"x","slug":"y"}`} {
+		b.want(400, "PATCH", path, body)
+	}
+	b.want(404, "PATCH", "/tenants/"+uuid.NewV7().String(), `{"name":"x"}`)
+	for range 2 { // the second time nothing changes
+		if got := b.want(200, "PATCH", path, `{"name":"Acme Group"}`); got["name"] != "Acme Group" || got["slug"] != "acme" || fmt.Sprint(got["setup"].(map[string]any)["todo"]) != "[login]" {
+			t.Errorf("renamed: %v", got)
+		}
+	}
+	if s.db.Count(t, `SELECT count(*) FROM audit_logs WHERE action = 'tenant.renamed' AND tenant_id = $1 AND details = '{"name": {"from": "acme", "to": "Acme Group"}}'`, acme) != 1 || s.logged("tenant.renamed") != 1 {
+		t.Error("the log is wrong")
+	}
+	if s.db.Count(t, `SELECT count(*) FROM tenants WHERE id = $1 AND name = 'globex'`, globex) != 1 || s.db.Count(t, `SELECT count(*) FROM tenant_setups`) != 1 {
+		t.Error("another tenant changed")
+	}
+	b.want(409, "POST", path+"/invitation", "") // the first administrator is not known
+}
+
+func TestHealth(t *testing.T) {
+	s := start(t)
+	s.operator()
+	acme := s.customer("acme")
+	b := s.browser()
+	b.login("olga")
+	s.db.Exec(t, `INSERT INTO platform_programs (program, instance, status, services, seen_at) VALUES
+		('api', 'a', 'degraded', '{"solr": false, "postgres": true}', now()), ('api', 'b', 'ok', '{}', now() - interval '2 minutes'), ('worker', 'c', 'ok', '{}', now())`)
+	s.db.Exec(t, `INSERT INTO platform_problems (tenant_id, kind, count, since) VALUES ($1, 'text_failed', 3, now() - interval '1 day'), ($1, 'check_late', 1, now())`, acme)
+	got := b.want(200, "GET", "/health", "")
+	var states []string
+	for _, p := range got["programs"].([]any) {
+		p := p.(map[string]any)
+		states = append(states, fmt.Sprint(p["name"], p["instance"], "=", p["status"]))
+	}
+	if fmt.Sprint(states) != "[apia=degraded apib=silent workerc=ok provisioner=silent platform=silent]" {
+		t.Errorf("programs: %v", states)
+	}
+	problems := got["problems"].([]any)
+	if len(problems) != 2 || got["problems_total"] != 2.0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	if p := problems[1].(map[string]any); p["tenant_id"] != acme || p["kind"] != "text_failed" || p["count"] != 3.0 {
+		t.Errorf("the older problem: %v", p)
+	}
+}

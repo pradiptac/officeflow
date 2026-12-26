@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS, administration of the platform
-  version: 0.1.0
+  version: 0.2.0
   description: |
     For the people who run the platform, not for tenants. A program of its own answers here,
     under an address of its own: https://platform.dms.example. Under every other host name
@@ -104,7 +104,7 @@ paths:
         - $ref: "#/components/parameters/cursor"
       responses:
         "200":
-          description: One page. suspension is always null here
+          description: One page. suspension and setup are always null here
           content:
             application/json:
               schema:
@@ -113,6 +113,30 @@ paths:
                 properties:
                   tenants: { type: array, items: { $ref: "#/components/schemas/Tenant" } }
                   next_cursor: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createTenant
+      summary: Order a new tenant
+      description: |
+        The answer comes at once, with the status provisioning. Another program prepares the
+        login and the file storage and then invites the first administrator; setup of the tenant
+        says how far it is. 409 SLUG_TAKEN if there is a tenant with this short name.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slug, name, admin_email, quota_gb, max_file_mb]
+              additionalProperties: false
+              properties:
+                slug: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", description: The first part of its address. It can never be changed }
+                name: { type: string, minLength: 1, maxLength: 200 }
+                admin_email: { type: string, format: email, description: Of its first administrator }
+                quota_gb: { type: integer, minimum: 0, maximum: 1048576 }
+                max_file_mb: { type: integer, minimum: 1, maximum: 1024 }
+      responses:
+        "201": { $ref: "#/components/responses/Tenant" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/platform/tenants/{id}:
     parameters: [{ $ref: "#/components/parameters/id" }]
@@ -123,9 +147,10 @@ paths:
         "200": { $ref: "#/components/responses/Tenant" }
         default: { $ref: "#/components/responses/Error" }
     patch:
-      operationId: setTenantLimits
-      summary: Change how much a tenant can store
+      operationId: changeTenant
+      summary: Change the name of a tenant, or how much it can store
       description: |
+        The login page gets the new name a little later. quota_gb and max_file_mb belong together.
         A quota below what is stored already deletes nothing; it only stops further uploads.
         409 NO_FILES if the tenant has no file storage yet.
       requestBody:
@@ -134,9 +159,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [quota_gb, max_file_mb]
+              minProperties: 1
               additionalProperties: false
+              dependentRequired: { quota_gb: [max_file_mb], max_file_mb: [quota_gb] }
               properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
                 quota_gb: { type: integer, minimum: 0, maximum: 1048576 }
                 max_file_mb: { type: integer, minimum: 1, maximum: 1024 }
       responses:
@@ -163,6 +190,82 @@ paths:
       requestBody: { $ref: "#/components/requestBodies/Reason" }
       responses:
         "200": { $ref: "#/components/responses/Tenant" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/tenants/{id}/setup/continue:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: continueSetup
+      summary: Try again now, or go on after a stop
+      description: 409 WRONG_STATUS if nothing is left to do, or if the first administrator was added already and admin_email is given.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                admin_email: { type: string, format: email, description: To correct the address of the first administrator }
+      responses:
+        "200": { $ref: "#/components/responses/Tenant" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/tenants/{id}/setup/stop:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: stopSetup
+      summary: Do nothing more for a tenant that is not active yet
+      description: Nothing is deleted. 409 WRONG_STATUS if it is stopped or active already.
+      responses:
+        "200": { $ref: "#/components/responses/Tenant" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/tenants/{id}/invitation:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: repeatInvitation
+      summary: Send the invitation of the first administrator again
+      description: |
+        To the address that was entered in the beginning, and only as long as this person has no
+        password. 409 WRONG_STATUS if the tenant is not active or was not created here.
+      responses:
+        "200": { $ref: "#/components/responses/Tenant" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/health:
+    get:
+      operationId: getHealth
+      summary: Which programs run, what they can reach, and what needs attention
+      responses:
+        "200":
+          description: The state as it was noted last; problems are counted about once a minute
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [programs, problems, problems_total]
+                properties:
+                  programs:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, instance, status, services, seen_at]
+                      properties:
+                        name: { type: string, enum: [api, worker, provisioner, platform] }
+                        instance: { type: string, description: "Empty: none was ever seen" }
+                        status: { type: string, enum: [ok, degraded, unavailable, silent], description: "silent: no sign of life for a minute" }
+                        services: { type: object, additionalProperties: { type: boolean }, description: Whether it can reach each service }
+                        seen_at: { type: [string, "null"], format: date-time }
+                  problems:
+                    type: array
+                    description: The newest 200. They name no person and no document; tenantctl problems says more
+                    items:
+                      type: object
+                      required: [tenant_id, tenant_name, kind, count, since]
+                      properties:
+                        tenant_id: { type: string, format: uuid }
+                        tenant_name: { type: string }
+                        kind: { $ref: "#/components/schemas/ProblemKind" }
+                        count: { type: integer }
+                        since: { type: string, format: date-time }
+                  problems_total: { type: integer }
         default: { $ref: "#/components/responses/Error" }
 components:
   parameters:
@@ -196,7 +299,7 @@ components:
     TenantStatus: { type: string, enum: [provisioning, active, suspended] }
     Tenant:
       type: object
-      required: [id, slug, name, status, created_at, quota_gb, max_file_mb, files, stored, address, suspension]
+      required: [id, slug, name, status, created_at, quota_gb, max_file_mb, files, stored, address, suspension, setup]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string, description: The first part of its address }
@@ -215,6 +318,42 @@ components:
             since: { type: string, format: date-time }
             by: { type: string, description: "Empty: somebody at the command line" }
             reason: { type: string }
+        setup:
+          type: [object, "null"]
+          description: "null: it was set up at the command line"
+          required: [todo, stopped, problem, attempts, next_try_at, admin_email]
+          properties:
+            todo: { type: array, items: { type: string, enum: [login, storage, administrator, invitation] }, description: "In this order. Empty: nothing" }
+            stopped: { type: boolean }
+            problem: { type: string, description: Of the last try }
+            attempts: { type: integer, description: Of the first step in todo }
+            next_try_at: { type: string, format: date-time }
+            admin_email: { type: string, description: As it was entered for the first administrator }
+    ProblemKind:
+      type: string
+      enum:
+        - upload_waiting
+        - upload_failed
+        - upload_infected
+        - storage_leftover
+        - storage_finding
+        - check_incomplete
+        - check_late
+        - read_back_late
+        - destruction_unconfirmed
+        - destruction_failing
+        - destruction_late
+        - workflow_stuck
+        - email_waiting
+        - email_failed
+        - search_refused
+        - search_late
+        - search_check_late
+        - text_failed
+        - text_waiting
+        - pages_failed
+        - pages_waiting
+        - setup_waiting
     PlatformAction:
       type: string
       enum:
@@ -227,6 +366,10 @@ components:
         - tenant.created
         - tenant.activated
         - tenant.suspended
+        - tenant.renamed
+        - tenant.setup_continued
+        - tenant.setup_stopped
+        - tenant.invitation_repeated
         - user.invited
         - role.granted
         - files.connected

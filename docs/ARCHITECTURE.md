@@ -26,7 +26,10 @@ flowchart TB
     workers --> reader[Reader<br/>Tika and Tesseract]
   end
 
-  platform -->|names, state and limits only| pg
+  platform -->|names, state, limits and orders only| pg
+  provisioner[Provisioner<br/>sets up organizations] -->|looks for orders| pg
+  provisioner --> kc
+  provisioner --> adapter
   api --> adapter[OpenCloud adapter]
   workers --> adapter
   adapter -->|service account| oca[OpenCloud, tenant A]
@@ -55,11 +58,12 @@ are on private networks.
 | Process | Task |
 |---|---|
 | `api` | login, sessions, authorization, all business rules, file streaming |
-| `platform` | the same for operators: organizations, limits, suspension, log. Reaches PostgreSQL and Keycloak only |
+| `platform` | the same for operators: organizations, limits, suspension, health, log. Reaches PostgreSQL and Keycloak only |
+| `provisioner` | sets up organizations that operators have ordered. Accepts no requests |
 | `web` | the website; runs a second time as `platform-web`, with the pages for operators only |
 | `worker` | malware scan, storing files, removing leftovers, daily comparison with OpenCloud, timers of workflows, emails, text of files, pictures of pages, search index |
 | `reader` | Apache Tika with Tesseract: gets one file from the worker and answers with its text |
-| `dms-worker-integrations` | planned: tenant provisioning, connections to other systems |
+| `dms-worker-integrations` | planned: connections to other systems |
 | `dms-scheduler` | planned: starts due jobs: retention, timers |
 
 One Go module with one package per domain. Packages use each other through services,
@@ -231,6 +235,11 @@ sequenceDiagram
 - The role `dms_platform` sees the rows of all tenants in few tables and columns. It can change a tenant only after the
   transaction has named it (`postgres.InPlatform`, `InTenant`), so that a forgotten condition cannot reach all of them.
 - `platformlog.Write` writes into the log of the platform and, if a tenant is concerned, into its audit log too, in one transaction.
+- Orders for the provisioner are rows in `tenant_setups` (ADR-036). It takes the next step under a lease and ends it in the same
+  transaction as its effect in PostgreSQL. What it does in Keycloak and OpenCloud can be repeated. The counter `changes`
+  tells it that an operator has changed the order meanwhile; then it does the step again.
+- Every program writes a sign of life into `platform_programs` every 15 seconds, and deletes it when it stops as it should. The
+  provisioner counts problems about once a minute into `platform_problems`.
 
 ## Failure behaviour
 
@@ -252,6 +261,7 @@ sequenceDiagram
 | Index lost or wrong | it never shows more than PostgreSQL allows; the hourly comparison or `tenantctl reindex` repairs it | tested, `make smoke` |
 | Valkey down | slower; rate limits fail closed for login and public links | planned |
 | OpenCloud or its storage down during destruction | the document is gone from the DMS, the certificate waits and the file is tried again, or an operator is asked | tested, `TestDestructionDuringFailures` |
+| Keycloak, OpenCloud or the mail server down while an organization is set up | it stays closed, the operator sees why, and the step is tried again | tested, `TestSetupStepByStep` |
 | Restore from backup | reconcile files, then repeat later destructions (ADR-010) | restore proven, `poc/tenant-lifecycle` |
 
 ## Repository boundaries

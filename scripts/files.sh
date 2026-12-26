@@ -3,6 +3,7 @@
 # and one S3 key for each. In production the deployment tool does this work.
 #   files.sh staging                     create the bucket where uploads wait; can be repeated
 #   files.sh add SLUG NAME ADMIN_EMAIL   create the tenant with its files; can be repeated
+#   files.sh pending                     start the storage of tenants ordered on the website
 #   files.sh start | stop | delete       all of them
 set -eu
 cd "$(dirname "$0")/.."
@@ -29,16 +30,22 @@ bucket() { # name, key: a bucket with a user of its own, who can use no other bu
     versitygw admin list-buckets | grep -q "^$BUCKET " || versitygw admin create-bucket --bucket "$BUCKET" --owner "$BUCKET"' > /dev/null
 }
 
+storage() { # tenant: a key, a bucket and an OpenCloud
+  mkdir -p -m 700 "$keys"
+  [ -e "$keys/$1.env" ] || (umask 077; echo "S3_SECRET_KEY=k$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')" > "$keys/$1.env")
+  bucket "tenant-$1" "$(sed -n 's/^S3_SECRET_KEY=//p' "$keys/$1.env")"
+  platform "$1" up --detach --wait --wait-timeout 120 --quiet-pull
+}
+
 case "${1:-}" in
 staging) bucket staging "$(sed -n 's/^STAGING_SECRET_KEY=//p' .env)" ;;
 add)
-  tenant=$2
-  docker compose run --rm -T tenantctl create "$tenant" "$3" "$4"
-  mkdir -p -m 700 "$keys"
-  [ -e "$keys/$tenant.env" ] || (umask 077; echo "S3_SECRET_KEY=k$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')" > "$keys/$tenant.env")
-  bucket "tenant-$tenant" "$(sed -n 's/^S3_SECRET_KEY=//p' "$keys/$tenant.env")"
-  platform "$tenant" up --detach --wait --wait-timeout 120 --quiet-pull
-  docker compose run --rm -T tenantctl connect "$tenant" "http://opencloud-$tenant:9200"
+  docker compose run --rm -T tenantctl create "$2" "$3" "$4"
+  storage "$2"
+  docker compose run --rm -T tenantctl connect "$2" "http://opencloud-$2:9200"
+  ;;
+pending)
+  for tenant in $(docker compose run --rm -T tenantctl waiting); do storage "$tenant"; done
   ;;
 start) all up --detach --wait --wait-timeout 120 ;;
 stop) all down ;;
@@ -46,5 +53,5 @@ delete)
   all down --volumes
   rm -rf "$keys"
   ;;
-*) sed -n '2,6p' "$0"; exit 1 ;;
+*) sed -n '2,7p' "$0"; exit 1 ;;
 esac

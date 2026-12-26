@@ -14,6 +14,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platformlog"
+	"github.com/pradiptac/officeflow/services/dms/internal/provisioning"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenants"
 )
 
@@ -27,6 +28,7 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 		Components struct {
 			Schemas struct {
 				Action struct{ Enum []string } `yaml:"PlatformAction"`
+				Kind   struct{ Enum []string } `yaml:"ProblemKind"`
 			}
 		}
 	}
@@ -55,6 +57,9 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 	slices.Sort(served)
 	if !slices.Equal(documented, served) {
 		t.Errorf("documented %v\nserved     %v", documented, served)
+	}
+	if !slices.Equal(spec.Components.Schemas.Kind.Enum, provisioning.ProblemKinds) {
+		t.Errorf("documented %v\nknown      %v", spec.Components.Schemas.Kind.Enum, provisioning.ProblemKinds)
 	}
 	if !slices.Equal(spec.Components.Schemas.Action.Enum, platformlog.Actions) {
 		t.Errorf("documented %v\nknown      %v", spec.Components.Schemas.Action.Enum, platformlog.Actions)

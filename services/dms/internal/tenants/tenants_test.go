@@ -118,7 +118,9 @@ func TestOnlyOperatorsGetIn(t *testing.T) {
 	acme := s.customer("acme")
 	b := s.browser()
 	paths := [][3]string{{"GET", "/me"}, {"GET", "/events"}, {"GET", "/tenants"}, {"GET", "/tenants/" + acme}, {"PATCH", "/tenants/" + acme, `{"quota_gb":0,"max_file_mb":1}`},
-		{"POST", "/tenants/" + acme + "/suspend", `{"reason":"x"}`}, {"POST", "/tenants/" + acme + "/activate", `{"reason":"x"}`}}
+		{"POST", "/tenants/" + acme + "/suspend", `{"reason":"x"}`}, {"POST", "/tenants/" + acme + "/activate", `{"reason":"x"}`},
+		{"POST", "/tenants", `{"slug":"x","name":"X","admin_email":"a@example.org","quota_gb":1,"max_file_mb":1}`}, {"POST", "/tenants/" + acme + "/setup/continue", `{}`},
+		{"POST", "/tenants/" + acme + "/setup/stop"}, {"POST", "/tenants/" + acme + "/invitation"}, {"GET", "/health"}}
 	nobody := func() {
 		t.Helper()
 		for _, p := range paths {
@@ -242,7 +244,8 @@ func TestSuspension(t *testing.T) {
 		t.Error("a session outlived the suspension")
 	}
 	// A tenant that is not set up yet can be neither.
-	s.db.Exec(t, `UPDATE tenants SET status = 'provisioning' WHERE id = $1`, acme)
+	path = "/tenants/" + uuid.NewV7().String()
+	s.db.Exec(t, `INSERT INTO tenants (id, slug, name) VALUES ($1, 'new', 'New')`, path[len("/tenants/"):])
 	b.want(409, "POST", path+"/activate", `{"reason":"x"}`)
 	b.want(409, "POST", path+"/suspend", `{"reason":"x"}`)
 }

@@ -38,7 +38,7 @@ func Operator(id uuid.UUID) Actor {
 // website would not know how to say it.
 var Actions = []string{
 	"operator.login", "operator.logout", "operator.session_ended", "operator.added", "operator.reset", "operator.removed",
-	"tenant.created", "tenant.activated", "tenant.suspended", "user.invited", "role.granted",
+	"tenant.created", "tenant.activated", "tenant.suspended", "tenant.renamed", "tenant.setup_continued", "tenant.setup_stopped", "tenant.invitation_repeated", "user.invited", "role.granted",
 	"files.connected", "files.limits_changed", "files.check_requested", "files.reread_requested", "file.destruction_confirmed", "search.reindex_requested",
 }
 

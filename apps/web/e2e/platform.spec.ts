@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { accept, address, command, email, openItem, openTab, row, run } from "./helpers";
+import { accept, address, command, email, open, openItem, openTab, row, run } from "./helpers";
 
 const password = `Test-${run}-operator`; // works only on this computer, for a person of this run
 
@@ -17,7 +17,8 @@ async function reason(page: Page, text: string, button: string) {
   await page.getByRole("button", { name: button }).click();
 }
 
-test("an operator suspends an organization and lets it in again", async ({ page, browser }) => {
+test("an operator suspends an organization, lets it in again, and creates another one", async ({ page, browser }) => {
+  test.setTimeout(150_000); // a file storage has to start
   const [olga, tenant, administrator] = [`olga-${run}@host.example`, "smoke-ops", `odo-${run}@ops.example`];
   command("docker", "compose", "run", "--rm", "-T", "tenantctl", "operator-add", olga);
   command("docker", "compose", "run", "--rm", "-T", "tenantctl", "create", tenant, `Company ${tenant}`, administrator);
@@ -67,6 +68,37 @@ test("an operator suspends an organization and lets it in again", async ({ page,
   await odo.reload();
   await expect(odo.getByRole("link", { name: "Sign in" })).toBeVisible();
   await odo.close();
+
+  // A new organization, from the order to the first administrator.
+  const [slug, mia] = [`smoke-${run.toString(36)}`, `mia-${run}@new.example`];
+  await openTab(page, "Organizations");
+  await open(page, page.getByRole("link", { name: "New organization" }), "New organization");
+  await page.getByLabel("Name of the organization").fill(`New ${run}`);
+  await page.getByLabel("Short name").fill("dev");
+  await page.getByLabel("Email address").fill(`wrong-${run}@new.example`);
+  await page.getByLabel("Storage in GB").fill("5");
+  await page.getByRole("button", { name: "Create organization" }).click();
+  await expect(page.getByText("Another organization has this short name already.")).toBeVisible();
+  await page.getByLabel("Short name").fill(slug);
+  await open(page, page.getByRole("button", { name: "Create organization" }), `New ${run}`);
+  await expect(page.locator("[aria-current=step]")).toContainText("File storage"); // without loading the page again
+  await expect(page.getByText(`No answer from the file storage at http://opencloud-${slug}:9200 yet.`)).toBeVisible();
+  await page.getByLabel("Email address of the first administrator").fill(mia);
+  await page.getByRole("button", { name: "Correct address" }).click();
+  await expect(row(page, "went on with setting up").first()).toContainText("another address");
+  command("scripts/files.sh", "pending");
+  await page.getByRole("button", { name: "Try again now" }).click();
+  await expect(page.getByRole("heading", { name: "First administrator" })).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator("#used")).toHaveText("0 bytes of 5 GB");
+  await expect(page.getByRole("button", { name: "Send invitation again" })).toBeVisible({ timeout: 20_000 });
+  await (await accept(browser, slug, mia, "Mia")).close();
+
+  await page.getByLabel("Name of the organization").fill(`Renamed ${run}`);
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect(page.getByRole("heading", { name: `Renamed ${run}`, level: 1 })).toBeVisible();
+  await expect(row(page, "renamed an organization")).toContainText(`Name: New ${run} → Renamed ${run}`);
+  await openTab(page, "Health");
+  await expect(page.getByRole("listitem").filter({ hasText: "prepares new organizations" })).toContainText("Works");
 
   await openTab(page, "Log");
   await expect(row(page, "suspended an organization").first()).toContainText(`Company ${tenant}`);

@@ -16,7 +16,10 @@ export default async function TenantList({ searchParams }: Props) {
   const { tenants, next_cursor } = await load<Tenants>(`/platform/tenants?${new URLSearchParams({ q, status, cursor })}`);
   return (
     <>
-      <h1>Organizations</h1>
+      <div className={styles.head}>
+        <h1>Organizations</h1>
+        <Link className={styles.primary} href="/platform/tenants/new">New organization</Link>
+      </div>
       <p className={styles.intro}>Everybody who uses this system. You see how much they store, never what.</p>
       <form className={`${styles.inlineForm} ${styles.after}`} role="search">
         <label className={styles.field}>

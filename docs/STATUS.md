@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** M10, administration of the platform (`docs/milestones/M10-platform-administration.md`): part A is done, parts B and C follow
+**Current milestone:** M10, administration of the platform (`docs/milestones/M10-platform-administration.md`): parts A and B are done, part C follows
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
@@ -163,11 +163,19 @@ M9, retention, archive and legal hold (`docs/milestones/M09-retention.md`)
   and `DMS_PLATFORM_SECRET` for the program and for `tenantctl`.
 - The login with Keycloak is shared by both programs: `internal/login`.
 
+## Done in M10, part B
+- Operators create and rename organizations on their website; the new program `cmd/provisioner` does it step by step (ADR-036).
+  The code is in `internal/provisioning/setup.go`, the orders are in the table `tenant_setups`.
+- Page "Health": signs of life of all programs (`internal/platform/heartbeat`) and problems as kinds and numbers. A new kind must
+  be added in `provisioning.ProblemKinds`, `platform.yaml` and `apps/web/src/lib/platform.ts`; tests fail otherwise.
+- `make storage` starts the file storage of what was ordered in development; `tenantctl waiting` lists it.
+- **Servers from before need the new program** with the settings of `tenantctl` and `DMS_OPENCLOUD_URL`.
+
 ## Blockers
 - The backup lifetime (ADR-010) must be chosen before production use. The certificates need it as `DMS_BACKUP_DAYS`.
 
 ## Next smallest task
-After approval of ADR-035: M10, part B, creating organizations on the website.
+After approval of ADR-036: M10, part C, use of storage per day, plans and subscriptions.
 
 ## Environment notes
 - `README.md` explains setup and daily work.
