@@ -1,9 +1,14 @@
 name: CI
 
+# To save minutes (ADR-049) the long jobs "upgrade", "production" and "stack" do not run on a push: only every week, or started
+# by hand: gh workflow run ci.yml, or one of them with -f job=stack. A version needs all of them for its commit.
 on:
   push:
     branches: ["**"] # a tag is a version: release.yml
+    paths-ignore: ["docs/**", "*.md"]
   workflow_dispatch:
+    inputs:
+      job: { description: Which long job, type: choice, options: [all, upgrade, production, stack], default: all }
   schedule:
     - cron: "23 4 * * 1" # new vulnerabilities appear without a change on our side
 
@@ -11,11 +16,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.job }}
   cancel-in-progress: true
 
 jobs:
   api:
+    if: github.event_name != 'workflow_dispatch' || inputs.job == 'all'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -29,6 +35,7 @@ jobs:
       - run: make vulnerabilities-api
 
   web:
+    if: github.event_name != 'workflow_dispatch' || inputs.job == 'all'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env: { NEXT_TELEMETRY_DISABLED: "1" }
@@ -42,6 +49,7 @@ jobs:
       - run: make install-web lint-web test-web vulnerabilities-web
 
   repository:
+    if: github.event_name != 'workflow_dispatch' || inputs.job == 'all'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -51,6 +59,7 @@ jobs:
 
   # From an older version to this one and back, with documents in it (docs/UPDATE.md).
   upgrade:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'upgrade')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env: { PREVIOUS: 9.1.1, PREVIOUS_COMMIT: 437c311a55cab2111226904ef559a7ffcb78a43d }
@@ -65,6 +74,7 @@ jobs:
 
   # A real server as in docs/PRODUCTION.md: HTTPS, images from a registry, timers, update, reboot, restore.
   production:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'production')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -73,10 +83,11 @@ jobs:
       - run: scripts/passwords.sh && docker compose --profile images build
       - run: sudo -E env DMS_RESTART_DOCKER="systemctl restart docker" scripts/production-test.py --yes
       - if: failure()
-        run: sudo journalctl --no-pager --lines 60 --unit 'dms*'; docker ps --all; for c in $(docker ps -aq); do docker logs --tail 25 "$c"; done
+        run: sudo journalctl --no-pager --lines 60 --unit 'dms*' || true; docker ps --all; for c in $(docker ps -aq); do docker logs --tail 25 "$c"; done
 
   # A clean clone, started with the same command a developer uses.
   stack:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && (inputs.job == 'all' || inputs.job == 'stack')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

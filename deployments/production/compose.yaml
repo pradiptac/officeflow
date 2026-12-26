@@ -11,6 +11,7 @@ services:
       DMS_DOMAIN: ${DMS_DOMAIN:?}
       DMS_TRUSTED_PROXIES: ${DMS_TRUSTED_PROXIES:-127.0.0.1/32}
       DMS_OPERATOR_NETWORKS: ${DMS_OPERATOR_NETWORKS:-0.0.0.0/0 ::/0}
+    healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:8080/healthz"] } # "localhost" can be an address of IPv6
     ports: !override ["80:80", "443:443", "127.0.0.1:8081:8081"]
     networks: !override
       edge:

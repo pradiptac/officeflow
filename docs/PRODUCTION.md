@@ -1,7 +1,7 @@
 # A real server
 
 Why it is like this: ADR-048. This page is for the person who sets the server up and looks after it. `scripts/production-test.py` does
-all of it on every change of the code, with an invented domain.
+all of it before every version, with an invented domain.
 
 ## What you need
 | | |

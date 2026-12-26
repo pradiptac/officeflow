@@ -8,7 +8,11 @@ of all parts (`.github/workflows/release.yml`). Servers get the scripts from the
 
 ## Steps
 1. `docs/STATUS.md` says what is new, and what must be done on servers (“Servers from before need …”).
-2. CI is green for this commit. The workflow refuses it otherwise.
+2. All checks are green for this commit; the workflow refuses it otherwise. The long ones must be started (about 25 minutes):
+
+   ```bash
+   gh workflow run ci.yml
+   ```
 3. Tag it:
 
    ```bash

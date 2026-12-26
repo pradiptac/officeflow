@@ -73,7 +73,7 @@ Everything is as it was when the backup began. What happened later is lost, so:
   are needed from there. Afterwards delete the copy with its volumes: it holds the documents of everybody.
 
 ## How long it takes
-`make drill` proves all this on every change: it deletes the whole development stack with its passwords and restores it. That takes
+`make drill` proves all this before every version: it deletes the whole development stack with its passwords and restores it. That takes
 about one minute with three organizations and little data. With much data the connection to the bucket decides: 1 TB takes about two and a half hours at 1 Gbit/s.
 
 | | Goal, to be confirmed by the owner before production | What it depends on |

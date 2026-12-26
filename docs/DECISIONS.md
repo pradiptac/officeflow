@@ -1069,8 +1069,14 @@ the work, `docs/PRODUCTION.md` is the guide.
 - *The administration* can be closed to strangers with `DMS_OPERATOR_NETWORKS`. Keycloak's own administration is only on the server itself.
 - *Only the proxy says who a visitor is.* Another proxy in front is only believed if it is named in `DMS_TRUSTED_PROXIES`.
 - *Tests refuse to run on a real server*, and deleting everything needs the name of the domain.
-**Why.** ADR-046: one server carries the goal, and one person can understand it. The setup that is tested on every change is the one that runs.
+**Why.** ADR-046: one server carries the goal, and one person can understand it. The setup that is tested all the time is the one that runs.
 **Consequence.**
 - If the server is dead, everybody waits for the restore. Two servers at once would need another way for PostgreSQL, storage and OpenCloud.
 - Worker, platform and Keycloak can reach the internet, because the mail server is there. Before, only the proxy and freshclam could. The programs that open files of strangers still cannot.
 - `scripts/production-test.py` rehearses all of the guide in CI: certificate from a test authority, mail server with a password, timers, update and back, reboot, restore on an empty server.
+
+## ADR-049: When GitHub checks — Accepted (owner, 2026-12-26: “run the GitHub checks less often”)
+**Decision.** On a push of code only the short jobs run: `api`, `web`, `repository`, about 7 minutes together. Nothing runs if only documents changed. The long ones (`upgrade`, `production`,
+`stack`, about 50 minutes) run once a week, when somebody starts them, and before every version. Earlier decisions that say “on every change” mean this now.
+**Consequence.** A mistake that only the running stack shows can be found up to a week later. So whoever changes the stack, scripts or migrations runs `make smoke` and what fits
+(`make e2e contract drill upgrade production-test`) on their own computer first. A version cannot be made without the long jobs.
