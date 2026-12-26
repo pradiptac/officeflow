@@ -82,7 +82,7 @@ services:
     <<: *hardened
     image: dms-web:dev
     build: { context: apps/web, dockerfile: ../../deployments/docker/web.Dockerfile }
-    environment: { DMS_API_URL: "https://api:8443", NODE_EXTRA_CA_CERTS: /certificates/ca/ca.pem, HOSTNAME: localhost } # with 127.0.0.1 Next.js takes its own address for another server
+    environment: { DMS_API_URL: "https://api:8443", NODE_EXTRA_CA_CERTS: /certificates/ca/ca.pem, HOSTNAME: localhost, NODE_OPTIONS: --dns-result-order=ipv4first } # with 127.0.0.1 as its name Next.js takes itself for another server
     network_mode: service:web-tls
     volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: trust } }]
     tmpfs: [/app/.next/cache]
@@ -139,7 +139,7 @@ services:
     <<: *hardened
     image: dms-web:dev # built by the web service
     pull_policy: never
-    environment: { DMS_API_URL: "https://platform:8443", DMS_SITE: platform, NODE_EXTRA_CA_CERTS: /certificates/ca/ca.pem, HOSTNAME: localhost } # with 127.0.0.1 Next.js takes its own address for another server
+    environment: { DMS_API_URL: "https://platform:8443", DMS_SITE: platform, NODE_EXTRA_CA_CERTS: /certificates/ca/ca.pem, HOSTNAME: localhost, NODE_OPTIONS: --dns-result-order=ipv4first } # with 127.0.0.1 as its name Next.js takes itself for another server
     network_mode: service:platform-web-tls
     volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: trust } }]
     tmpfs: [/app/.next/cache]
