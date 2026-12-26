@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { DocumentList } from "@/components/document-list";
 import { SearchForm } from "@/components/search-form";
+import { cn } from "@/lib/cn";
 import styles from "@/components/ui.module.css";
+import { Empty, Next, Outcome, prose } from "@/components/ui/text";
 import { ask, load, tryLoad } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import { loadPlaces } from "@/lib/places";
@@ -30,23 +31,23 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     <>
       <h1>Search</h1>
       <SearchForm search={search} templates={choices} names={names} {...places}>
-        <div role="status"><h2 id="results" className={styles.place}>{answer === null ? "What are you looking for?" : answer.problem ? "This did not work" : amount(results.length, !cursor, next_cursor !== null)}</h2></div>
+        <div role="status"><h2 id="results" className="mb-3 font-medium wrap-anywhere">{answer === null ? "What are you looking for?" : answer.problem ? "This did not work" : amount(results.length, !cursor, next_cursor !== null)}</h2></div>
         {answer === null && (
-          <div className={styles.text}>
+          <div className={prose}>
             <p>Type some words. All of them must be in the document: in its title, number, description, fields or tags, in its department or owner, or in the file, also if it was scanned.</p>
-            <dl className={`${styles.parts} ${styles.after}`}>
+            <dl className={cn(styles.parts, "mt-3")}>
               <div><dt>&ldquo;annual report&rdquo;</dt><dd>In quotes: these words next to each other</dd></div>
               <div><dt>lease -draft</dt><dd>With a minus: without this word</dd></div>
               <div><dt>cont</dt><dd>The beginning of a word is enough</dd></div>
             </dl>
           </div>
         )}
-        {answer?.problem && <p role="alert" className={styles.problem}>{answer.problem}</p>}
-        {answer?.code === "SEARCH_UNAVAILABLE" && <Link className={styles.next} href="/documents">Open documents</Link>}
+        {answer?.problem && <Outcome role="alert">{answer.problem}</Outcome>}
+        {answer?.code === "SEARCH_UNAVAILABLE" && <Next href="/documents">Open documents</Next>}
         {answer?.data && results.length === 0 && (
-          <p className={styles.empty}>
+          <Empty>
             Try fewer or other words, or the beginning of a word. You only find documents that you can see, and none from the trash. New documents can take a few seconds, their text sometimes a few minutes.
-          </p>
+          </Empty>
         )}
         {results.length > 0 && (
           <DocumentList
@@ -59,7 +60,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
             ))}
           />
         )}
-        {next_cursor && <Link className={styles.next} href={searchPath(search, next_cursor)}>Next page</Link>}
+        {next_cursor && <Next href={searchPath(search, next_cursor)}>Next page</Next>}
       </SearchForm>
     </>
   );

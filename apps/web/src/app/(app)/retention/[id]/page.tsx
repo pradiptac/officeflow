@@ -2,10 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ApiButton, ApiForm } from "@/components/api-form";
-import { Fold } from "@/components/fold";
+import { Fold } from "@/components/ui/fold";
 import { KeptDocuments } from "@/components/kept-documents";
 import { RuleForm } from "@/components/rule-form";
-import styles from "@/components/ui.module.css";
+import { Actions, Back, Empty, Intro, prose } from "@/components/ui/text";
+import { Section } from "@/components/ui/section";
+import { Item, ItemContent, ItemList } from "@/components/ui/item";
+import { FormField, Select } from "@/components/ui/field";
 import { load } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import { dateFields, describePeriod, documentCount } from "@/lib/retention";
@@ -33,56 +36,53 @@ export default async function Rule({ params, searchParams }: Props) {
   const used = [...kinds.map((t) => ({ ...t, href: `/templates/${t.id}`, what: "Template" })), ...places.map((d) => ({ ...d, href: `/departments/${d.id}`, what: "Department" }))];
   return (
     <>
-      <Link href="/retention" className={styles.back}>All rules</Link>
+      <Back href="/retention">All rules</Back>
       <h1>{rule.name}</h1>
-      <p className={styles.intro}>{describePeriod(rule)}.{!rule.active && " Switched off: no document gets this rule any more. Those that have it keep it."}</p>
-      {rule.description && <p className={styles.text}>{rule.description}</p>}
+      <Intro>{describePeriod(rule)}.{!rule.active && " Switched off: no document gets this rule any more. Those that have it keep it."}</Intro>
+      {rule.description && <p className={prose}>{rule.description}</p>}
 
-      <section className={styles.section}>
-        <h2>New documents</h2>
+      <Section title="New documents">
         {used.length === 0 ? (
-          <p className={styles.empty}>No new document gets this rule by itself. You choose that on the page of a department{may("templates.manage") && " or in a template"}.</p>
+          <Empty>No new document gets this rule by itself. You choose that on the page of a department{may("templates.manage") && " or in a template"}.</Empty>
         ) : (
           <>
-            <p className={`${styles.intro} ${styles.before}`}>They get this rule from:</p>
-            <ul className={styles.list}>
-              {used.map((u) => <li key={u.id} className={styles.row}><span className={styles.what}><Link href={u.href}>{u.name}</Link><small>{u.what}</small></span></li>)}
-            </ul>
+            <Intro className="mb-4">They get this rule from:</Intro>
+            <ItemList>
+              {used.map((u) => <Item key={u.id}><ItemContent><Link href={u.href}>{u.name}</Link><small>{u.what}</small></ItemContent></Item>)}
+            </ItemList>
           </>
         )}
-      </section>
+      </Section>
 
-      <section className={styles.section}>
-        <h2>{documents === 0 ? "Documents" : `${documentCount(documents)} with this rule`}</h2>
+      <Section title={documents === 0 ? "Documents" : `${documentCount(documents)} with this rule`}>
         <KeptDocuments page={`/retention/${id}`} found={found} total={documents} cursor={cursor} />
         {rule.active && (
           <Fold title="Give it to documents without a rule"><ApiForm method="POST" path={`${path}/documents`} submit="Give this rule" done="Done.">
-            <label className={styles.field}>
+            <FormField>
               In which department
-              <select name="department_id">
+              <Select name="department_id">
                 <option value="">Everywhere</option>
                 {inTreeOrder(departments).map((d) => <option key={d.id} value={d.id}>{d.path}, with those below it</option>)}
-              </select>
-            </label>
+              </Select>
+            </FormField>
             {rule.period.starts !== "field" && templates.length > 0 && (
-              <label className={styles.field}>
+              <FormField>
                 Made with which template
-                <select name="template_id">
+                <Select name="template_id">
                   <option value="">Any or none</option>
                   {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                </select>
-              </label>
+                </Select>
+              </FormField>
             )}
             <p>Also documents that you cannot see. A document that has another rule keeps it.</p>
           </ApiForm></Fold>
         )}
-      </section>
+      </Section>
 
-      <section className={styles.section}>
-        <h2>Change</h2>
-        <p className={`${styles.intro} ${styles.before}`}>A change counts at once{documents > 0 && ` for ${documents === 1 ? "the document" : `all ${documents} documents`} with this rule`}.</p>
+      <Section title="Change">
+        <Intro className="mb-4">A change counts at once{documents > 0 && ` for ${documents === 1 ? "the document" : `all ${documents} documents`} with this rule`}.</Intro>
         <RuleForm rule={rule} templates={dateFields(templates)} />
-        <div className={styles.actions}>
+        <Actions>
           <ApiButton
             method="PATCH"
             path={path}
@@ -92,8 +92,8 @@ export default async function Rule({ params, searchParams }: Props) {
             question={rule.active ? `Switch off ${rule.name}?` : undefined}
             detail="No document gets this rule any more. Documents that have it keep it."
           />
-        </div>
-      </section>
+        </Actions>
+      </Section>
     </>
   );
 }

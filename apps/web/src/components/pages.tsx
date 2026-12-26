@@ -5,6 +5,9 @@ import { call } from "@/lib/form";
 import { missingPages, nextLook } from "@/lib/pages";
 import type { FilePages } from "@/lib/types";
 import styles from "./ui.module.css";
+import { Button } from "./ui/button";
+import { blank } from "./ui/text";
+import { cn } from "@/lib/cn";
 
 /**
  * Shows the pages of a file as pictures, for people who may read it but not have it. The server
@@ -54,9 +57,9 @@ function Reader({ path, name, onProblem, onAgain }: Parameters<typeof Pages>[0] 
   };
   if (problem !== null) {
     return (
-      <div className={styles.blank}>
+      <div className={cn(blank, "grid justify-items-center gap-3 px-4 py-8 text-center text-sm text-muted-foreground")}>
         <p role="alert">{problem}</p>
-        <button type="button" className={styles.quiet} onClick={again}>Try again</button>
+        <Button type="button" variant="outline" onClick={again}>Try again</Button>
       </div>
     );
   }
@@ -71,7 +74,7 @@ function Reader({ path, name, onProblem, onAgain }: Parameters<typeof Pages>[0] 
           {Array.from({ length: ready }, (_, i) => <PagePicture key={i} src={`/api/v1${path}/${i + 1}`} label={found?.pages ? `Page ${i + 1} of ${found.pages}` : `Page ${i + 1}`} onAgain={again} />)}
         </div>
       )}
-      <p role="status" className={ready > 0 ? styles.hint : waiting || missing ? styles.blank : undefined}>
+      <p role="status" className={waiting || missing ? cn("text-sm text-muted-foreground", ready === 0 && [blank, "px-4 py-8 text-center"]) : undefined}>
         {waiting ? (ready > 0 ? "More pages are being prepared…" : slow ? "Preparing the pages takes longer than usual. You can leave this page open or come back later." : "Preparing the pages…") : missing}
       </p>
     </>
@@ -82,9 +85,9 @@ function PagePicture({ src, label, onAgain }: { src: string; label: string; onAg
   const [failed, setFailed] = useState(false);
   if (failed) {
     return (
-      <div className={styles.blank}>
+      <div className={cn(blank, "grid justify-items-center gap-3 px-4 py-8 text-center text-sm text-muted-foreground")}>
         <p>{label} could not be loaded.</p>
-        <button type="button" className={styles.quiet} onClick={onAgain}>Try again</button>
+        <Button type="button" variant="outline" onClick={onAgain}>Try again</Button>
       </div>
     );
   }

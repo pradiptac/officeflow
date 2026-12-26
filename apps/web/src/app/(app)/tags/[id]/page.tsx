@@ -4,7 +4,9 @@ import { redirect } from "next/navigation";
 import { ApiButton, ApiForm } from "@/components/api-form";
 import { MergeField } from "@/components/merge-field";
 import { TagWords } from "@/components/tag-words";
-import styles from "@/components/ui.module.css";
+import { Actions, Back, Intro } from "@/components/ui/text";
+import { Section } from "@/components/ui/section";
+import { Check, Checkbox } from "@/components/ui/field";
 import { load } from "@/lib/api";
 import { listPath } from "@/lib/documents";
 import { signedIn } from "@/lib/me";
@@ -22,40 +24,37 @@ export default async function TagPage({ params }: { params: Promise<{ id: string
   const used = tag.documents === 1 ? "1 document has it" : `${tag.documents} documents have it`;
   return (
     <>
-      <Link href="/tags" className={styles.back}>All tags</Link>
+      <Back href="/tags">All tags</Back>
       <h1>{tag.name}</h1>
-      <p className={styles.intro}>
+      <Intro>
         For documents of {tag.department ? `${tag.department.name} and the departments below it` : "all departments"}. <Link href={listPath({ tag: tag.id })}>{used}</Link>, not counting the trash.
-      </p>
+      </Intro>
 
-      <section className={styles.section}>
-        <h2>Change</h2>
+      <Section title="Change">
         <ApiForm method="PATCH" path={path} submit="Save tag" done="Saved." keep>
           <TagWords tag={tag} />
-          <label className={styles.check}>
-            <input type="checkbox" name="restricted" defaultChecked={tag.restricted} /> Restricted: only people who manage this tag can add and remove it
-          </label>
-          <label className={styles.check}>
-            <input type="checkbox" name="active" defaultChecked={tag.active} /> Can be added to documents. Otherwise it only stays where it is
-          </label>
+          <Check>
+            <Checkbox name="restricted" defaultChecked={tag.restricted} /> Restricted: only people who manage this tag can add and remove it
+          </Check>
+          <Check>
+            <Checkbox name="active" defaultChecked={tag.active} /> Can be added to documents. Otherwise it only stays where it is
+          </Check>
         </ApiForm>
-      </section>
+      </Section>
 
-      <section className={styles.section}>
-        <h2>Merge into another tag</h2>
-        <p className={styles.intro}>All documents get the other tag instead, and “{tag.name}” becomes another word for it. This cannot be undone.</p>
-        <div className={styles.after}>
+      <Section title="Merge into another tag">
+        <Intro>All documents get the other tag instead, and “{tag.name}” becomes another word for it. This cannot be undone.</Intro>
+        <div className="mt-3">
           <ApiForm method="POST" path={`${path}/merge`} submit="Merge" done="Merged." goTo="/tags"><MergeField /></ApiForm>
         </div>
-      </section>
+      </Section>
 
-      <section className={styles.section}>
-        <h2>Delete</h2>
-        <p className={styles.intro}>Only possible when no document has it, also none in the trash.</p>
-        <div className={styles.actions}>
+      <Section title="Delete">
+        <Intro>Only possible when no document has it, also none in the trash.</Intro>
+        <Actions>
           <ApiButton method="DELETE" path={path} label="Delete tag" about={tag.name} question={`Delete ${tag.name}?`} goTo="/tags" />
-        </div>
-      </section>
+        </Actions>
+      </Section>
     </>
   );
 }

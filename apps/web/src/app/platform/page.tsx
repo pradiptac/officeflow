@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { currentOperator } from "@/lib/operator";
-import styles from "../page.module.css";
+import { Entrance } from "@/components/entrance";
+import { buttonVariants } from "@/components/ui/button";
+import { Intro, Notice } from "@/components/ui/text";
+import { cn } from "@/lib/cn";
 
 export const metadata: Metadata = { title: "Platform administration" };
 
@@ -21,15 +24,14 @@ export default async function Platform({ searchParams }: Props) {
   }
   const problem = operator === "unavailable" ? "The administration does not work right now. The organizations are not affected by this. Please try again in a few minutes." : problems.get(String(reason));
   return (
-    <main className={styles.page}>
-      <p className={styles.product}>Corporate DMS</p>
-      <section className={styles.section}>
-        <h1 className={styles.title}>Platform administration</h1>
-        <p className={styles.detail}>For the people who run this system. To open your documents, use the address of your organization.</p>
-        {problem && <p role="alert" className={styles.problem}>{problem}</p>}
-        {/* Not a <Link>: the API answers, and it must not be called in advance. */}
-        {operator === null && <a className={styles.primary} href="/api/v1/auth/login">Sign in</a>}
-      </section>
-    </main>
+    <Entrance pile about="Platform administration">
+      <div>
+        <h1 className="text-3xl">Platform administration</h1>
+        <Intro className="mt-2 text-base">For the people who run this system. To open your documents, use the address of your organization.</Intro>
+      </div>
+      {problem && <Notice tone="bad" role="alert">{problem}</Notice>}
+      {/* Not a <Link>: the API answers, and it must not be called in advance. */}
+      {operator === null && <a className={cn(buttonVariants(), "h-11 w-full text-base sm:w-auto sm:px-8")} href="/api/v1/auth/login">Sign in</a>}
+    </Entrance>
   );
 }

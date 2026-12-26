@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { listPath } from "@/lib/documents";
 import styles from "./ui.module.css";
+import { Button } from "./ui/button";
 
 type Place = { id: string; name: string; depth: number };
 
@@ -17,7 +18,7 @@ export function Places({ departments, current, over }: { departments: Place[]; c
   );
   return (
     <nav aria-label="Places" className={styles.places}>
-      <button type="button" className={styles.quiet} aria-expanded={open} onClick={() => setOpen(!open)}>Choose a place</button>
+      <Button type="button" variant="outline" className="min-[52rem]:hidden" aria-expanded={open} onClick={() => setOpen(!open)}>Choose a place</Button>
       <div data-open={open || undefined}>
         <ul>
           {item("", "All documents")}

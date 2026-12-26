@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { between, later, steps, unbroken } from "@/lib/chart";
 import { day as inWords, type UsedDay } from "@/lib/platform";
 import { size } from "@/lib/storage";
-import { Fold } from "./fold";
+import { Fold } from "./ui/fold";
 import styles from "./ui.module.css";
+import { Empty } from "./ui/text";
 
 const height = 220;
 const edge = { top: 12, right: 12, bottom: 28, left: 68 };
@@ -29,7 +30,7 @@ export function UsageChart({ days, span, today }: { days: UsedDay[]; span: numbe
 
   const last = days.at(-1);
   if (!last) {
-    return <p className={styles.empty}>Nothing was measured in this time.</p>;
+    return <Empty>Nothing was measured in this time.</Empty>;
   }
   const first = later(today, 1 - span);
   const lines = steps(Math.max(...days.map((d) => d.stored)));

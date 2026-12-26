@@ -9,6 +9,9 @@ import { DraftActions, DraftStatus, reportAll, useDraft } from "./draft-editor";
 import { FieldInputs, type Places } from "./field-inputs";
 import { TagField } from "./tag-field";
 import styles from "./ui.module.css";
+import { Check, Checkbox, FieldSet, FormField, Hint, Input, Select, Textarea, stacked } from "./ui/field";
+import { Actions } from "./ui/text";
+import { Button } from "./ui/button";
 
 const empty: Definition = { description: "", classification: "internal", tags: [], workflow: null, retention: null, fields: [] };
 
@@ -60,54 +63,54 @@ export function TemplateEditor({ template: loaded, workflows, rules, ...places }
     <>
       <DraftStatus editor={editor} />
       <div className={styles.sheets}>
-        <form ref={element} onSubmit={onSubmit} className={styles.form} onInvalidCapture={(event) => (event.target as Element).closest("details")?.setAttribute("open", "")}>
-          <label className={styles.field}>
+        <form ref={element} onSubmit={onSubmit} className={stacked} onInvalidCapture={(event) => (event.target as Element).closest("details")?.setAttribute("open", "")}>
+          <FormField>
             Name
-            <input value={form.name} onChange={(event) => edit(() => ({ name: event.target.value }))} required maxLength={200} autoComplete="off" />
-          </label>
-          <label className={styles.field}>
+            <Input value={form.name} onChange={(event) => edit(() => ({ name: event.target.value }))} required maxLength={200} autoComplete="off" />
+          </FormField>
+          <FormField>
             Code in document numbers (optional)
-            <input value={form.code} onChange={(event) => edit(() => ({ code: event.target.value }))} maxLength={10} pattern="[A-Za-z0-9]+" title="Letters and digits" autoComplete="off" />
-            <small className={styles.hint}>Used where the format in the settings says {"{template}"}. Name and code count as soon as you save.</small>
-          </label>
-          <label className={styles.field}>
+            <Input value={form.code} onChange={(event) => edit(() => ({ code: event.target.value }))} maxLength={10} pattern="[A-Za-z0-9]+" title="Letters and digits" autoComplete="off" />
+            <Hint as="small">Used where the format in the settings says {"{template}"}. Name and code count as soon as you save.</Hint>
+          </FormField>
+          <FormField>
             Description (optional)
-            <textarea value={draft.description} onChange={(event) => editDraft({ description: event.target.value })} rows={2} maxLength={1000} />
-          </label>
-          <label className={styles.field}>
+            <Textarea value={draft.description} onChange={(event) => editDraft({ description: event.target.value })} rows={2} maxLength={1000} />
+          </FormField>
+          <FormField>
             Who can see new documents at first
-            <select value={draft.classification} onChange={(event) => editDraft({ classification: event.target.value as Definition["classification"] })}>
+            <Select value={draft.classification} onChange={(event) => editDraft({ classification: event.target.value as Definition["classification"] })}>
               <option value="internal">Everyone in the department</option>
               <option value="confidential">Confidential: only owner, managers and people with a role</option>
-            </select>
-          </label>
+            </Select>
+          </FormField>
           <TagField label="Suggested tags" tags={draft.tags} onChange={(tags) => editDraft({ tags })} />
           {(workflows.length > 0 || draft.workflow) && (
-            <label className={styles.field}>
+            <FormField>
               Suggested workflow
-              <select value={draft.workflow} onChange={(event) => editDraft({ workflow: event.target.value })}>
+              <Select value={draft.workflow} onChange={(event) => editDraft({ workflow: event.target.value })}>
                 <option value="">None</option>
                 {draft.workflow && !workflows.some((w) => w.id === draft.workflow) && <option value={draft.workflow}>One that is switched off</option>}
                 {workflows.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-              </select>
-              <small className={styles.hint}>It is already chosen when somebody starts a workflow for a document with this template. It does not start by itself.</small>
-            </label>
+              </Select>
+              <Hint as="small">It is already chosen when somebody starts a workflow for a document with this template. It does not start by itself.</Hint>
+            </FormField>
           )}
           {(rules.length > 0 || draft.retention) && (
-            <label className={styles.field}>
+            <FormField>
               Retention rule
-              <select value={draft.retention} onChange={(event) => editDraft({ retention: event.target.value })}>
+              <Select value={draft.retention} onChange={(event) => editDraft({ retention: event.target.value })}>
                 <option value="">The one of the department</option>
                 {draft.retention && !rules.some((r) => r.id === draft.retention) && <option value={draft.retention}>One that is switched off</option>}
                 {rules.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-              </select>
-              <small className={styles.hint}>It says how long new documents are kept.</small>
-            </label>
+              </Select>
+              <Hint as="small">It says how long new documents are kept.</Hint>
+            </FormField>
           )}
 
-          <h2 className={styles.heading}>Fields</h2>
+          <h2 className="mt-6 mb-3 text-sm">Fields</h2>
           {draft.fields.length === 0 && <p>No fields yet. Without fields a template only gives new documents a code, tags and a visibility.</p>}
-          <ol className={styles.fields}>
+          {draft.fields.length > 0 && <ol className={styles.fields}>
             {draft.fields.map((f, i) => (
               <li key={f.uid}>
                 <details open={f.uid === opened || undefined}>
@@ -116,16 +119,16 @@ export function TemplateEditor({ template: loaded, workflows, rules, ...places }
                     <small>{typeNames[f.type]}{f.required && ", required"}{f.show_if && ", not always shown"}</small>
                   </summary>
                   <FieldSettings field={f} earlier={draft.fields.slice(0, i)} fixedType={f.key !== undefined && f.key in keys} focus={f.uid === opened} places={places} onChange={(change) => editField(f.uid, change)} />
-                  <div className={styles.actions}>
-                    {i > 0 && <button type="button" className={styles.quiet} aria-label={`Move ${f.label} up`} onClick={() => move(f.uid, -1)}>Move up</button>}
-                    {i < draft.fields.length - 1 && <button type="button" className={styles.quiet} aria-label={`Move ${f.label} down`} onClick={() => move(f.uid, 1)}>Move down</button>}
-                    <button type="button" className={styles.quiet} aria-label={`Remove ${f.label || "this field"}`} onClick={() => remove(f.uid)}>Remove</button>
-                  </div>
+                  <Actions>
+                    {i > 0 && <Button type="button" variant="outline" aria-label={`Move ${f.label} up`} onClick={() => move(f.uid, -1)}>Move up</Button>}
+                    {i < draft.fields.length - 1 && <Button type="button" variant="outline" aria-label={`Move ${f.label} down`} onClick={() => move(f.uid, 1)}>Move down</Button>}
+                    <Button type="button" variant="outline" aria-label={`Remove ${f.label || "this field"}`} onClick={() => remove(f.uid)}>Remove</Button>
+                  </Actions>
                 </details>
               </li>
             ))}
-          </ol>
-          <button type="button" className={styles.quiet} onClick={add}>Add a field</button>
+          </ol>}
+          <Button type="button" variant="outline" onClick={add}>Add a field</Button>
 
           <DraftActions
             editor={editor}
@@ -148,7 +151,7 @@ type SettingsProps = { field: Editing; earlier: Editing[]; fixedType: boolean; f
 
 function FieldSettings({ field: f, earlier, fixedType, focus, places, onChange }: SettingsProps) {
   const text = (key: "label" | "help" | "max_length" | "pattern" | "min" | "max" | "decimals" | "currency", label: string, more: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <label className={styles.field}>{label}<input value={f[key]} autoComplete="off" onChange={(event) => onChange({ [key]: event.target.value })} {...more} /></label>
+    <FormField>{label}<Input value={f[key]} autoComplete="off" onChange={(event) => onChange({ [key]: event.target.value })} {...more} /></FormField>
   );
   const is = (...types: FieldType[]) => types.includes(f.type);
   const limit = is("date") ? { type: "date" } : { type: "number", step: is("number") ? 1 : "any" };
@@ -158,50 +161,49 @@ function FieldSettings({ field: f, earlier, fixedType, focus, places, onChange }
   // A default is entered with the field itself. It must not be required there.
   const [sample] = toDefinition({ description: "", classification: "internal", tags: [], workflow: "", retention: "", fields: [{ ...f, show_if: null }] }, {}).fields;
   return (
-    <div className={styles.form}>
+    <div className={stacked}>
       {text("label", "Name of the field", { required: true, maxLength: 100, autoFocus: focus })}
-      <label className={styles.field}>
+      <FormField>
         Type
-        <select value={f.type} disabled={fixedType} onChange={(event) => onChange({ type: event.target.value as FieldType, default: "", min: "", max: "" })}>
+        <Select value={f.type} disabled={fixedType} onChange={(event) => onChange({ type: event.target.value as FieldType, default: "", min: "", max: "" })}>
           {Object.entries(typeNames).map(([type, name]) => <option key={type} value={type}>{name}</option>)}
-        </select>
-        {fixedType && <small className={styles.hint}>The type is fixed since it was published. To get another type, add a new field and remove this one.</small>}
-      </label>
+        </Select>
+        {fixedType && <Hint as="small">The type is fixed since it was published. To get another type, add a new field and remove this one.</Hint>}
+      </FormField>
       {is("select", "multi_select") && (
-        <label className={styles.field}>
+        <FormField>
           Choices, one per line
-          <textarea value={f.options} rows={4} required onChange={(event) => onChange({ options: event.target.value })} />
-        </label>
+          <Textarea value={f.options} rows={4} required onChange={(event) => onChange({ options: event.target.value })} />
+        </FormField>
       )}
       {is("currency") && text("currency", "Currency", { required: true, pattern: "[A-Za-z]{3}", maxLength: 3, title: "Three letters, such as EUR", placeholder: "EUR" })}
       {is("decimal", "currency") && text("decimals", "Decimal places", { type: "number", min: 0, max: 6, required: true })}
-      <label className={styles.check}>
-        <input type="checkbox" checked={f.required} onChange={(event) => onChange({ required: event.target.checked })} /> {is("checkbox") ? "Must be ticked" : "Required"}
-      </label>
+      <Check>
+        <Checkbox checked={f.required} onChange={(event) => onChange({ required: event.target.checked })} /> {is("checkbox") ? "Must be ticked" : "Required"}
+      </Check>
       {text("help", "Explanation (optional)", { maxLength: 300 })}
       {possible.length > 0 && (
-        <label className={styles.field}>
+        <FormField>
           Show this field
-          <select value={other?.uid ?? ""} onChange={(event) => onChange({ show_if: event.target.value ? { uid: Number(event.target.value), is: [] } : null })}>
+          <Select value={other?.uid ?? ""} onChange={(event) => onChange({ show_if: event.target.value ? { uid: Number(event.target.value), is: [] } : null })}>
             <option value="">Always</option>
             {possible.map((o) => <option key={o.uid} value={o.uid}>Depending on {o.label}</option>)}
-          </select>
-        </label>
+          </Select>
+        </FormField>
       )}
       {other && f.show_if && (
-        <fieldset className={styles.choices}>
+        <FieldSet>
           <legend>Only if {other.label} is</legend>
           {answers.map((a) => (
-            <label key={a} className={styles.check}>
-              <input
-                type="checkbox"
+            <Check key={a}>
+              <Checkbox
                 checked={f.show_if!.is.includes(a)}
                 onChange={(event) => onChange({ show_if: { uid: other.uid, is: answers.filter((v) => (v === a ? event.target.checked : f.show_if!.is.includes(v))) } })}
               />{" "}
               {other.type === "checkbox" ? (a === "true" ? "Yes" : "No") : a}
-            </label>
+            </Check>
           ))}
-        </fieldset>
+        </FieldSet>
       )}
       {is("number", "decimal", "currency", "date") && (
         <>
@@ -223,9 +225,9 @@ export function FormPreview({ definition: { description, fields }, ...places }: 
   const [inputs, setInputs] = useState<Inputs>({});
   const named = fields.map((f) => ({ ...f, label: f.label || "New field" }));
   return (
-    <div className={styles.form}>
+    <div className={stacked}>
       {description && <p>{description}</p>}
-      {fields.length === 0 && <p className={styles.empty}>No fields.</p>}
+      {fields.length === 0 && <Hint>No fields.</Hint>}
       <FieldInputs fields={named} inputs={{ ...defaults(fields), ...inputs }} onChange={(key, input) => setInputs((all) => ({ ...all, [key]: input }))} {...places} />
     </div>
   );

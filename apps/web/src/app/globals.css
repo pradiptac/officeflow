@@ -1,63 +1,171 @@
-:root {
-  --text: #1a2230;
-  --muted: #4d5868;
-  --line: #d5dbe3;
-  --ok: #17733f;
-  --warning: #96590a;
-  --error: #b3261e;
-  --action: #1f56a8;
-  --on-action: #ffffff;
-  --on-error: #ffffff;
-  --desk: #e3e9ef;
-  --tab: #cfd9e3;
-  --sheet: #ffffff;
-  --field: #6f7b8c;
-  --marker: #ffe58f;
+@import "tailwindcss";
+
+/*
+ * The names are those of shadcn/ui, so that its components and those of ReUI fit without changes.
+ * Each colour stands for a job, never for itself. The pairs are checked in src/lib/colours.test.ts.
+ */
+@theme inline {
+  --font-sans: "Geist Variable", system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-popover: var(--popover);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-marker: var(--marker);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #e8ecf2;
-    --muted: #a7b1c0;
-    --line: #323b49;
-    --ok: #5cc98a;
-    --warning: #e5ae55;
-    --error: #f28b82;
-    --action: #9cc1f7;
-    --on-action: #10233f;
-    --on-error: #3b0a06;
-    --desk: #12161d;
-    --tab: #242d3a;
-    --sheet: #1a212c;
-    --field: #8592a5;
-    --marker: #5c4b12;
+/* Follows the device, unless somebody chose one in the menu of their name. */
+@custom-variant dark {
+  &:where([data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(html:not([data-theme]) *) {
+      @slot;
+    }
   }
 }
 
-* {
-  box-sizing: border-box;
-  margin: 0;
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#f8f9fb, #0f141b);
+  --foreground: light-dark(#16202e, #e6ebf2);
+  --card: light-dark(#ffffff, #161d27);
+  --popover: light-dark(#ffffff, #1b2430);
+  --muted: light-dark(#eff2f6, #1e2733);
+  --muted-foreground: light-dark(#536074, #a3aebe);
+  --accent: light-dark(#e6edf8, #21324c);
+  --accent-foreground: light-dark(#173f80, #cbdefb);
+  --primary: light-dark(#1d4fa0, #9cc1f7);
+  --primary-foreground: light-dark(#ffffff, #0f2340);
+  --destructive: light-dark(#b3261e, #f28b82);
+  --destructive-foreground: light-dark(#ffffff, #3b0a06);
+  --success: light-dark(#17693b, #5cc98a);
+  --warning: light-dark(#87500a, #e5ae55);
+  --border: light-dark(#dce2ea, #2a3442);
+  --input: light-dark(#7f8ca0, #6d7b8f);
+  --ring: var(--primary);
+  --sidebar: light-dark(#f0f3f7, #121821);
+  --marker: light-dark(#ffe58f, #5c4b12);
 }
 
-body {
-  background: var(--desk);
-  color: var(--text);
-  font-family: system-ui, sans-serif;
-  line-height: 1.5;
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 
-a {
-  color: var(--action);
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+  }
+
+  h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+
+  h2 {
+    font-weight: 600;
+  }
+
+  /* A link inside text. Everything that looks different says so itself. */
+  a {
+    color: var(--primary);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
+    text-underline-offset: 0.2em;
+  }
+
+  a:hover {
+    text-decoration-color: currentColor;
+  }
+
+  button,
+  summary {
+    cursor: pointer;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary {
+    list-style: none;
+  }
+
+  mark {
+    background: var(--marker);
+    color: inherit;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  dialog[open] {
-    animation: appear 120ms ease-out;
+  dialog[open],
+  [popover]:popover-open {
+    animation: appear 140ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
   }
 }
 
 @keyframes appear {
   from {
     opacity: 0;
+    translate: 0 0.25rem;
+  }
+}
+
+/* The papers of the sign-in page start in one pile and end where they are. */
+@keyframes fan {
+  from {
+    opacity: 0;
+    rotate: 0deg;
+    translate: 0 3rem;
+  }
+}
+
+@keyframes stamp {
+  from {
+    opacity: 0;
+    scale: 1.5;
   }
 }

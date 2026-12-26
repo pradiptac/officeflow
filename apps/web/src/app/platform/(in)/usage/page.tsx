@@ -2,10 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Export } from "@/components/export";
 import styles from "@/components/ui.module.css";
+import { Empty, Intro, Next } from "@/components/ui/text";
+import { FormField, Select, inline } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
 import { load } from "@/lib/api";
 import { lastMonths, monthName, type UsedMonth } from "@/lib/platform";
 import { size } from "@/lib/storage";
 import type { Page } from "@/lib/types";
+import { Section } from "@/components/ui/section";
 
 export const metadata: Metadata = { title: "Usage" };
 
@@ -19,17 +23,17 @@ export default async function UsagePage({ searchParams }: Props) {
   return (
     <>
       <h1>Usage</h1>
-      <p className={styles.intro}>What each organization has used in a month, for your invoices. Of each day the highest value counts; disabled people do not.</p>
-      <form className={`${styles.inlineForm} ${styles.after}`}>
-        <label className={styles.field}>
+      <Intro>What each organization has used in a month, for your invoices. Of each day the highest value counts; disabled people do not.</Intro>
+      <form className={`${inline} mt-3`}>
+        <FormField>
           Month
-          <select key={month} name="month" defaultValue={month}>
+          <Select key={month} name="month" defaultValue={month}>
             {months.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}
-          </select>
-        </label>
-        <button className={styles.quiet}>Show</button>
+          </Select>
+        </FormField>
+        <Button variant="outline">Show</Button>
       </form>
-      {tenants.length === 0 ? <p className={styles.empty}>Nothing was measured in this month.</p> : (
+      {tenants.length === 0 ? <Empty>Nothing was measured in this month.</Empty> : (
         <>
           <div className={styles.wide} tabIndex={0} role="region" aria-label={`Usage in ${monthName(month)}`}>
             <table>
@@ -47,11 +51,11 @@ export default async function UsagePage({ searchParams }: Props) {
               </tbody>
             </table>
           </div>
-          {next_cursor && <Link className={styles.next} href={`/platform/usage?${new URLSearchParams({ month, cursor: next_cursor })}`}>More organizations</Link>}
-          <div className={styles.section}>
-            <p className={`${styles.intro} ${styles.before}`}>The table has every day of {monthName(month)} for all organizations, with the customer numbers.</p>
+          {next_cursor && <Next href={`/platform/usage?${new URLSearchParams({ month, cursor: next_cursor })}`}>More organizations</Next>}
+          <Section title="Export">
+            <Intro className="mb-4">The table has every day of {monthName(month)} for all organizations, with the customer numbers.</Intro>
             <Export key={month} path={`/platform/usage/export?month=${month}`} done="Exported. This was written into the log." />
-          </div>
+          </Section>
         </>
       )}
     </>

@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { OpenUploads } from "@/components/open-uploads";
 import { UploadForm } from "@/components/uploads";
-import styles from "@/components/ui.module.css";
+import { Back, Intro } from "@/components/ui/text";
 import { load } from "@/lib/api";
 import { mayUpload } from "@/lib/documents";
 import { signedIn } from "@/lib/me";
@@ -23,15 +22,15 @@ export default async function UploadPage({ searchParams }: { searchParams: Promi
   const all = templates.length > 0 ? await loadPlaces() : { departments: [], groups: [] };
   return (
     <>
-      <Link href="/documents" className={styles.back}>All documents</Link>
+      <Back href="/documents">All documents</Back>
       <h1>Upload documents</h1>
       {mayUpload(may, departments) ? (
         <>
-          <p className={styles.intro}>Every file becomes a document with its own number. It is checked for malware first.</p>
+          <Intro>Every file becomes a document with its own number. It is checked for malware first.</Intro>
           <UploadForm places={all} templates={templates} departments={places.map(({ id, path }) => ({ id, path }))} selected={places.find((d) => d.id === params.department)?.id ?? ""} />
         </>
       ) : (
-        <p className={styles.intro}>You do not have permission to upload documents. Ask an administrator if you need it.</p>
+        <Intro>You do not have permission to upload documents. Ask an administrator if you need it.</Intro>
       )}
       <OpenUploads />
     </>

@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import styles from "@/components/ui.module.css";
+import { Hint } from "@/components/ui/field";
+import { Empty, Figures } from "@/components/ui/text";
+import { Section } from "@/components/ui/section";
+import { Item, ItemContent, ItemList } from "@/components/ui/item";
 import { Usage } from "@/components/usage";
 import { load } from "@/lib/api";
 import { notice, type Overview } from "@/lib/platform";
@@ -16,35 +19,34 @@ export default async function OverviewPage({ searchParams }: Props) {
   return (
     <>
       <h1>Overview</h1>
-      <dl className={styles.facts}>
+      <Figures>
         <div><dt>Active organizations</dt><dd>{o.active.toLocaleString("en")}</dd></div>
         {o.provisioning > 0 && <div><dt>Being set up</dt><dd>{o.provisioning.toLocaleString("en")}</dd></div>}
         {o.suspended > 0 && <div><dt>Suspended</dt><dd><Link href="/platform/tenants?status=suspended">{o.suspended.toLocaleString("en")}</Link></dd></div>}
         <div><dt>People</dt><dd>{o.people.toLocaleString("en")}</dd></div>
         <div><dt>Stored</dt><dd>{size(o.stored)}</dd></div>
         <div><dt>Storage promised to all together</dt><dd>{size(o.quota_gb * 2 ** 30)}</dd></div>
-      </dl>
+      </Figures>
 
-      <section className={styles.section}>
-        <h2>What needs attention</h2>
-        {calm ? <p className={styles.empty}>Nothing at the moment.</p> : (
-          <ul className={styles.list}>
-            {o.programs_down > 0 && <li className={styles.row}><span className={styles.what}>{o.programs_down === 1 ? "1 program does not work as it should" : `${o.programs_down} programs do not work as they should`}</span><Link href="/platform/health">Health</Link></li>}
-            {o.backups_late && <li className={styles.row}><span className={styles.what}>There is no fresh backup</span><Link href="/platform/health">Health</Link></li>}
-            {o.warnings > 0 && <li className={styles.row}><span className={styles.what}>{o.warnings === 1 ? "1 warning about the platform" : `${o.warnings} warnings about the platform`}</span><Link href="/platform/health">Health</Link></li>}
-            {o.problems > 0 && <li className={styles.row}><span className={styles.what}>{o.problems === 1 ? "1 problem in an organization" : `${o.problems.toLocaleString("en")} problems in organizations`}</span><Link href="/platform/health">Health</Link></li>}
+      <Section title="What needs attention">
+        {calm ? <Empty>Nothing at the moment.</Empty> : (
+          <ItemList>
+            {o.programs_down > 0 && <Item><ItemContent>{o.programs_down === 1 ? "1 program does not work as it should" : `${o.programs_down} programs do not work as they should`}</ItemContent><Link href="/platform/health">Health</Link></Item>}
+            {o.backups_late && <Item><ItemContent>There is no fresh backup</ItemContent><Link href="/platform/health">Health</Link></Item>}
+            {o.warnings > 0 && <Item><ItemContent>{o.warnings === 1 ? "1 warning about the platform" : `${o.warnings} warnings about the platform`}</ItemContent><Link href="/platform/health">Health</Link></Item>}
+            {o.problems > 0 && <Item><ItemContent>{o.problems === 1 ? "1 problem in an organization" : `${o.problems.toLocaleString("en")} problems in organizations`}</ItemContent><Link href="/platform/health">Health</Link></Item>}
             {o.notices.map((n) => (
-              <li key={`${n.tenant_id} ${n.kind}`} className={styles.row}>
-                <span className={styles.what}>
+              <Item key={`${n.tenant_id} ${n.kind}`}>
+                <ItemContent>
                   <Link href={`/platform/tenants/${n.tenant_id}`}>{n.tenant_name}</Link>
                   <small>{notice(n)}</small>
-                </span>
-              </li>
+                </ItemContent>
+              </Item>
             ))}
-          </ul>
+          </ItemList>
         )}
-        {o.notices_total > o.notices.length && <p className={styles.empty}>These are the most important {o.notices.length} of {o.notices_total.toLocaleString("en")}.</p>}
-      </section>
+        {o.notices_total > o.notices.length && <Hint className="mt-4">These are the most important {o.notices.length} of {o.notices_total.toLocaleString("en")}.</Hint>}
+      </Section>
 
       <Usage wanted={days} path="/platform/overview" />
     </>

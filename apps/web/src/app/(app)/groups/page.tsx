@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ApiForm } from "@/components/api-form";
-import styles from "@/components/ui.module.css";
+import { Empty, Intro, Next } from "@/components/ui/text";
+import { Item, ItemContent, ItemList } from "@/components/ui/item";
+import { Section } from "@/components/ui/section";
+import { FormField, Input } from "@/components/ui/field";
 import { load } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import type { Group, Page } from "@/lib/types";
@@ -15,34 +18,33 @@ export default async function Groups({ searchParams }: { searchParams: Promise<{
   return (
     <>
       <h1>Groups</h1>
-      <p className={styles.intro}>People from different departments who work together or need the same permissions.</p>
+      <Intro>People from different departments who work together or need the same permissions.</Intro>
 
-      <section className={styles.section} aria-label="All groups">
+      <Section aria-label="All groups">
         {groups.length === 0 ? (
-          <p className={styles.empty}>There are no groups yet.{manage && " Add the first one below."}</p>
+          <Empty>There are no groups yet.{manage && " Add the first one below."}</Empty>
         ) : (
-          <ul className={styles.list}>
+          <ItemList>
             {groups.map((g) => (
-              <li key={g.id} className={styles.row}>
-                <Link className={styles.what} href={`/groups/${g.id}`}>{g.name}</Link>
+              <Item key={g.id}>
+                <ItemContent><Link href={`/groups/${g.id}`}>{g.name}</Link></ItemContent>
                 <span>{g.members === 1 ? "1 member" : `${g.members} members`}</span>
-              </li>
+              </Item>
             ))}
-          </ul>
+          </ItemList>
         )}
-        {next_cursor && <Link className={styles.next} href={`/groups?${new URLSearchParams({ cursor: next_cursor })}`}>Next page</Link>}
-      </section>
+        {next_cursor && <Next href={`/groups?${new URLSearchParams({ cursor: next_cursor })}`}>Next page</Next>}
+      </Section>
 
       {manage && (
-        <section className={styles.section}>
-          <h2>Add a group</h2>
+        <Section title="Add a group">
           <ApiForm method="POST" path="/groups" submit="Add group" done="Group added." inline>
-            <label className={styles.field}>
+            <FormField>
               Name
-              <input name="name" required maxLength={200} autoComplete="off" />
-            </label>
+              <Input name="name" required maxLength={200} autoComplete="off" />
+            </FormField>
           </ApiForm>
-        </section>
+        </Section>
       )}
     </>
   );

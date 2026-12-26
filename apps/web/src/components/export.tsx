@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import { understand, unknownProblem } from "@/lib/form";
-import styles from "./ui.module.css";
+import { Button } from "./ui/button";
+import { inline } from "./ui/field";
+import { Outcome } from "./ui/text";
+import { cn } from "@/lib/cn";
 
 /** Saves something as a table. It arrives completely or not at all. */
 export function Export({ path, done }: { path: string; done: string }) {
@@ -31,9 +34,9 @@ export function Export({ path, done }: { path: string; done: string }) {
   }
 
   return (
-    <div className={styles.inlineForm}>
-      <button type="button" className={styles.quiet} aria-disabled={state.busy} onClick={save}>{state.busy ? "Exporting…" : "Export as a table"}</button>
-      <p role="status" className={state.problem ? styles.problem : styles.done}>{state.problem ?? state.done}</p>
+    <div className={cn(inline, "[&+ul]:mt-4")}>
+      <Button type="button" variant="outline" aria-disabled={state.busy} onClick={save}>{state.busy ? "Exporting…" : "Export as a table"}</Button>
+      <Outcome role="status" ok={!state.problem}>{state.problem ?? state.done}</Outcome>
     </div>
   );
 }

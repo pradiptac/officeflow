@@ -4,6 +4,8 @@ import { useEffect, useId, useState } from "react";
 import { call } from "@/lib/form";
 import type { Named } from "@/lib/types";
 import styles from "./ui.module.css";
+import { FormFieldBox, Hint, Input } from "./ui/field";
+import { Button } from "./ui/button";
 
 type Props = {
   label?: string;
@@ -42,7 +44,7 @@ export function TagField({ label = "Tags", tags, onChange, department = "", temp
   }
 
   return (
-    <div className={styles.field} role="group" aria-label={label}>
+    <FormFieldBox role="group" aria-label={label}>
       <label htmlFor={id}>{label} (optional)</label>
       {tags.length > 0 && (
         <ul className={styles.tags}>
@@ -54,7 +56,7 @@ export function TagField({ label = "Tags", tags, onChange, department = "", temp
           ))}
         </ul>
       )}
-      <input
+      <Input
         id={id}
         value={typed}
         autoComplete="off"
@@ -72,10 +74,10 @@ export function TagField({ label = "Tags", tags, onChange, department = "", temp
       {open.length > 0 && (
         <span className={styles.offers}>
           {found.typed ? "Found:" : "Suggested:"}
-          {open.map((t) => <button key={t.id} type="button" className={styles.offer} aria-label={`Add the tag ${t.name}`} onClick={() => add(t)}>{t.name}</button>)}
+          {open.map((t) => <Button key={t.id} type="button" variant="dashed" size="sm" aria-label={`Add the tag ${t.name}`} onClick={() => add(t)}>{t.name}</Button>)}
         </span>
       )}
-      <span role="status" className={styles.hint}>{found.typed && found.typed === typed.trim() && open.length === 0 && `There is no other tag for “${found.typed}” that you can add here.`}</span>
-    </div>
+      <Hint as="span" role="status">{found.typed && found.typed === typed.trim() && open.length === 0 && `There is no other tag for “${found.typed}” that you can add here.`}</Hint>
+    </FormFieldBox>
   );
 }

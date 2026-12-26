@@ -86,7 +86,14 @@ export async function open(page: Page, link: Locator, heading: string) {
   await expect(page.getByRole("heading", { name: heading, level: 1, exact: true })).toBeVisible();
   await expect(page.locator("h1")).toHaveCount(1); // the previous page is really gone
 }
-export const openTab = (page: Page, name: string) => open(page, tab(page, name), name);
+/** Goes to another part with the navigation. On a phone a button opens it. */
+export async function openTab(page: Page, name: string) {
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  if (await menu.isVisible()) {
+    await menu.click();
+  }
+  await open(page, tab(page, name), name);
+}
 export const openItem = (page: Page, name: string) => open(page, page.getByRole("main").getByRole("link", { name, exact: true }), name);
 
 export const inbox = (page: Page) => page.getByRole("banner").getByRole("link", { name: /^Messages/ });

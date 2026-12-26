@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import styles from "@/components/ui.module.css";
+import { Empty, Intro, Next, PageHead, Views } from "@/components/ui/text";
+import { buttonVariants } from "@/components/ui/button";
+import { Item, ItemAside, ItemContent, ItemList, ItemMeta } from "@/components/ui/item";
 import { LocalDate } from "@/components/local-date";
 import { InstanceMarks } from "@/components/workflow-progress";
 import { load, tryLoad } from "@/lib/api";
@@ -29,38 +31,38 @@ export default async function Workflows({ searchParams }: Props) {
     return (
       <>
         <h1>Workflows</h1>
-        <p className={styles.intro}>You do not have permission to look after workflows. Your own work is under <Link href="/tasks">Tasks</Link>.</p>
+        <Intro>You do not have permission to look after workflows. Your own work is under <Link href="/tasks">Tasks</Link>.</Intro>
       </>
     );
   }
   return (
     <>
-      <div className={styles.head}>
+      <PageHead>
         <h1>Workflows</h1>
-        {manager && <Link href="/workflows/build" className={styles.quiet}>Build workflows</Link>}
-      </div>
-      <p className={styles.intro}>Workflows that you look after. A workflow is started on the page of a document.</p>
-      <nav aria-label="Which workflows" className={styles.views}>
+        {manager && <Link href="/workflows/build" className={buttonVariants({ variant: "outline" })}>Build workflows</Link>}
+      </PageHead>
+      <Intro>Workflows that you look after. A workflow is started on the page of a document.</Intro>
+      <Views aria-label="Which workflows">
         {views.map((v) => <Link key={v.show} href={`/workflows?show=${v.show}`} aria-current={v === view ? "page" : undefined}>{v.name}</Link>)}
-      </nav>
+      </Views>
       {found.instances.length === 0 ? (
-        <p className={styles.empty}>{view.empty}</p>
+        <Empty>{view.empty}</Empty>
       ) : (
-        <ul className={styles.list}>
+        <ItemList>
           {found.instances.map((i) => (
-            <li key={i.id} className={styles.row}>
-              <span className={styles.what}>
+            <Item key={i.id}>
+              <ItemContent>
                 <Link href={`/workflows/${i.id}`}>{i.document.title}</Link>
                 <small>{i.document.number}</small>
-              </span>
+              </ItemContent>
               <InstanceMarks instance={i} />
-              <span className={styles.aside}>{i.name}<small>{i.started_by.name}</small></span>
-              <span className={styles.when}><LocalDate value={i.started_at} /></span>
-            </li>
+              <ItemAside>{i.name}<small>{i.started_by.name}</small></ItemAside>
+              <ItemMeta><LocalDate value={i.started_at} /></ItemMeta>
+            </Item>
           ))}
-        </ul>
+        </ItemList>
       )}
-      {found.next_cursor && <Link className={styles.next} href={`/workflows?${new URLSearchParams({ show: view.show, cursor: found.next_cursor })}`}>Next page</Link>}
+      {found.next_cursor && <Next href={`/workflows?${new URLSearchParams({ show: view.show, cursor: found.next_cursor })}`}>Next page</Next>}
     </>
   );
 }

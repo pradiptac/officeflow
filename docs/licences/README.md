@@ -46,6 +46,10 @@ and `isorelax` state no licence in their files; this must be resolved before the
 Apache-2.0, with parts under other permissive licences (FreeType, libjpeg-turbo, OpenJPEG, Little CMS, zlib and more); from
 general knowledge. Their texts must go with the image that is given to customers.
 
+**Design of the website** (ADR-040): the styles of shadcn/ui and ReUI are MIT; their texts are in
+`apps/web/src/components/ui/LICENCES.md`. Tailwind CSS is MIT, the icons of Lucide are ISC, the font Geist is OFL-1.1. React Bits is MIT with the
+Commons Clause, so nothing of it is in this repository.
+
 [1] https://redis.io/legal/licenses/  [2] PyPI metadata of PyMuPDF
 [3] https://helpcenter.onlyoffice.com/docs/faq/docs-community.aspx
 

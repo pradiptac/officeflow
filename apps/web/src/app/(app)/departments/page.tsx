@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ApiForm } from "@/components/api-form";
 import styles from "@/components/ui.module.css";
+import { Empty, Intro } from "@/components/ui/text";
+import { Section } from "@/components/ui/section";
+import { FormField, Input, Select } from "@/components/ui/field";
 import { load } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import { inTreeOrder } from "@/lib/tree";
@@ -16,37 +19,36 @@ export default async function Departments() {
   return (
     <>
       <h1>Departments</h1>
-      <p className={styles.intro}>A department manager looks after the department and everything below it.</p>
+      <Intro>A department manager looks after the department and everything below it.</Intro>
 
-      <section className={styles.section} aria-label="All departments">
+      <Section aria-label="All departments">
         {departments.length === 0 ? (
-          <p className={styles.empty}>There are no departments yet.{everywhere && " Add the first one below."}</p>
+          <Empty>There are no departments yet.{everywhere && " Add the first one below."}</Empty>
         ) : (
           <Branch departments={departments} parent={null} />
         )}
-      </section>
+      </Section>
 
       {(everywhere || places.length > 0) && (
-        <section className={styles.section}>
-          <h2>Add a department</h2>
+        <Section title="Add a department">
           <ApiForm method="POST" path="/departments" submit="Add department" done="Department added.">
-            <label className={styles.field}>
+            <FormField>
               Name
-              <input name="name" required maxLength={200} autoComplete="off" />
-            </label>
-            <label className={styles.field}>
+              <Input name="name" required maxLength={200} autoComplete="off" />
+            </FormField>
+            <FormField>
               Code in document numbers (optional)
-              <input name="code" maxLength={10} pattern="[A-Z0-9]+" title="Capital letters and digits" autoComplete="off" />
-            </label>
-            <label className={styles.field}>
+              <Input name="code" maxLength={10} pattern="[A-Z0-9]+" title="Capital letters and digits" autoComplete="off" />
+            </FormField>
+            <FormField>
               Below
-              <select name="parent_id">
+              <Select name="parent_id">
                 {everywhere && <option value="">Nothing, it is at the top</option>}
                 {places.map((d) => <option key={d.id} value={d.id}>{d.path}</option>)}
-              </select>
-            </label>
+              </Select>
+            </FormField>
           </ApiForm>
-        </section>
+        </Section>
       )}
     </>
   );

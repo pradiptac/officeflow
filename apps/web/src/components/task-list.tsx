@@ -2,28 +2,29 @@ import Link from "next/link";
 import type { MyTask } from "@/lib/types";
 import { isLate, request } from "@/lib/workflow";
 import { LocalDate } from "./local-date";
-import styles from "./ui.module.css";
+import { Item, ItemAside, ItemContent, ItemList, ItemMeta } from "./ui/item";
+import { Badge } from "./ui/badge";
 
 /** Tasks that wait for the signed-in person. They are answered on the page of the document. */
 export function TaskList({ tasks }: { tasks: MyTask[] }) {
   return (
-    <ul className={styles.list}>
+    <ItemList>
       {tasks.map((t) => (
-        <li key={t.id} className={styles.row}>
-          <span className={styles.what}>
+        <Item key={t.id}>
+          <ItemContent>
             <Link href={`/documents/${t.document.id}`}>{t.document.title}</Link>
             <small>{request(t)}{t.for && `, instead of ${t.for.name}`}</small>
-          </span>
-          <span className={styles.aside}>{t.workflow}<small>{t.document.number}</small></span>
+          </ItemContent>
+          <ItemAside>{t.workflow}<small>{t.document.number}</small></ItemAside>
           {t.due_at === null ? (
-            <span className={styles.when}>since <LocalDate value={t.created_at} /></span>
+            <ItemMeta>since <LocalDate value={t.created_at} /></ItemMeta>
           ) : isLate(t.due_at) ? (
-            <span className={styles.mark} data-tone="bad">Was due on <LocalDate value={t.due_at} /></span>
+            <Badge tone="bad">Was due on <LocalDate value={t.due_at} /></Badge>
           ) : (
-            <span className={styles.when}>due on <LocalDate value={t.due_at} /></span>
+            <ItemMeta>due on <LocalDate value={t.due_at} /></ItemMeta>
           )}
-        </li>
+        </Item>
       ))}
-    </ul>
+    </ItemList>
   );
 }

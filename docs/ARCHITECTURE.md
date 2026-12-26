@@ -275,6 +275,13 @@ sequenceDiagram
 | Something is wrong for more than two minutes | operators get an email; if the server is down, a watcher outside notices it (ADR-039, `docs/MONITORING.md`) | tested, `TestUrgent`, `make test-monitoring` |
 | A backup fails | the old ones stay, and the page “Health” warns after a day | tested, `TestFailedBackupChangesNothing`, `TestHealth` |
 
+## Design of the website
+
+- Pages are made of the building blocks in `apps/web/src/components/ui` (ADR-040). Colours, font and corners are in `src/app/globals.css`, each colour once for light and once for dark.
+- `components/ui.module.css` is only for drawings: the plan and the progress of a workflow, the pages of a file, the chart. It is in the layer `components`, so a Tailwind class wins against it.
+- The policy for content forbids `style="…"` in the HTML. Values that change are set by script, as in `tile.tsx`.
+- A new page goes into `components/navigation.ts`, with the permission it needs. That only hides the link; the API decides.
+
 ## Repository boundaries
 
 | Path | Content |

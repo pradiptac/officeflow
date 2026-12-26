@@ -7,6 +7,8 @@
 | Tested restore within the agreed time and loss | Restore done in part A; the goals must be confirmed by the owner | `make drill`, `docs/BACKUP.md` |
 | The release checklist is signed off | Part E, by the owner | |
 
+The new design of the website (ADR-040) was made between part B and part C, because the owner asked for it.
+
 ## Parts
 | Part | Content | State |
 |---|---|---|

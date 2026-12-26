@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { Group } from "@/lib/types";
 import { PersonField } from "./person-field";
-import styles from "./ui.module.css";
+import { Check, Checkbox, FormField, Hint, Input, Select } from "./ui/field";
 
 type Props = { groups: Group[]; departments: { id: string; path: string }[]; pages: boolean };
 
@@ -18,59 +18,59 @@ export function ShareFields({ groups, departments, pages }: Props) {
   const [canDownload, canEdit] = levels[level];
   return (
     <>
-      <label className={styles.field}>
+      <FormField>
         Share with
-        <select value={kind} onChange={(event) => setKind(event.target.value)}>
+        <Select value={kind} onChange={(event) => setKind(event.target.value)}>
           <option value="person">a person</option>
           {groups.length > 0 && <option value="group">a group</option>}
           {departments.length > 0 && <option value="department">a department</option>}
-        </select>
-      </label>
+        </Select>
+      </FormField>
       {kind === "person" && <PersonField />}
       {kind === "group" && (
-        <label className={styles.field}>
+        <FormField>
           Group
-          <select name="group_id" required defaultValue="">
+          <Select name="group_id" required defaultValue="">
             <option value="" disabled>Choose a group</option>
             {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-          </select>
-        </label>
+          </Select>
+        </FormField>
       )}
       {kind === "department" && (
-        <label className={styles.field}>
+        <FormField>
           Members of
-          <select name="department_id" required defaultValue="">
+          <Select name="department_id" required defaultValue="">
             <option value="" disabled>Choose a department</option>
             {departments.map((d) => <option key={d.id} value={d.id}>{d.path}</option>)}
-          </select>
-        </label>
+          </Select>
+        </FormField>
       )}
-      <label className={styles.field}>
+      <FormField>
         What they can do
-        <select value={level} onChange={(event) => setLevel(event.target.value as keyof typeof levels)}>
+        <Select value={level} onChange={(event) => setLevel(event.target.value as keyof typeof levels)}>
           <option value="read">Only read it here</option>
           <option value="download">Read and download it</option>
           <option value="edit">Download it, change title and description, and add versions</option>
-        </select>
-      </label>
-      <input type="checkbox" name="can_download" checked={canDownload} readOnly hidden />
-      <input type="checkbox" name="can_edit" checked={canEdit} readOnly hidden />
+        </Select>
+      </FormField>
+      <Checkbox name="can_download" checked={canDownload} readOnly hidden />
+      <Checkbox name="can_edit" checked={canEdit} readOnly hidden />
       {!canEdit && (
-        <label className={styles.check}>
-          <input type="checkbox" name="can_comment" checked={canComment} onChange={(event) => setCanComment(event.target.checked)} /> They can also write comments
-        </label>
+        <Check>
+          <Checkbox name="can_comment" checked={canComment} onChange={(event) => setCanComment(event.target.checked)} /> They can also write comments
+        </Check>
       )}
       {level === "read" && (
-        <p className={styles.hint}>
+        <Hint>
           {pages
             ? "They see the pages as pictures, with their email address across each page. People who can reach the document in another way can still download it."
             : "Only PDF files and pictures can be shown like this. For the file in this document they see just the details."}
-        </p>
+        </Hint>
       )}
-      <label className={styles.field}>
+      <FormField>
         Last day (optional)
-        <input type="date" name="expires_at" />
-      </label>
+        <Input type="date" name="expires_at" />
+      </FormField>
     </>
   );
 }

@@ -4,6 +4,9 @@ import { redirect } from "next/navigation";
 import { AuditForm } from "@/components/audit-form";
 import { LocalDate } from "@/components/local-date";
 import styles from "@/components/ui.module.css";
+import { Empty, Intro, Next } from "@/components/ui/text";
+import { Item, ItemContent, ItemList, ItemMeta } from "@/components/ui/item";
+import { Badge } from "@/components/ui/badge";
 import { load, tryLoad } from "@/lib/api";
 import { actorName, auditPath, facts, filtersOf, others, sentence, subject } from "@/lib/audit";
 import { signedIn } from "@/lib/me";
@@ -25,18 +28,18 @@ export default async function AuditLog({ searchParams }: { searchParams: Promise
   return (
     <>
       <h1>Audit log</h1>
-      <p className={styles.intro}>
+      <Intro>
         Who did what and when. Nobody can change it here. You only see details that you may know anyway: not those of documents that you cannot open.
-      </p>
+      </Intro>
       <AuditForm filters={filters} person={person ? person.name || person.email : undefined}>
         {events.length === 0 ? (
-          <p className={styles.empty}>{Object.keys(filters).length > 0 ? "Nothing was written down that fits." : "Nothing was written down yet."}</p>
+          <Empty>{Object.keys(filters).length > 0 ? "Nothing was written down that fits." : "Nothing was written down yet."}</Empty>
         ) : (
-          <ul className={styles.list}>
+          <ItemList>
             {events.map((e) => <Entry key={e.id} event={e} names={names} />)}
-          </ul>
+          </ItemList>
         )}
-        {next_cursor && <Link className={styles.next} href={auditPath(filters, next_cursor)}>Older entries</Link>}
+        {next_cursor && <Next href={auditPath(filters, next_cursor)}>Older entries</Next>}
       </AuditForm>
     </>
   );
@@ -46,14 +49,14 @@ function Entry({ event, names }: { event: AuditEvent; names: Record<string, stri
   const about = event.resource.id === event.actor.id ? null : subject(event, names); // Asha signed in
   const details = event.details ? facts(event.details, names) : null;
   return (
-    <li className={styles.row}>
-      <span className={styles.what}>
+    <Item>
+      <ItemContent>
         <strong>{actorName(event.actor)}</strong> {sentence(event)}
         {about && <small>{about.href ? <Link href={about.href}>{about.name}</Link> : about.name}</small>}
-      </span>
-      {event.outcome === "denied" && <span className={styles.mark} data-tone="bad">Refused</span>}
-      <span className={styles.when}><LocalDate value={event.occurred_at} time /></span>
-      {details === null && <small className={`${styles.more} ${styles.hint}`}>You may not see the details.</small>}
+      </ItemContent>
+      {event.outcome === "denied" && <Badge tone="bad">Refused</Badge>}
+      <ItemMeta><LocalDate value={event.occurred_at} time /></ItemMeta>
+      {details === null && <small className="basis-full text-[0.8125rem] text-muted-foreground">You may not see the details.</small>}
       {details !== null && details.length > 0 && (
         <details className={styles.more}>
           <summary>Details</summary>
@@ -62,6 +65,6 @@ function Entry({ event, names }: { event: AuditEvent; names: Record<string, stri
           </dl>
         </details>
       )}
-    </li>
+    </Item>
   );
 }

@@ -1,7 +1,10 @@
-import Link from "next/link";
 import { ApiButton, ApiForm } from "@/components/api-form";
 import { PersonField } from "@/components/person-field";
-import styles from "@/components/ui.module.css";
+import { Actions, Back, Empty, Intro } from "@/components/ui/text";
+import { Section } from "@/components/ui/section";
+import { Item, ItemContent, ItemList } from "@/components/ui/item";
+import { Badge } from "@/components/ui/badge";
+import { FormField, Input } from "@/components/ui/field";
 import { load, loadAll } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import type { Group, User } from "@/lib/types";
@@ -17,53 +20,49 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
   const path = `/groups/${id}`;
   return (
     <>
-      <Link href="/groups" className={styles.back}>All groups</Link>
+      <Back href="/groups">All groups</Back>
       <h1>{group.name}</h1>
 
-      <section className={styles.section}>
-        <h2>Members</h2>
+      <Section title="Members">
         {members.length === 0 ? (
-          <p className={styles.empty}>Nobody belongs to this group yet.</p>
+          <Empty>Nobody belongs to this group yet.</Empty>
         ) : (
-          <ul className={styles.list}>
+          <ItemList>
             {members.map((user) => {
               const name = user.name || user.email;
               return (
-                <li key={user.id} className={styles.row}>
-                  <span className={styles.what}>{name}{user.name && <small>{user.email}</small>}</span>
-                  {user.status === "disabled" && <span className={styles.mark} data-tone="bad">Disabled</span>}
+                <Item key={user.id}>
+                  <ItemContent>{name}{user.name && <small>{user.email}</small>}</ItemContent>
+                  {user.status === "disabled" && <Badge tone="bad">Disabled</Badge>}
                   {manage && <ApiButton method="DELETE" path={`${path}/members/${user.id}`} label="Remove" about={name} question={`Remove ${name} from ${group.name}?`} />}
-                </li>
+                </Item>
               );
             })}
-          </ul>
+          </ItemList>
         )}
-      </section>
+      </Section>
 
       {manage && (
         <>
-          <section className={styles.section}>
-            <h2>Add a member</h2>
+          <Section title="Add a member">
             <ApiForm method="POST" path={`${path}/members`} submit="Add member" done="Member added.">
               <PersonField />
             </ApiForm>
-          </section>
-          <section className={styles.section}>
-            <h2>Rename</h2>
+          </Section>
+          <Section title="Rename">
             <ApiForm method="PATCH" path={path} submit="Save name" done="Name saved." keep inline>
-              <label className={styles.field}>
+              <FormField>
                 Name
-                <input name="name" defaultValue={group.name} required maxLength={200} autoComplete="off" />
-              </label>
+                <Input name="name" defaultValue={group.name} required maxLength={200} autoComplete="off" />
+              </FormField>
             </ApiForm>
-          </section>
-          <section className={styles.section}>
-            <h2>Delete</h2>
-            <p className={styles.intro}>The people stay. A group that has a role must lose it first.</p>
-            <div className={styles.actions}>
+          </Section>
+          <Section title="Delete">
+            <Intro>The people stay. A group that has a role must lose it first.</Intro>
+            <Actions>
               <ApiButton method="DELETE" path={path} label="Delete group" about={group.name} question={`Delete ${group.name}?`} goTo="/groups" />
-            </div>
-          </section>
+            </Actions>
+          </Section>
         </>
       )}
     </>

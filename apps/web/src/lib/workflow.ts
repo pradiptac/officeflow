@@ -1,3 +1,4 @@
+import type { Tone } from "@/components/ui/badge";
 import type { Instance, InstanceDetails, MyTask, Named, Step, StepRecord, Task, Workflow, WorkflowEvent, WorkflowState } from "./types";
 
 export const states: Record<WorkflowState, string> = {
@@ -143,8 +144,8 @@ export function sentence({ actor, kind, step: key, details }: WorkflowEvent, { w
 
 export const isLate = (due: string | null, now = Date.now()) => due !== null && Date.parse(due) <= now;
 
-export const instanceMarks = (i: Pick<Instance, "state" | "overdue" | "needs_help">) => [
-  { text: states[i.state], bad: i.state === "rejected" },
-  ...(i.overdue ? [{ text: "Overdue", bad: true }] : []),
-  ...(i.needs_help ? [{ text: "Needs help", bad: true }] : []),
+export const instanceMarks = (i: Pick<Instance, "state" | "overdue" | "needs_help">): { text: string; tone: Tone }[] => [
+  { text: states[i.state], tone: i.state === "rejected" ? "bad" : i.state === "running" ? "info" : i.state === "approved" || i.state === "completed" ? "good" : "neutral" },
+  ...(i.overdue ? [{ text: "Overdue", tone: "bad" as const }] : []),
+  ...(i.needs_help ? [{ text: "Needs help", tone: "bad" as const }] : []),
 ];

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import styles from "./ui.module.css";
+import { FormFieldBox, Input } from "./ui/field";
 
 export type Choice = { id: string; value: string; name: string };
 
@@ -51,10 +51,10 @@ export function Lookup({ label, name, required, placeholder, problem, hint, find
   }, [chosen]);
 
   return (
-    <div className={styles.field}>
+    <FormFieldBox>
       {/* The suggestions stay outside of the label, or their names would belong to it. */}
       <label htmlFor={`${list}-text`}>{label}</label>
-      <input
+      <Input
         id={`${list}-text`}
         list={list}
         value={text}
@@ -69,6 +69,6 @@ export function Lookup({ label, name, required, placeholder, problem, hint, find
         {choices.map((c) => <option key={c.id} value={c.value}>{c.name}</option>)}
       </datalist>
       {name && <input type="hidden" name={name} value={chosen} />}
-    </div>
+    </FormFieldBox>
   );
 }

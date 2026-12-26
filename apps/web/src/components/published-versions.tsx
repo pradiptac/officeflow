@@ -1,24 +1,25 @@
 import Link from "next/link";
 import { LocalDate } from "./local-date";
-import styles from "./ui.module.css";
+import { Section } from "./ui/section";
+import { Item, ItemContent, ItemList } from "./ui/item";
+import { Badge } from "./ui/badge";
 
 type Props = { path: string; versions: { number: number; published_at: string; published_by: string }[]; current: number | null };
 
 export function PublishedVersions({ path, versions, current }: Props) {
   return (
-    <section className={styles.section}>
-      <h2>Published versions</h2>
-      <ul className={styles.list}>
+    <Section title="Published versions">
+      <ItemList>
         {versions.map((v) => (
-          <li key={v.number} className={styles.row}>
-            <span className={styles.what}>
+          <Item key={v.number}>
+            <ItemContent>
               <Link href={`${path}?version=${v.number}`}>Version {v.number}</Link>
               <small>{v.published_by}, <LocalDate value={v.published_at} /></small>
-            </span>
-            {v.number === current && <span className={styles.mark}>In use</span>}
-          </li>
+            </ItemContent>
+            {v.number === current && <Badge tone="good">In use</Badge>}
+          </Item>
         ))}
-      </ul>
-    </section>
+      </ItemList>
+    </Section>
   );
 }

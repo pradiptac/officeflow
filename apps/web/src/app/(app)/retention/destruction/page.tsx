@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LocalDate } from "@/components/local-date";
-import styles from "@/components/ui.module.css";
+import { Back, Empty, Intro, Next, PageHead, Views } from "@/components/ui/text";
+import { buttonVariants } from "@/components/ui/button";
+import { Item, ItemAside, ItemContent, ItemList, ItemMeta } from "@/components/ui/item";
+import { Badge } from "@/components/ui/badge";
 import { load } from "@/lib/api";
 import { progress } from "@/lib/destruction";
 import { signedIn } from "@/lib/me";
@@ -28,35 +31,35 @@ export default async function Destruction({ searchParams }: Props) {
   const { requests, next_cursor } = await load<Page<"requests", DestructionRequest>>(`/destruction-requests?${new URLSearchParams({ show: view.show, cursor: String(params.cursor ?? "") })}`);
   return (
     <>
-      {(may("retention.manage") || may("legal_holds.manage")) && <Link href="/retention" className={styles.back}>Retention</Link>}
-      <div className={styles.head}>
+      {(may("retention.manage") || may("legal_holds.manage")) && <Back href="/retention">Retention</Back>}
+      <PageHead>
         <h1>Destruction</h1>
-        <Link className={styles.primary} href="/retention/destruction/new">Ask for destruction</Link>
-      </div>
-      <p className={styles.intro}>
+        <Link className={buttonVariants()} href="/retention/destruction/new">Ask for destruction</Link>
+      </PageHead>
+      <Intro>
         Documents are only destroyed for good when one person asks for it and another one approves. Then there are 7 days in which everybody who may ask can still stop it. A certificate says what is gone.
-      </p>
-      <nav aria-label="Which requests" className={styles.views}>
+      </Intro>
+      <Views aria-label="Which requests">
         {views.map((v) => <Link key={v.show} href={`/retention/destruction?show=${v.show}`} aria-current={v === view ? "page" : undefined}>{v.name}</Link>)}
-      </nav>
+      </Views>
       {requests.length === 0 ? (
-        <p className={styles.empty}>{view.empty}</p>
+        <Empty>{view.empty}</Empty>
       ) : (
-        <ul className={styles.list}>
+        <ItemList>
           {requests.map((r) => (
-            <li key={r.id} className={styles.row}>
-              <span className={styles.what}>
+            <Item key={r.id}>
+              <ItemContent>
                 <Link href={`/retention/destruction/${r.id}`}>{documentCount(r.documents)}</Link>
                 <small>{r.reason}</small>
-              </span>
-              <span className={styles.mark}>{progress(r)}</span>
-              <span className={styles.aside}>{r.requested_by.name}{r.approved_by && <small>Approved by {r.approved_by.name}</small>}</span>
-              <span className={styles.when}><LocalDate value={r.requested_at} /></span>
-            </li>
+              </ItemContent>
+              <Badge>{progress(r)}</Badge>
+              <ItemAside>{r.requested_by.name}{r.approved_by && <small>Approved by {r.approved_by.name}</small>}</ItemAside>
+              <ItemMeta><LocalDate value={r.requested_at} /></ItemMeta>
+            </Item>
           ))}
-        </ul>
+        </ItemList>
       )}
-      {next_cursor && <Link className={styles.next} href={`/retention/destruction?${new URLSearchParams({ show: view.show, cursor: next_cursor })}`}>Next page</Link>}
+      {next_cursor && <Next href={`/retention/destruction?${new URLSearchParams({ show: view.show, cursor: next_cursor })}`}>Next page</Next>}
     </>
   );
 }

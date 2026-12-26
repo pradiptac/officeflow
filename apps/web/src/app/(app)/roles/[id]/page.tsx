@@ -1,10 +1,12 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ApiButton, ApiForm } from "@/components/api-form";
 import { GrantFields } from "@/components/grant-fields";
 import { LocalDate } from "@/components/local-date";
 import { RoleFields } from "@/components/role-fields";
-import styles from "@/components/ui.module.css";
+import { Actions, Back, Empty, Intro } from "@/components/ui/text";
+import { Section } from "@/components/ui/section";
+import { Item, ItemContent, ItemList } from "@/components/ui/item";
+import { Badge } from "@/components/ui/badge";
 import { load, loadAll } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import { inTreeOrder } from "@/lib/tree";
@@ -29,28 +31,27 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
   const path = `/roles/${id}`;
   return (
     <>
-      <Link href="/roles" className={styles.back}>All roles</Link>
+      <Back href="/roles">All roles</Back>
       <h1>{role.name}</h1>
-      {role.administrator && <p className={styles.intro}>Built in. It has every permission and cannot be changed.</p>}
+      {role.administrator && <Intro>Built in. It has every permission and cannot be changed.</Intro>}
 
-      <section className={styles.section}>
-        <h2>Who has it</h2>
+      <Section title="Who has it">
         {grants.length === 0 ? (
-          <p className={styles.empty}>Nobody has this role yet.</p>
+          <Empty>Nobody has this role yet.</Empty>
         ) : (
-          <ul className={styles.list}>
+          <ItemList>
             {grants.map((g) => {
               const name = g.user_name ?? `Group ${g.group_name}`;
               return (
-                <li key={g.id} className={styles.row}>
-                  <span className={styles.what}>
+                <Item key={g.id}>
+                  <ItemContent>
                     {name}
                     <small>
                       {g.department_name ? `${g.department_name} and below` : "Everywhere"}
                       {g.expires_at && <>, until <LocalDate value={g.expires_at} /></>}
                     </small>
-                  </span>
-                  {g.effect === "deny" && <span className={styles.mark} data-tone="bad">Forbidden</span>}
+                  </ItemContent>
+                  {g.effect === "deny" && <Badge tone="bad">Forbidden</Badge>}
                   <ApiButton
                     method="DELETE"
                     path={`/role-grants/${g.id}`}
@@ -58,35 +59,32 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
                     about={name}
                     question={g.effect === "deny" ? `Stop forbidding ${role.name} for ${name}?` : `Take ${role.name} back from ${name}?`}
                   />
-                </li>
+                </Item>
               );
             })}
-          </ul>
+          </ItemList>
         )}
-      </section>
+      </Section>
 
-      <section className={styles.section}>
-        <h2>Give this role</h2>
+      <Section title="Give this role">
         <ApiForm method="POST" path="/role-grants" fixed={{ role_id: id }} submit="Give role" done="Role given.">
           <GrantFields groups={groups} departments={inTreeOrder(departments).map(({ id, path }) => ({ id, path }))} />
         </ApiForm>
-      </section>
+      </Section>
 
       {!role.administrator && (
         <>
-          <section className={styles.section}>
-            <h2>Change this role</h2>
+          <Section title="Change this role">
             <ApiForm method="PUT" path={path} submit="Save role" done="Role saved." keep>
               <RoleFields role={role} available={available_permissions} />
             </ApiForm>
-          </section>
-          <section className={styles.section}>
-            <h2>Delete</h2>
-            <p className={styles.intro}>Only possible when nobody has it any more.</p>
-            <div className={styles.actions}>
+          </Section>
+          <Section title="Delete">
+            <Intro>Only possible when nobody has it any more.</Intro>
+            <Actions>
               <ApiButton method="DELETE" path={path} label="Delete role" about={role.name} question={`Delete ${role.name}?`} goTo="/roles" />
-            </div>
-          </section>
+            </Actions>
+          </Section>
         </>
       )}
     </>

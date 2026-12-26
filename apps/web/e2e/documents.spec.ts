@@ -250,6 +250,7 @@ test("documents from upload to trash", async ({ browser }) => {
   await test.step("on a phone", async () => {
     await bob.setViewportSize({ width: 390, height: 800 });
     await openTab(bob, "Documents");
+    await expect(bob.getByRole("navigation", { name: "Main" })).toBeHidden();
     await expect(bob.getByRole("link", { name: "My documents" })).toBeHidden();
     await bob.getByRole("button", { name: "Choose a place" }).click();
     await bob.getByRole("link", { name: "My documents" }).click();

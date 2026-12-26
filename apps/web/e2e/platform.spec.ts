@@ -167,6 +167,12 @@ test("an operator suspends an organization, lets it in again, and creates anothe
 
   await openTab(page, "Log");
   await expect(row(page, "suspended an organization").first()).toContainText(`Company ${tenant}`);
+  await page.getByRole("button", { name: "Account of" }).click();
+  await page.getByText("Dark", { exact: true }).click();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("button", { name: "Account of" }).click();
+  await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Platform administration" })).toBeVisible();
   await page.goto(`${address("platform")}/platform/tenants`);

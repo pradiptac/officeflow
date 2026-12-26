@@ -3,7 +3,10 @@
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { call, send, toBody } from "@/lib/form";
-import styles from "./ui.module.css";
+import { Button } from "./ui/button";
+import { Actions, Outcome } from "./ui/text";
+import { inline as beside, stacked } from "./ui/field";
+import { Dialog } from "./ui/dialog";
 
 type Props = {
   method: "POST" | "PATCH" | "PUT";
@@ -66,10 +69,10 @@ export function ApiForm({ method, path, fixed, submit, done, keep, inline, goTo,
   }
 
   return (
-    <form onSubmit={onSubmit} className={inline ? styles.inlineForm : styles.form}>
+    <form onSubmit={onSubmit} className={inline ? beside : stacked}>
       <Fragment key={round}>{children}</Fragment> {/* new fields are empty again */}
-      <button className={styles.primary} aria-disabled={busy}>{submit}</button>
-      <p role="status" className={result?.ok === false ? styles.problem : styles.done}>{result?.text}</p>
+      <Button aria-disabled={busy}>{submit}</Button>
+      <Outcome role="status" ok={result?.ok ?? true}>{result?.text}</Outcome>
     </form>
   );
 }
@@ -114,9 +117,9 @@ export function ApiButton({ method, path, body, label, about, question, detail, 
 
   return (
     <>
-      <button
+      <Button
         type="button"
-        className={styles.quiet}
+        variant="outline"
         aria-label={`${label}: ${about}`}
         aria-disabled={busy}
         onClick={() => {
@@ -130,18 +133,18 @@ export function ApiButton({ method, path, body, label, about, question, detail, 
         }}
       >
         {label}
-      </button>
-      {!question && problem && <span role="alert" className={styles.problem}>{problem}</span>}
+      </Button>
+      {!question && problem && <span role="alert" className="text-sm font-medium text-destructive">{problem}</span>}
       {question && (
-        <dialog ref={dialog} className={styles.dialog} aria-label={question}>
+        <Dialog ref={dialog} aria-label={question}>
           <h2>{question}</h2>
           {detail && <p>{detail}</p>}
-          {problem && <p role="alert" className={styles.problem}>{problem}</p>}
-          <div className={styles.actions}>
-            <button type="button" className={styles.danger} aria-disabled={busy} onClick={() => void run()}>{label}</button>
-            <button ref={cancel} type="button" className={styles.quiet} onClick={() => dialog.current?.close()}>Cancel</button>
-          </div>
-        </dialog>
+          {problem && <Outcome role="alert">{problem}</Outcome>}
+          <Actions>
+            <Button type="button" variant="destructive" aria-disabled={busy} onClick={() => void run()}>{label}</Button>
+            <Button ref={cancel} type="button" variant="outline" onClick={() => dialog.current?.close()}>Cancel</Button>
+          </Actions>
+        </Dialog>
       )}
     </>
   );

@@ -3,7 +3,9 @@ import Link from "next/link";
 import { AbsenceForm } from "@/components/absence";
 import { LocalDate } from "@/components/local-date";
 import { TaskList } from "@/components/task-list";
-import styles from "@/components/ui.module.css";
+import { Empty, Intro, Next, Outcome, Views } from "@/components/ui/text";
+import { Item, ItemAside, ItemContent, ItemList, ItemMeta } from "@/components/ui/item";
+import { Section } from "@/components/ui/section";
 import { load, tryLoad } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import type { Absence, MyTask, Page } from "@/lib/types";
@@ -32,41 +34,40 @@ export default async function Tasks({ searchParams }: Props) {
     may("workflows.manage") ? null : tryLoad("/workflow-instances?limit=1"), // maybe those of one department
   ]);
   const answered = thanks.get(String(params.answer));
-  const more = next_cursor && <Link className={styles.next} href={`/tasks?${new URLSearchParams({ show: done ? "done" : "open", cursor: next_cursor })}`}>Next page</Link>;
+  const more = next_cursor && <Next href={`/tasks?${new URLSearchParams({ show: done ? "done" : "open", cursor: next_cursor })}`}>Next page</Next>;
   return (
     <>
       <h1>Tasks</h1>
-      <p className={styles.intro}>Documents that you should approve, review or correct.</p>
-      {answered && <p role="status" className={`${styles.done} ${styles.after}`}>{answered}</p>}
-      <nav aria-label="Which tasks" className={styles.views}>
+      <Intro>Documents that you should approve, review or correct.</Intro>
+      {answered && <Outcome ok role="status" className="mt-3">{answered}</Outcome>}
+      <Views aria-label="Which tasks">
         <Link href="/tasks" aria-current={done ? undefined : "page"}>Open</Link>
         <Link href="/tasks?show=done" aria-current={done ? "page" : undefined}>Done by me</Link>
-      </nav>
+      </Views>
       {tasks.length === 0 ? (
-        <p className={styles.empty}>{done ? "You have not answered any task yet, or you can no longer see the documents." : "Nothing waits for you."}</p>
+        <Empty>{done ? "You have not answered any task yet, or you can no longer see the documents." : "Nothing waits for you."}</Empty>
       ) : done ? (
-        <ul className={styles.list}>
+        <ItemList>
           {tasks.map((t) => (
-            <li key={t.id} className={styles.row}>
-              <span className={styles.what}>
+            <Item key={t.id}>
+              <ItemContent>
                 <Link href={`/workflows/${t.instance_id}`}>{t.document.title}</Link>
                 <small>{t.step || "Corrections"}, {t.workflow}</small>
-              </span>
-              {t.state !== "closed" && <span className={styles.aside}>{`You ${answers[t.state].replace(/^has/, "have")}`}</span>}
-              {t.ended_at && <span className={styles.when}><LocalDate value={t.ended_at} /></span>}
-            </li>
+              </ItemContent>
+              {t.state !== "closed" && <ItemAside>{`You ${answers[t.state].replace(/^has/, "have")}`}</ItemAside>}
+              {t.ended_at && <ItemMeta><LocalDate value={t.ended_at} /></ItemMeta>}
+            </Item>
           ))}
-        </ul>
+        </ItemList>
       ) : (
         <TaskList tasks={tasks} />
       )}
       {more}
-      {looksAfter !== null && <p className={styles.after}><Link href="/workflows">Workflows that you look after</Link></p>}
+      {looksAfter !== null && <p className="mt-3"><Link href="/workflows">Workflows that you look after</Link></p>}
 
-      <section className={styles.section}>
-        <h2>When you are away</h2>
+      <Section title="When you are away">
         <AbsenceForm user={me.user.id} absence={absence} />
-      </section>
+      </Section>
     </>
   );
 }

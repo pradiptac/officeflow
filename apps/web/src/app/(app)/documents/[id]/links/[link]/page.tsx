@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LocalDate } from "@/components/local-date";
-import styles from "@/components/ui.module.css";
+import { Back, Empty, Intro, Next } from "@/components/ui/text";
+import { Section } from "@/components/ui/section";
+import { Item, ItemContent, ItemList, ItemMeta } from "@/components/ui/item";
 import { load } from "@/lib/api";
 import { describeLink, linkProblems } from "@/lib/links";
 import { signedIn } from "@/lib/me";
@@ -30,30 +31,29 @@ export default async function Visits({ params, searchParams }: Props) {
   }
   return (
     <>
-      <Link href={path} className={styles.back}>{document.title}</Link>
+      <Back href={path}>{document.title}</Back>
       <h1>{about.name || "Link without a note"}</h1>
-      <p className={styles.intro}>
+      <Intro>
         {describeLink(about)}. {about.problem ? `${linkProblems[about.problem]}.` : <>It works until <LocalDate value={about.expires_at} />.</>}
-      </p>
-      <section className={styles.section}>
-        <h2>Who opened it</h2>
+      </Intro>
+      <Section title="Who opened it">
         {visits.length === 0 ? (
-          <p className={styles.empty}>{cursor ? "There are no earlier visits." : "Nobody has opened it yet."}</p>
+          <Empty>{cursor ? "There are no earlier visits." : "Nobody has opened it yet."}</Empty>
         ) : (
-          <ul className={styles.list}>
+          <ItemList>
             {visits.map((v) => (
-              <li key={v.id} className={styles.row}>
-                <span className={styles.what}>
+              <Item key={v.id}>
+                <ItemContent>
                   {v.email || "Somebody with the link"}
                   <small>{!about.can_download && !v.email && `Visit ${v.code}, as on the pages. `}{[...times(v.views, "Looked at"), ...times(v.downloads, "downloaded")].join(", ").replace(/^d/, "D") || "Opened the page, but not the file"}</small>
-                </span>
-                <span className={styles.when}><LocalDate value={v.created_at} time /></span>
-              </li>
+                </ItemContent>
+                <ItemMeta><LocalDate value={v.created_at} time /></ItemMeta>
+              </Item>
             ))}
-          </ul>
+          </ItemList>
         )}
-        {next_cursor && <Link className={styles.next} href={`${path}/links/${link}?cursor=${next_cursor}`}>Earlier visits</Link>}
-      </section>
+        {next_cursor && <Next href={`${path}/links/${link}?cursor=${next_cursor}`}>Earlier visits</Next>}
+      </Section>
     </>
   );
 }

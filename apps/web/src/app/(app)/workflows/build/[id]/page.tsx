@@ -1,16 +1,18 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ApiButton } from "@/components/api-form";
 import { LocalDate } from "@/components/local-date";
 import { PublishedVersions } from "@/components/published-versions";
 import styles from "@/components/ui.module.css";
+import { Actions, Back, Intro, prose } from "@/components/ui/text";
+import { Section } from "@/components/ui/section";
 import { WorkflowEditor } from "@/components/workflow-editor";
 import { WorkflowPlan } from "@/components/workflow-plan";
 import { load, tryLoad } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import { loadPlaces } from "@/lib/places";
 import type { Template, Workflow, WorkflowDefinition } from "@/lib/types";
+import { cn } from "@/lib/cn";
 
 export const metadata: Metadata = { title: "Build a workflow" };
 
@@ -49,29 +51,28 @@ export default async function BuildWorkflow({ params, searchParams }: Props) {
     };
     return (
       <>
-        <Link href={`/workflows/build/${id}`} className={styles.back}>Change {workflow.name}</Link>
+        <Back href={`/workflows/build/${id}`}>Change {workflow.name}</Back>
         <h1>{workflow.name}, version {version.number}</h1>
-        <p className={styles.intro}>Published by {version.published_by}, <LocalDate value={version.published_at} />. {kind ? `For documents with the template ${kind.name}.` : "For all documents."}{definition.archive && " It puts the document into the archive when it is approved or completed."}</p>
-        {definition.description && <p className={styles.text}>{definition.description}</p>}
-        <div className={`${styles.section} ${styles.drawing}`}><WorkflowPlan steps={definition.steps} names={names} /></div>
+        <Intro>Published by {version.published_by}, <LocalDate value={version.published_at} />. {kind ? `For documents with the template ${kind.name}.` : "For all documents."}{definition.archive && " It puts the document into the archive when it is approved or completed."}</Intro>
+        {definition.description && <p className={prose}>{definition.description}</p>}
+        <div className={cn(styles.drawing, "mt-6")}><WorkflowPlan steps={definition.steps} names={names} /></div>
       </>
     );
   }
   return (
     <>
-      <Link href="/workflows/build" className={styles.back}>All workflows to build</Link>
+      <Back href="/workflows/build">All workflows to build</Back>
       <h1>{workflow.name}</h1>
       <WorkflowEditor key={id} workflow={workflow} kinds={kinds} {...places} />
       {versions.length > 0 ? (
         <PublishedVersions path={`/workflows/build/${id}`} versions={versions} current={workflow.version} />
       ) : (
-        <section className={styles.section}>
-          <h2>Delete</h2>
-          <p className={styles.intro}>Only possible until it is published. Later you can switch it off.</p>
-          <div className={styles.actions}>
+        <Section title="Delete">
+          <Intro>Only possible until it is published. Later you can switch it off.</Intro>
+          <Actions>
             <ApiButton method="DELETE" path={`/workflow-templates/${id}`} label="Delete workflow" about={workflow.name} question={`Delete ${workflow.name}?`} goTo="/workflows/build" />
-          </div>
-        </section>
+          </Actions>
+        </Section>
       )}
     </>
   );

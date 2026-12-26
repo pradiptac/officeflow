@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ApiForm } from "@/components/api-form";
-import styles from "@/components/ui.module.css";
+import { Back, Empty, Intro } from "@/components/ui/text";
+import { Item, ItemContent, ItemList } from "@/components/ui/item";
+import { Badge } from "@/components/ui/badge";
+import { Section } from "@/components/ui/section";
+import { FormField, Input } from "@/components/ui/field";
 import { load } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import type { Step, Workflow } from "@/lib/types";
@@ -16,34 +20,33 @@ export default async function BuildWorkflows() {
   const { workflows } = await load<{ workflows: Workflow[] }>("/workflow-templates?all=true");
   return (
     <>
-      <Link href="/workflows" className={styles.back}>Workflows that were started</Link>
+      <Back href="/workflows">Workflows that were started</Back>
       <h1>Build workflows</h1>
-      <p className={styles.intro}>A workflow says who has to check or approve a document, and in which order. People start it on the page of a document.</p>
+      <Intro>A workflow says who has to check or approve a document, and in which order. People start it on the page of a document.</Intro>
       {workflows.length === 0 ? (
-        <p className={`${styles.empty} ${styles.section}`}>There are no workflows yet. Add the first one below.</p>
+        <Empty className="mt-6">There are no workflows yet. Add the first one below.</Empty>
       ) : (
-        <ul className={`${styles.list} ${styles.section}`}>
+        <ItemList className="mt-6">
           {workflows.map((w) => (
-            <li key={w.id} className={styles.row}>
-              <span className={styles.what}>
+            <Item key={w.id}>
+              <ItemContent>
                 <Link href={`/workflows/build/${w.id}`}>{w.name}</Link>
                 <small>{w.definition ? `Version ${w.version}, ${steps(w.definition.steps)}` : "Not published yet"}</small>
-              </span>
-              {w.version !== null && w.has_draft && <span className={styles.mark}>Unpublished changes</span>}
-              {!w.active && <span className={styles.mark} data-tone="bad">Switched off</span>}
-            </li>
+              </ItemContent>
+              {w.version !== null && w.has_draft && <Badge tone="info">Unpublished changes</Badge>}
+              {!w.active && <Badge tone="bad">Switched off</Badge>}
+            </Item>
           ))}
-        </ul>
+        </ItemList>
       )}
-      <section className={styles.section}>
-        <h2>Add a workflow</h2>
+      <Section title="Add a workflow">
         <ApiForm method="POST" path="/workflow-templates" submit="Add workflow" done="Workflow added. Open it to add steps and to publish it.">
-          <label className={styles.field}>
+          <FormField>
             Name
-            <input name="name" required maxLength={200} autoComplete="off" placeholder="Release of contracts" />
-          </label>
+            <Input name="name" required maxLength={200} autoComplete="off" placeholder="Release of contracts" />
+          </FormField>
         </ApiForm>
-      </section>
+      </Section>
     </>
   );
 }

@@ -4,29 +4,32 @@ import type { Document } from "@/lib/types";
 import { mark } from "@/lib/workflow";
 import { LocalDate } from "./local-date";
 import { TagLinks } from "./tag-links";
-import styles from "./ui.module.css";
+import { Item, ItemAside, ItemContent, ItemList, ItemMeta } from "./ui/item";
+import { FileType } from "./ui/file-type";
+import { Badge } from "./ui/badge";
 
 /** Documents as rows. extra adds something at the end of each row. */
 export function DocumentList({ documents, extra }: { documents: Document[]; extra?: (d: Document) => ReactNode }) {
   return (
-    <ul className={styles.list}>
+    <ItemList>
       {documents.map((d) => (
-        <li key={d.id} className={styles.row}>
-          <span className={styles.what}>
+        <Item key={d.id}>
+          <FileType name={d.version.name} />
+          <ItemContent>
             <Link href={`/documents/${d.id}`}>{d.title}</Link>
             <small>{d.number}{d.template && `, ${d.template.name}`}</small>
             <TagLinks tags={d.tags} />
-          </span>
-          {mark(d.workflow, d.version.number) && <span className={styles.mark}>{mark(d.workflow, d.version.number)}</span>}
-          {d.classification === "confidential" && <span className={styles.mark}>Confidential</span>}
-          {d.archived_at && <span className={styles.mark}>Archived</span>}
-          {d.legal_hold && <span className={styles.mark}>Legal hold</span>}
-          {d.destruction && <span className={styles.mark} data-tone={d.destruction.due_at ? "bad" : undefined}>{d.destruction.due_at ? "Will be destroyed" : "Destruction requested"}</span>}
-          <span className={styles.aside}>{d.department?.name ?? "No department"}<small>{d.owner.name}</small></span>
-          <span className={styles.when}><LocalDate value={d.deleted_at ?? d.updated_at} /></span>
+          </ItemContent>
+          {mark(d.workflow, d.version.number) && <Badge tone={d.workflow?.state === "approved" ? "good" : "info"}>{mark(d.workflow, d.version.number)}</Badge>}
+          {d.classification === "confidential" && <Badge tone="warn">Confidential</Badge>}
+          {d.archived_at && <Badge>Archived</Badge>}
+          {d.legal_hold && <Badge tone="warn">Legal hold</Badge>}
+          {d.destruction && <Badge tone={d.destruction.due_at ? "bad" : "warn"}>{d.destruction.due_at ? "Will be destroyed" : "Destruction requested"}</Badge>}
+          <ItemAside>{d.department?.name ?? "No department"}<small>{d.owner.name}</small></ItemAside>
+          <ItemMeta><LocalDate value={d.deleted_at ?? d.updated_at} /></ItemMeta>
           {extra?.(d)}
-        </li>
+        </Item>
       ))}
-    </ul>
+    </ItemList>
   );
 }

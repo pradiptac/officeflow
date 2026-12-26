@@ -2,7 +2,8 @@ import type { Absence } from "@/lib/types";
 import { ApiButton, ApiForm } from "./api-form";
 import { LocalDate } from "./local-date";
 import { PersonField } from "./person-field";
-import styles from "./ui.module.css";
+import { Item, ItemContent, ItemList } from "./ui/item";
+import { FormField, Input } from "./ui/field";
 
 /** Who gets the tasks of a person while they are away. */
 export function AbsenceForm({ user, name, absence }: { user: string; name?: string; absence: Absence | null }) {
@@ -11,27 +12,27 @@ export function AbsenceForm({ user, name, absence }: { user: string; name?: stri
   return (
     <>
       {absence && (
-        <ul className={`${styles.list} ${styles.after}`}>
-          <li className={styles.row}>
-            <span className={styles.what}>
+        <ItemList className="mt-3">
+          <Item>
+            <ItemContent>
               {absence.deputy.name}
               <small>gets new tasks from {day(absence.first_day)} to {day(absence.last_day)}</small>
-            </span>
+            </ItemContent>
             <ApiButton method="DELETE" path={path} label="Remove" about={`absence with ${absence.deputy.name} as deputy`} />
-          </li>
-        </ul>
+          </Item>
+        </ItemList>
       )}
-      <div className={styles.after}>
+      <div className="mt-3">
         <ApiForm method="PUT" path={path} submit="Save absence" done="Saved.">
           <PersonField label="Deputy" name="deputy_id" />
-          <label className={styles.field}>
+          <FormField>
             First day away
-            <input type="date" name="first_day" data-as="day" required />
-          </label>
-          <label className={styles.field}>
+            <Input type="date" name="first_day" data-as="day" required />
+          </FormField>
+          <FormField>
             Last day away
-            <input type="date" name="last_day" data-as="day" required />
-          </label>
+            <Input type="date" name="last_day" data-as="day" required />
+          </FormField>
           <p>
             New tasks go to the deputy, who can then see these documents. Tasks that are already there stay with {name ?? "you"}.
             {absence && " Saving replaces what is written above."}

@@ -4,7 +4,10 @@ import { redirect } from "next/navigation";
 import { ApiForm } from "@/components/api-form";
 import { ChooseAll } from "@/components/choose-all";
 import { LocalDate } from "@/components/local-date";
-import styles from "@/components/ui.module.css";
+import { Back, Empty, Intro, Next } from "@/components/ui/text";
+import { Checkbox, FormField, Hint, Input, Textarea, inline } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
+import { Item, ItemContent, ItemList } from "@/components/ui/item";
 import { load } from "@/lib/api";
 import { since } from "@/lib/destruction";
 import { signedIn } from "@/lib/me";
@@ -23,46 +26,46 @@ export default async function AskForDestruction({ searchParams }: Props) {
   const { documents, next_cursor } = await load<Page<"documents", Document>>(`/documents?${new URLSearchParams({ destruction: "possible", limit: "100", q, cursor })}`);
   return (
     <>
-      <Link href="/retention/destruction" className={styles.back}>Destruction</Link>
+      <Back href="/retention/destruction">Destruction</Back>
       <h1>Ask for destruction</h1>
-      <p className={`${styles.intro} ${styles.between}`}>
+      <Intro className="mb-4">
         Here are the documents that you can see whose retention period is over, and those without a retention rule that have been in the trash for 30 days. Documents under a legal hold or in a workflow are missing, and those that somebody has already asked for.
-      </p>
-      <form className={styles.inlineForm} role="search">
-        <label className={styles.field}>
+      </Intro>
+      <form className={inline} role="search">
+        <FormField>
           Title or number
-          <input key={q} type="search" name="q" defaultValue={q} />
-        </label>
-        <button className={styles.quiet}>Search here</button>
+          <Input key={q} type="search" name="q" defaultValue={q} />
+        </FormField>
+        <Button variant="outline">Search here</Button>
       </form>
       {documents.length === 0 ? (
-        <p className={styles.empty}>{q ? <>Nothing here matches “{q}”. <Link href="/retention/destruction/new">Show everything</Link></> : "At the moment there is nothing that could be destroyed."}</p>
+        <Empty>{q ? <>Nothing here matches “{q}”. <Link href="/retention/destruction/new">Show everything</Link></> : "At the moment there is nothing that could be destroyed."}</Empty>
       ) : (
         <ApiForm key={`${q} ${cursor}`} method="POST" path="/destruction-requests" submit="Send request" done="Sent." follow="/retention/destruction" keep>
           <ChooseAll name="document_ids[]" label={next_cursor || cursor ? "Choose all on this page" : "Choose all"} />
-          <ul className={styles.list}>
+          <ItemList>
             {documents.map((d) => {
               const { text, day } = since(d);
               return (
-                <li key={d.id} className={styles.row}>
-                  <input id={d.id} className={styles.box} type="checkbox" name="document_ids[]" value={d.id} aria-labelledby={`${d.id}-title`} />
-                  <span className={styles.what}>
+                <Item key={d.id}>
+                  <Checkbox id={d.id} name="document_ids[]" value={d.id} aria-labelledby={`${d.id}-title`} />
+                  <ItemContent>
                     <Link id={`${d.id}-title`} href={`/documents/${d.id}`}>{d.title}</Link>
                     <small>{[d.number, d.owner.name, d.retention?.name].filter(Boolean).join(", ")}</small>
                     <small>{text} {day && <LocalDate value={day} />}</small>
-                  </span>
-                </li>
+                  </ItemContent>
+                </Item>
               );
             })}
-          </ul>
-          <label className={styles.field}>
+          </ItemList>
+          <FormField>
             Why can they be destroyed?
-            <textarea name="reason" data-as="text" required rows={3} maxLength={2000} />
-            <small className={styles.hint}>The reason stays in the certificate. Another person has to approve the request.</small>
-          </label>
+            <Textarea name="reason" data-as="text" required rows={3} maxLength={2000} />
+            <Hint as="small">The reason stays in the certificate. Another person has to approve the request.</Hint>
+          </FormField>
         </ApiForm>
       )}
-      {next_cursor && <Link className={styles.next} href={`/retention/destruction/new?${new URLSearchParams({ q, cursor: next_cursor })}`}>Next page</Link>}
+      {next_cursor && <Next href={`/retention/destruction/new?${new URLSearchParams({ q, cursor: next_cursor })}`}>Next page</Next>}
     </>
   );
 }

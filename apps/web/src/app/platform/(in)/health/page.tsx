@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LocalDate } from "@/components/local-date";
-import styles from "@/components/ui.module.css";
+import { Hint } from "@/components/ui/field";
+import { Empty, Intro } from "@/components/ui/text";
+import { Section } from "@/components/ui/section";
+import { Item, ItemContent, ItemList, ItemMeta } from "@/components/ui/item";
+import { Badge } from "@/components/ui/badge";
 import { load } from "@/lib/api";
 import { busy, ownWarnings, programs, programStates, trouble, unreachable, waiting, type Emails, type Health, type Program } from "@/lib/platform";
 import { size } from "@/lib/storage";
@@ -16,89 +20,83 @@ export default async function HealthPage() {
   return (
     <>
       <h1>Health</h1>
-      <p className={styles.intro}>{down === 0 && problems_total === 0 && alarming.length === 0 && !backups.late && !backups.note_late ? "Everything works." : "Something needs your attention."}</p>
+      <Intro>{down === 0 && problems_total === 0 && alarming.length === 0 && !backups.late && !backups.note_late ? "Everything works." : "Something needs your attention."}</Intro>
 
       {alarming.length > 0 && (
-        <section className={styles.section}>
-          <h2>Warnings</h2>
-          <ul className={styles.list}>
+        <Section title="Warnings">
+          <ItemList>
             {alarming.map((w) => (
-              <li key={`${w.kind} ${w.program}`} className={styles.row}>
-                <span className={styles.what}>{w.text}</span>
-                <span className={styles.when}>Since <LocalDate value={w.since} time /></span>
-              </li>
+              <Item key={`${w.kind} ${w.program}`}>
+                <ItemContent>{w.text}</ItemContent>
+                <ItemMeta>Since <LocalDate value={w.since} time /></ItemMeta>
+              </Item>
             ))}
-          </ul>
-        </section>
+          </ItemList>
+        </Section>
       )}
 
-      <section className={styles.section}>
-        <h2>Programs</h2>
-        <ul className={styles.list}>
+      <Section title="Programs">
+        <ItemList>
           {running.map((p) => <Row key={`${p.name} ${p.instance}`} program={p} />)}
-        </ul>
-      </section>
+        </ItemList>
+      </Section>
 
-      <section className={styles.section}>
-        <h2>Waiting work</h2>
-        <p className={`${styles.intro} ${styles.before}`}>Of all organizations together, counted once a minute.</p>
-        {work.length === 0 ? <p className={styles.empty}>Nothing waits.</p> : (
-          <ul className={styles.list}>
+      <Section title="Waiting work">
+        <Intro className="mb-4">Of all organizations together, counted once a minute.</Intro>
+        {work.length === 0 ? <Empty>Nothing waits.</Empty> : (
+          <ItemList>
             {work.map((q) => (
-              <li key={q.name} className={styles.row}>
-                <span className={styles.what}><strong>{q.waiting.toLocaleString("en")}</strong> {q.title}</span>
-                {q.oldest && <span className={styles.when}>Since <LocalDate value={q.oldest} time /></span>}
-              </li>
+              <Item key={q.name}>
+                <ItemContent><strong>{q.waiting.toLocaleString("en")}</strong> {q.title}</ItemContent>
+                {q.oldest && <ItemMeta>Since <LocalDate value={q.oldest} time /></ItemMeta>}
+              </Item>
             ))}
-          </ul>
+          </ItemList>
         )}
-      </section>
+      </Section>
 
-      <section className={styles.section}>
-        <h2>Emails to operators</h2>
-        <ul className={styles.list}>
+      <Section title="Emails to operators">
+        <ItemList>
           <Told emails={emails} reachable={running.some((p) => p.name === "platform" && p.status !== "silent" && p.services.mail !== false)} />
-        </ul>
-      </section>
+        </ItemList>
+      </Section>
 
-      <section className={styles.section}>
-        <h2>Backups</h2>
-        <ul className={styles.list}>
-          <li className={styles.row}>
-            <span className={styles.what}>
+      <Section title="Backups">
+        <ItemList>
+          <Item>
+            <ItemContent>
               <strong>Last backup</strong> everything, at another place
               <small>{backups.begun_at ? <><LocalDate value={backups.begun_at} time />, {backups.files.toLocaleString("en")} files, {size(backups.bytes)}</> : "There has never been one."}</small>
-            </span>
-            <span className={styles.mark} data-tone={backups.late ? "bad" : undefined}>{!backups.begun_at ? "Missing" : backups.late ? "Too old" : "Fresh"}</span>
-          </li>
-          <li className={styles.row}>
-            <span className={styles.what}>
+            </ItemContent>
+            <Badge tone={backups.late ? "bad" : "good"}>{!backups.begun_at ? "Missing" : backups.late ? "Too old" : "Fresh"}</Badge>
+          </Item>
+          <Item>
+            <ItemContent>
               <strong>List of destroyed documents</strong> so that they do not come back with a backup
               <small>{backups.noted_at ? <>Stored <LocalDate value={backups.noted_at} time /></> : "It was never stored."}</small>
-            </span>
-            <span className={styles.mark} data-tone={backups.note_late ? "bad" : undefined}>{!backups.noted_at ? "Missing" : backups.note_late ? "Too old" : "Fresh"}</span>
-          </li>
-        </ul>
-      </section>
+            </ItemContent>
+            <Badge tone={backups.note_late ? "bad" : "good"}>{!backups.noted_at ? "Missing" : backups.note_late ? "Too old" : "Fresh"}</Badge>
+          </Item>
+        </ItemList>
+      </Section>
 
-      <section className={styles.section}>
-        <h2>Problems in organizations</h2>
-        <p className={`${styles.intro} ${styles.before}`}>What the system could not solve by itself. Names of people and documents are left out here; the command “tenantctl problems” tells more.</p>
-        {problems.length === 0 ? <p className={styles.empty}>There are none.</p> : (
-          <ul className={styles.list}>
+      <Section title="Problems in organizations">
+        <Intro className="mb-4">What the system could not solve by itself. Names of people and documents are left out here; the command “tenantctl problems” tells more.</Intro>
+        {problems.length === 0 ? <Empty>There are none.</Empty> : (
+          <ItemList>
             {problems.map((p) => (
-              <li key={`${p.tenant_id} ${p.kind}`} className={styles.row}>
-                <span className={styles.what}>
+              <Item key={`${p.tenant_id} ${p.kind}`}>
+                <ItemContent>
                   {trouble(p)}
                   <small><Link href={`/platform/tenants/${p.tenant_id}`}>{p.tenant_name}</Link></small>
-                </span>
-                <span className={styles.when}>Since <LocalDate value={p.since} time /></span>
-              </li>
+                </ItemContent>
+                <ItemMeta>Since <LocalDate value={p.since} time /></ItemMeta>
+              </Item>
             ))}
-          </ul>
+          </ItemList>
         )}
-        {problems_total > problems.length && <p className={styles.empty}>These are the newest {problems.length} of {problems_total.toLocaleString("en")}.</p>}
-      </section>
+        {problems_total > problems.length && <Hint className="mt-4">These are the newest {problems.length} of {problems_total.toLocaleString("en")}.</Hint>}
+      </Section>
     </>
   );
 }
@@ -107,27 +105,27 @@ export default async function HealthPage() {
 function Told({ emails: e, reachable }: { emails: Emails; reachable: boolean }) {
   const trouble = e.people === 0 ? "Nobody would get them." : !e.watching ? "Nobody has looked for problems lately." : !reachable ? "The mail server cannot be reached." : "";
   return (
-    <li className={styles.row}>
-      <span className={styles.what}>
+    <Item>
+      <ItemContent>
         If something goes wrong, {e.people === 1 ? "1 operator gets" : `${e.people.toLocaleString("en")} operators get`} an email: what is urgent within minutes, everything else once a day.
         <small>{trouble || (e.last_at ? <>Last one <LocalDate value={e.last_at} time /></> : "None was needed yet.")}</small>
-      </span>
-      <span className={styles.mark} data-tone={trouble ? "bad" : undefined}>{trouble ? "Does not work" : "Works"}</span>
-    </li>
+      </ItemContent>
+      <Badge tone={trouble ? "bad" : "good"}>{trouble ? "Does not work" : "Works"}</Badge>
+    </Item>
   );
 }
 
 function Row({ program: p }: { program: Program }) {
   const { name, what } = programs[p.name] ?? { name: p.name, what: "" };
   return (
-    <li className={styles.row}>
-      <span className={styles.what}>
+    <Item>
+      <ItemContent>
         <strong>{name}</strong> {what}
         {p.status !== "silent" && unreachable(p) && <small>{unreachable(p)}</small>}
         {p.status !== "silent" && busy(p) && <small>{busy(p)}</small>}
         {p.status === "silent" && <small>{p.seen_at ? <>Last seen <LocalDate value={p.seen_at} time /></> : "It has never run."}</small>}
-      </span>
-      <span className={styles.mark} data-tone={p.status === "ok" ? undefined : "bad"}>{programStates[p.status]}</span>
-    </li>
+      </ItemContent>
+      <Badge tone={p.status === "ok" ? "good" : p.status === "degraded" ? "warn" : "bad"}>{programStates[p.status]}</Badge>
+    </Item>
   );
 }

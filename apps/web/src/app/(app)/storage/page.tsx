@@ -1,10 +1,15 @@
 import type { Metadata } from "next";
 import { LocalDate } from "@/components/local-date";
-import styles from "@/components/ui.module.css";
+import { Hint } from "@/components/ui/field";
+import { Empty, Facts, Intro, Outcome } from "@/components/ui/text";
+import { Section } from "@/components/ui/section";
+import { Item, ItemContent, ItemList } from "@/components/ui/item";
+import { Badge } from "@/components/ui/badge";
 import { load } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import { almostFull, size, used } from "@/lib/storage";
 import type { Storage } from "@/lib/types";
+import { Meter } from "@/components/ui/meter";
 
 export const metadata: Metadata = { title: "Storage" };
 
@@ -16,7 +21,7 @@ export default async function StoragePage() {
     return (
       <>
         <h1>Storage</h1>
-        <p className={styles.intro}>You do not have permission to see the storage. Ask an administrator if you need it.</p>
+        <Intro>You do not have permission to see the storage. Ask an administrator if you need it.</Intro>
       </>
     );
   }
@@ -25,74 +30,71 @@ export default async function StoragePage() {
     return (
       <>
         <h1>Storage</h1>
-        <p className={styles.intro}>{me.tenant.name} cannot store files yet. The operator of this system has to set it up.</p>
+        <Intro>{me.tenant.name} cannot store files yet. The operator of this system has to set it up.</Intro>
       </>
     );
   }
   return (
     <>
       <h1>Storage</h1>
-      <p className={styles.intro}>The space for the files of {me.tenant.name}. The operator of this system can change the limits.</p>
+      <Intro>The space for the files of {me.tenant.name}. The operator of this system can change the limits.</Intro>
 
-      <section className={styles.section} aria-labelledby="space">
-        <h2 id="space">Used space</h2>
-        <p id="used" className={styles.figure}>{size(used(storage))} of {size(storage.quota)}</p>
-        <progress className={styles.meter} aria-labelledby="space used" max={Math.max(storage.quota, 1)} value={Math.min(used(storage), storage.quota)} data-full={almostFull(storage) || undefined} />
-        {almostFull(storage) && <p className={styles.problem}>The space is almost used up. When it is full, nobody can upload files.</p>}
-        <dl className={styles.facts}>
+      <Section title="Used space" titleId="space">
+        <p id="used" className="text-2xl font-semibold tracking-tight tabular-nums">{size(used(storage))} of {size(storage.quota)}</p>
+        <Meter aria-labelledby="space used" max={Math.max(storage.quota, 1)} value={Math.min(used(storage), storage.quota)} full={almostFull(storage)} />
+        {almostFull(storage) && <Outcome>The space is almost used up. When it is full, nobody can upload files.</Outcome>}
+        <Facts>
           <div><dt>Stored files</dt><dd>{storage.files.toLocaleString("en")} ({size(storage.stored)})</dd></div>
           <div><dt>Uploads in progress</dt><dd>{size(storage.uploading)}</dd></div>
           <div><dt>Locked infected files</dt><dd>{size(storage.locked)}</dd></div>
           <div><dt>Largest file allowed</dt><dd>{size(storage.max_file_size)}</dd></div>
-        </dl>
-      </section>
+        </Facts>
+      </Section>
 
-      <section className={styles.section}>
-        <h2>Daily check</h2>
+      <Section title="Daily check">
         <p>{checkResult(storage)}</p>
         {storage.damaged_total > 0 && (
           <>
             <p>Tell the operator of this system about the files below. The original may still be in a backup.</p>
-            <ul className={`${styles.list} ${styles.after}`}>
+            <ItemList className="mt-3">
               {storage.damaged.map((file) => (
-                <li key={file.file_id} className={styles.row}>
-                  <span className={styles.what}>
+                <Item key={file.file_id}>
+                  <ItemContent>
                     {file.name}
                     <small>Uploaded by {file.user}. Found on <LocalDate value={file.found_at} /></small>
-                  </span>
-                  <span className={styles.mark} data-tone="bad">{problems[file.problem]}</span>
-                </li>
+                  </ItemContent>
+                  <Badge tone="bad">{problems[file.problem]}</Badge>
+                </Item>
               ))}
-            </ul>
+            </ItemList>
             <More shown={storage.damaged.length} total={storage.damaged_total} />
           </>
         )}
-      </section>
+      </Section>
 
-      <section className={styles.section}>
-        <h2>Infected files</h2>
+      <Section title="Infected files">
         {storage.infected_total === 0 ? (
-          <p className={styles.empty}>None. Every upload is checked for malware before it is stored.</p>
+          <Empty>None. Every upload is checked for malware before it is stored.</Empty>
         ) : (
           <>
             <p>These uploads contain malware. They were not stored, nobody can open them, and they are deleted automatically.</p>
-            <ul className={`${styles.list} ${styles.after}`}>
+            <ItemList className="mt-3">
               {storage.infected.map((file) => (
-                <li key={file.id} className={styles.row}>
-                  <span className={styles.what}>
+                <Item key={file.id}>
+                  <ItemContent>
                     {file.name}
                     <small>
                       Uploaded by {file.user} on <LocalDate value={file.found_at} />. Will be deleted on <LocalDate value={file.deleted_at} />
                     </small>
-                  </span>
-                  <span className={styles.mark} data-tone="bad">{file.malware}</span>
-                </li>
+                  </ItemContent>
+                  <Badge tone="bad">{file.malware}</Badge>
+                </Item>
               ))}
-            </ul>
+            </ItemList>
             <More shown={storage.infected.length} total={storage.infected_total} />
           </>
         )}
-      </section>
+      </Section>
     </>
   );
 }
@@ -111,5 +113,5 @@ function checkResult({ check, damaged_total: damaged }: Storage) {
 }
 
 function More({ shown, total }: { shown: number; total: number }) {
-  return total > shown ? <p className={styles.empty}>The newest {shown} of {total} are shown.</p> : null;
+  return total > shown ? <Hint className="mt-4">The newest {shown} of {total} are shown.</Hint> : null;
 }

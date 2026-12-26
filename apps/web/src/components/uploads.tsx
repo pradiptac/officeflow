@@ -10,6 +10,12 @@ import { follow, sendFile, type Progress, type Target } from "@/lib/upload";
 import { FieldInputs, type Places } from "./field-inputs";
 import { TagField } from "./tag-field";
 import styles from "./ui.module.css";
+import { Section } from "./ui/section";
+import { Item, ItemContent, ItemList } from "./ui/item";
+import { Button } from "./ui/button";
+import { Check, Checkbox, FieldSet, FormField, Hint, Input, Select, Textarea, stacked } from "./ui/field";
+import { Intro } from "./ui/text";
+import { Meter } from "./ui/meter";
 
 type Item = { id: number; file: File; key: string; target: Target; progress: Progress };
 
@@ -92,26 +98,25 @@ export function UploadList({ items, again }: { items: Item[]; again: (item: Item
   const [finished, failed, arrived] = [count("done"), count("failed"), count("checking")];
   const all = finished + failed + arrived === items.length;
   return (
-    <section className={styles.section} aria-labelledby="progress">
-      <h2 id="progress">Progress</h2>
+    <Section title="Progress" titleId="progress">
       <p role="status">
         {finished} of {items.length} finished{failed > 0 && `, ${failed} not accepted`}.{" "}
         {!all ? "Keep this page open until everything is sent." : arrived > 0 && "Everything is sent. You can leave this page now."}
       </p>
-      <ul className={`${styles.list} ${styles.after}`}>
+      <ItemList className="mt-3">
         {items.map((item) => (
-          <li key={item.id} className={styles.row}>
-            <span className={styles.what}>
+          <Item key={item.id}>
+            <ItemContent>
               {item.progress.state === "done" ? <Link href={`/documents/${item.progress.document.id}`}>{item.file.name}</Link> : item.file.name}
               <State item={item} />
-            </span>
+            </ItemContent>
             {item.progress.state === "failed" && item.progress.again && (
-              <button type="button" className={styles.quiet} aria-label={`Try again: ${item.file.name}`} onClick={() => again(item)}>Try again</button>
+              <Button type="button" variant="outline" aria-label={`Try again: ${item.file.name}`} onClick={() => again(item)}>Try again</Button>
             )}
-          </li>
+          </Item>
         ))}
-      </ul>
-    </section>
+      </ItemList>
+    </Section>
   );
 }
 
@@ -122,7 +127,7 @@ function State({ item: { file, progress } }: { item: Item }) {
     case "sending":
       return (
         <>
-          <progress className={styles.meter} aria-label={`Sending ${file.name}`} value={progress.part} />
+          <Meter aria-label={`Sending ${file.name}`} value={progress.part} />
           <small>{Math.floor(progress.part * 100)}% of {size(file.size)} sent</small>
         </>
       );
@@ -131,7 +136,7 @@ function State({ item: { file, progress } }: { item: Item }) {
     case "done":
       return <small>{progress.document.number}</small>;
     case "failed":
-      return <small className={styles.problem}>{progress.problem}</small>;
+      return <small className="text-destructive">{progress.problem}</small>;
   }
 }
 
@@ -198,50 +203,50 @@ export function UploadForm({ departments, selected, templates, places }: FormPro
 
   return (
     <>
-      <form onSubmit={onSubmit} className={`${styles.form} ${styles.section}`}>
+      <form onSubmit={onSubmit} className={`${stacked} mt-6`}>
         <div className={styles.drop} data-over={over || undefined} onDragOver={(event) => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={onDrop}>
-          <label className={styles.field}>
+          <FormField>
             Files
-            <input ref={input} type="file" multiple required onChange={(event) => chooseFiles([...(event.target.files ?? [])])} />
-          </label>
+            <Input ref={input} type="file" multiple required onChange={(event) => chooseFiles([...(event.target.files ?? [])])} />
+          </FormField>
           <p>Or drop them here.</p>
         </div>
         {files.length === 1 && files[0] && (
-          <label className={styles.field}>
+          <FormField>
             Title
-            <input key={files[0].name} name="title" defaultValue={files[0].name.replace(/(.)\.[^.]*$/, "$1")} maxLength={500} autoComplete="off" />
-          </label>
+            <Input key={files[0].name} name="title" defaultValue={files[0].name.replace(/(.)\.[^.]*$/, "$1")} maxLength={500} autoComplete="off" />
+          </FormField>
         )}
-        <label className={styles.field}>
+        <FormField>
           Department
-          <select value={department} onChange={(event) => setDepartment(event.target.value)}>
+          <Select value={department} onChange={(event) => setDepartment(event.target.value)}>
             <option value="">None, these are my own documents</option>
             {departments.map((d) => <option key={d.id} value={d.id}>{d.path}</option>)}
-          </select>
-        </label>
+          </Select>
+        </FormField>
         {department ? (
-          <fieldset key={template?.id} className={styles.choices}>
+          <FieldSet key={template?.id}>
             <legend>Who can see them</legend>
-            <label className={styles.check}><input type="radio" name="classification" value="internal" defaultChecked={kind?.classification !== "confidential"} /> Everyone in the department</label>
-            <label className={styles.check}><input type="radio" name="classification" value="confidential" defaultChecked={kind?.classification === "confidential"} /> Confidential: only you, the managers, and people with a role for it</label>
-          </fieldset>
+            <Check><Checkbox type="radio" name="classification" value="internal" defaultChecked={kind?.classification !== "confidential"} /> Everyone in the department</Check>
+            <Check><Checkbox type="radio" name="classification" value="confidential" defaultChecked={kind?.classification === "confidential"} /> Confidential: only you, the managers, and people with a role for it</Check>
+          </FieldSet>
         ) : (
-          <p className={styles.intro}>Only you see them, and people whose role covers the whole organization, such as administrators.</p>
+          <Intro>Only you see them, and people whose role covers the whole organization, such as administrators.</Intro>
         )}
         {templates.length > 0 && (
-          <label className={styles.field}>
+          <FormField>
             Template
-            <select value={template?.id ?? ""} onChange={(event) => chooseTemplate(event.target.value)}>
+            <Select value={template?.id ?? ""} onChange={(event) => chooseTemplate(event.target.value)}>
               <option value="">None</option>
               {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-            {kind?.description && <small className={styles.hint}>{kind.description}</small>}
-          </label>
+            </Select>
+            {kind?.description && <Hint as="small">{kind.description}</Hint>}
+          </FormField>
         )}
         {kind && <FieldInputs key={`${template?.id} ${sent === null}`} fields={kind.fields} inputs={inputs} onChange={(key, input) => setInputs((all) => ({ ...all, [key]: input }))} {...places} />}
         <TagField tags={tags} onChange={setTags} department={department} template={template?.id} text={files.map((f) => f.name).join(" ")} />
         {files.length > 1 && <p>These choices count for all {files.length} files.</p>}
-        <button className={styles.primary}>Upload</button>
+        <Button>Upload</Button>
       </form>
       <UploadList items={items} again={again} />
     </>
@@ -267,16 +272,16 @@ export function VersionForm({ document }: { document: string }) {
 
   return (
     <>
-      <form onSubmit={onSubmit} className={styles.form}>
-        <label className={styles.field}>
+      <form onSubmit={onSubmit} className={stacked}>
+        <FormField>
           File
-          <input type="file" name="file" required />
-        </label>
-        <label className={styles.field}>
+          <Input type="file" name="file" required />
+        </FormField>
+        <FormField>
           What has changed (optional)
-          <textarea name="comment" rows={2} maxLength={1000} />
-        </label>
-        <button className={styles.primary} aria-disabled={busy}>Add version</button>
+          <Textarea name="comment" rows={2} maxLength={1000} />
+        </FormField>
+        <Button aria-disabled={busy}>Add version</Button>
       </form>
       <UploadList items={items} again={again} />
     </>

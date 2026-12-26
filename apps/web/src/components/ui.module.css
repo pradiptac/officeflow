@@ -1,1517 +1,919 @@
-.shell {
-  max-width: 72rem;
-  margin: 0 auto;
-  padding: 1rem clamp(0.5rem, 3vw, 2rem) 3rem;
-}
-
-.skip {
-  position: absolute;
-  left: -100vw;
-}
-
-.skip:focus {
-  left: 1rem;
-  z-index: 1;
-  padding: 0.5rem 1rem;
-  background: var(--sheet);
-}
-
-.bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-  padding: 0.5rem 0.25rem 1.25rem;
-}
-
-.tenant {
-  font-size: 1.25rem;
-  font-weight: 650;
-}
-
-.account {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.messages {
-  padding: 0.625rem 0;
-}
-
-.count {
-  display: inline-block;
-  padding: 0 0.5rem;
-  border-radius: 0.25rem;
-  background: var(--action);
-  color: var(--on-action);
-  font-weight: 600;
-}
-
-/* Register tabs: the open one has the colour of the sheet and covers its edge. */
-.tabs {
-  display: flex;
-  gap: 0.125rem;
-  overflow-x: auto;
-  padding: 0.25rem 0.25rem 0;
-}
-
-.tab {
-  flex: none;
-  padding: 0.625rem 0.75rem 0.75rem;
-  border: 1px solid var(--line);
-  border-bottom: 0;
-  border-radius: 0.5rem 0.5rem 0 0;
-  background: var(--tab);
-  color: var(--text);
-  text-decoration: none;
-}
-
-.tab:hover {
-  text-decoration: underline;
-}
-
-.tab[aria-current] {
-  position: relative;
-  background: var(--sheet);
-  font-weight: 650;
-  box-shadow: 0 1px 0 var(--sheet);
-}
-
-.sheet {
-  border: 1px solid var(--line);
-  background: var(--sheet);
-  padding: clamp(1.25rem, 4vw, 2.5rem);
-  min-height: 60vh;
-}
-
-.sheet:focus {
-  outline: 0;
-}
-
-.sheet h1 {
-  font-size: 1.75rem;
-  line-height: 1.25;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-}
-
-.intro {
-  margin-top: 0.5rem;
-  max-width: 38rem;
-  color: var(--muted);
-}
-
-.back {
-  display: inline-block;
-  margin-bottom: 1rem;
-}
-
-.section {
-  margin-top: 2.5rem;
-}
-
-.section > h2 {
-  font-size: 1.125rem;
-  margin-bottom: 0.75rem;
-}
-
-.form,
-.inlineForm {
-  display: flex;
-  gap: 1rem;
-}
-
-.form {
-  flex-direction: column;
-  align-items: flex-start;
-  max-width: 28rem;
-}
-
-.inlineForm {
-  flex-wrap: wrap;
-  align-items: flex-end;
-}
-
-.form .field {
-  width: 100%;
-}
-
-.inlineForm + .list {
-  margin-top: 1.25rem;
-}
-
-.inlineForm [role="status"] {
-  flex-basis: 100%;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  font-weight: 600;
-}
-
-.field > label:not([for]) {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.field input,
-.field select,
-.field textarea {
-  width: 100%;
-  min-width: min(16rem, 75vw);
-  min-height: 2.75rem;
-  padding: 0.375rem 0.625rem;
-  border: 1px solid var(--field);
-  border-radius: 0.25rem;
-  background: var(--sheet);
-  color: var(--text);
-  font: inherit;
-  font-weight: 400;
-}
-
-.field input::placeholder {
-  color: var(--muted);
-  opacity: 1;
-}
-
-.choices {
-  border: 0;
-  padding: 0;
-}
-
-.choices legend {
-  font-weight: 600;
-  padding: 0;
-}
-
-.period {
-  display: flex;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.period legend {
-  margin-bottom: 0.25rem;
-  padding: 0;
-  font-weight: 600;
-}
-
-.period input,
-.period select {
-  width: 7rem;
-  min-height: 2.75rem;
-  padding: 0.375rem 0.625rem;
-  border: 1px solid var(--field);
-  border-radius: 0.25rem;
-  background: var(--sheet);
-  color: var(--text);
-  font: inherit;
-}
-
-.check {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  min-height: 2.75rem;
-}
-
-.check input {
-  flex: none;
-  width: 1.125rem;
-  height: 1.125rem;
-  accent-color: var(--action);
-}
-
-.primary,
-.danger,
-.quiet {
-  min-height: 2.75rem;
-  padding: 0.5rem 1rem;
-  border: 1px solid var(--action);
-  border-radius: 0.25rem;
-  background: var(--action);
-  color: var(--on-action);
-  font: inherit;
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.danger {
-  border-color: var(--error);
-  background: var(--error);
-  color: var(--on-error);
-}
-
-.quiet {
-  border-color: var(--field);
-  background: none;
-  color: var(--action);
-}
-
-.primary[aria-disabled="true"],
-.danger[aria-disabled="true"],
-.quiet[aria-disabled="true"] {
-  opacity: 0.6;
-  cursor: progress;
-}
-
-.shell :focus-visible,
-.dialog :focus-visible {
-  outline: 3px solid var(--action);
-  outline-offset: 2px;
-}
-
-.problem {
-  color: var(--error);
-}
-
-.done {
-  color: var(--ok);
-}
-
-.problem:empty,
-.done:empty {
-  display: none;
-}
-
-.list {
-  list-style: none;
-  padding: 0;
-  border-top: 1px solid var(--line);
-}
-
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 1rem;
-  min-height: 3.5rem;
-  padding: 0.375rem 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.what {
-  flex: 1 1 14rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.what small {
-  display: block;
-  font-size: 0.9375rem;
-  color: var(--muted);
-}
-
-.mark {
-  padding: 0.125rem 0.5rem;
-  border: 1px solid currentColor;
-  border-radius: 0.25rem;
-  font-size: 0.875rem;
-  color: var(--muted);
-}
-
-.mark[data-tone="bad"] {
-  color: var(--error);
-}
-
-.empty {
-  padding: 1rem 0;
-  color: var(--muted);
-}
-
-.next {
-  display: inline-block;
-  margin-top: 1rem;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  margin-top: 1.5rem;
-}
-
-.dialog {
-  margin: auto;
-  width: min(28rem, calc(100vw - 2rem));
-  padding: 1.5rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--sheet);
-  color: var(--text);
-}
-
-.dialog::backdrop {
-  background: rgb(10 16 26 / 0.55);
-}
-
-.dialog h2 {
-  font-size: 1.25rem;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-
-.dialog p {
-  margin-top: 0.5rem;
-}
-
-.tree,
-.tree ul {
-  list-style: none;
-  padding-left: 0;
-}
-
-.tree ul {
-  margin-left: 0.5rem;
-  padding-left: 1.25rem;
-  border-left: 1px solid var(--line);
-}
-
-.tree a {
-  display: inline-block;
-  padding: 0.5rem 0;
-  overflow-wrap: anywhere;
-}
-
-.tree small {
-  font-size: 0.9375rem;
-  color: var(--muted);
-}
-
-.figure {
-  font-size: 1.5rem;
-  line-height: 1.3;
-}
-
-.meter {
-  display: block;
-  appearance: none;
-  width: min(28rem, 100%);
-  height: 0.75rem;
-  margin: 0.5rem 0;
-  border: 1px solid var(--field);
-  border-radius: 0.25rem;
-  background: var(--sheet);
-  overflow: hidden;
-  color: var(--action);
-}
-
-.meter::-webkit-progress-bar {
-  background: var(--sheet);
-}
-
-.meter::-webkit-progress-value {
-  background: currentColor;
-}
-
-.meter::-moz-progress-bar {
-  background: currentColor;
-}
-
-.meter[data-full] {
-  color: var(--error);
-}
-
-.facts {
-  margin-top: 1rem;
-  max-width: 28rem;
-}
-
-.facts div {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.375rem 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.facts dt {
-  color: var(--muted);
-}
-
-.facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-  text-align: right;
-}
-
-.after {
-  margin-top: 0.75rem;
-}
-
-.notice {
-  max-width: 38rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--error);
-  border-radius: 0.25rem;
-}
-
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem 1.5rem;
-}
-
-.head h1 {
-  flex: 1 1 16rem;
-  min-width: 0;
-}
-
-/* The places stand beside the documents, like the index of a drawer. */
-.split,
-.sheets {
-  display: grid;
-  gap: 1.5rem 2.5rem;
-  margin-top: 2rem;
-}
-
-.split > *,
-.sheets > * {
-  min-width: 0;
-}
-
-.place {
-  margin-bottom: 0.75rem;
-  font-size: 1.125rem;
-  overflow-wrap: anywhere;
-}
-
-.places ul {
-  list-style: none;
-  padding: 0;
-}
-
-.places h2 {
-  margin: 1.25rem 0 0.25rem;
-  font-size: 1rem;
-}
-
-.places a {
-  display: block;
-  padding: 0.5rem 0.75rem;
-  border-left: 3px solid transparent;
-  color: var(--text);
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-
-.places a:hover {
-  text-decoration: underline;
-}
-
-.places a[aria-current] {
-  border-left-color: var(--action);
-  background: var(--desk);
-  font-weight: 650;
-}
-
-.places li[data-depth="1"] { padding-left: 1rem; }
-.places li[data-depth="2"] { padding-left: 2rem; }
-.places li[data-depth="3"] { padding-left: 3rem; }
-.places li[data-depth="4"] { padding-left: 4rem; }
-.places li[data-depth="5"] { padding-left: 5rem; }
-
-@media (width < 52rem) {
-  .places > :not(button) {
-    margin-top: 0.75rem;
-  }
-
-  .places > :not(button, [data-open]) {
-    display: none;
-  }
-}
-
-@media (width >= 52rem) {
-  .split {
-    grid-template-columns: 14rem 1fr;
-  }
-
+/*
+ * The parts that no library has: the plan of a workflow, the way of a document, pages to read, the chart.
+ * Everything else is made of the components in ./ui. In a layer, so that Tailwind classes can still change something.
+ */
+@layer components {
+  /* The places stand beside the documents, like the index of a drawer. */
+  .split,
   .sheets {
-    grid-template-columns: 1fr 20rem;
+    display: grid;
+    align-items: start;
+    gap: 1.5rem;
+    margin-top: 1.5rem;
   }
 
-  .places > button {
+  .page {
+    row-gap: 0;
+  }
+
+  .page > :nth-child(2) {
+    margin-top: 1.5rem;
+  }
+
+  .split > *,
+  .sheets > * {
+    min-width: 0;
+  }
+
+  .places ul {
+    margin-block: 0.125rem;
+  }
+
+  .places h2 {
+    margin: 1rem 0 0.25rem;
+    padding-inline: 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--muted-foreground);
+  }
+
+  .places li a {
+    display: block;
+    margin-block: 0.125rem;
+    padding: 0.3125rem 0.625rem;
+    border-radius: 0.375rem;
+    color: var(--foreground);
+    font-size: 0.875rem;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .places li a:hover {
+    background: var(--muted);
+  }
+
+  .places li a[aria-current] {
+    background: var(--accent);
+    color: var(--accent-foreground);
+    font-weight: 500;
+  }
+
+  .places li[data-depth="1"] { padding-left: 0.875rem; }
+  .places li[data-depth="2"] { padding-left: 1.75rem; }
+  .places li[data-depth="3"] { padding-left: 2.625rem; }
+  .places li[data-depth="4"] { padding-left: 3.5rem; }
+  .places li[data-depth="5"] { padding-left: 4.375rem; }
+
+  @media (pointer: coarse) {
+    .places li a {
+      padding-block: 0.625rem;
+    }
+  }
+
+  @media (width < 52rem) {
+    .places > :not(button) {
+      margin-top: 0.75rem;
+    }
+
+    .places > :not(button, [data-open]) {
+      display: none;
+    }
+  }
+
+  @media (width >= 52rem) {
+    .split {
+      grid-template-columns: 13.5rem 1fr;
+    }
+
+    .sheets {
+      grid-template-columns: 1fr 20rem;
+    }
+
+    /* The parts of a document stand below its preview, the facts and the way to the parts beside both. */
+    .page > :nth-child(2) {
+      grid-area: 1 / 2 / span 2;
+      margin-top: 0;
+    }
+  }
+
+  .narrow {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--card);
+    font-size: 0.875rem;
+  }
+
+  .tree,
+  .tree ul {
+    font-size: 0.875rem;
+  }
+
+  .tree ul {
+    margin-left: 0.4375rem;
+    padding-left: 1.25rem;
+    border-left: 1px solid var(--border);
+  }
+
+  .tree a {
+    display: inline-block;
+    padding-block: 0.375rem;
+    margin-right: 0.5rem;
+    color: var(--foreground);
+    font-weight: 500;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .tree a:hover {
+    color: var(--primary);
+    text-decoration: underline;
+  }
+
+  .tree small {
+    color: var(--muted-foreground);
+  }
+
+  .frame,
+  .picture {
+    display: block;
+    width: 100%;
+    margin-bottom: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: #ffffff;
+    color-scheme: light;
+  }
+
+  .frame {
+    height: min(44rem, 80vh);
+  }
+
+  .picture {
+    max-height: 44rem;
+    object-fit: contain;
+  }
+
+  .pages {
+    max-height: min(60rem, 85vh);
+    margin-block: 0.5rem;
+    overflow-y: auto;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--muted);
+  }
+
+  .pages figure {
+    margin: 0 0 1rem;
+  }
+
+  .pages img {
+    display: block;
+    width: 100%;
+    aspect-ratio: auto 210 / 297; /* the place of a page until it is loaded */
+    background: #ffffff;
+    color-scheme: light;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+  }
+
+  .pages figcaption {
+    margin-top: 0.375rem;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    text-align: center;
+  }
+
+  .drop {
+    width: 100%;
+    padding: 1.25rem;
+    border: 1px dashed var(--input);
+    border-radius: 0.75rem;
+    background: var(--card);
+    transition: background-color 120ms, border-color 120ms;
+  }
+
+  .drop p {
+    margin-top: 0.5rem;
+    color: var(--muted-foreground);
+  }
+
+  .drop[data-over] {
+    border-style: solid;
+    border-color: var(--primary);
+    background: var(--accent);
+  }
+
+  .parts {
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+
+  .parts div {
+    display: grid;
+    grid-template-columns: 9rem 1fr;
+    gap: 0 0.75rem;
+    padding-block: 0.125rem;
+    overflow-wrap: anywhere;
+  }
+
+  .parts dt {
+    color: var(--foreground);
+    font-weight: 500;
+  }
+
+  .more {
+    flex-basis: 100%;
+  }
+
+  .more summary {
+    width: fit-content;
+    color: var(--primary);
+    font-size: 0.8125rem;
+  }
+
+  .more .parts {
+    padding-block: 0.375rem 0.5rem;
+  }
+
+  /* Tags look like the labels on a folder, with a cut corner on the left. */
+  .tags,
+  .offers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .tags {
+    margin-block: 0.375rem 0;
+  }
+
+  .tags li {
+    display: flex;
+    align-items: center;
+    max-width: 100%;
+    padding-left: 0.875rem;
+    background: var(--accent);
+    clip-path: polygon(0.5rem 0, 100% 0, 100% 100%, 0.5rem 100%, 0 50%);
+    color: var(--accent-foreground);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.375rem;
+    overflow-wrap: anywhere;
+  }
+
+  .tags a {
+    padding-right: 0.5rem;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .tags a:hover {
+    text-decoration: underline;
+  }
+
+  .tags button {
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    font-size: 1rem;
+  }
+
+  /* The cut corner would hide a line around it. */
+  .tags a:focus-visible,
+  .tags button:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .offers {
+    color: var(--muted-foreground);
+    font-weight: 400;
+  }
+
+  .fields {
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--card);
+  }
+
+  .fields > li + li {
+    border-top: 1px solid var(--border);
+  }
+
+  .fields summary {
+    padding: 0.625rem 0.875rem;
+    overflow-wrap: anywhere;
+  }
+
+  .fields summary:hover {
+    background: var(--muted);
+  }
+
+  .fields summary span {
+    font-weight: 500;
+  }
+
+  .fields summary small {
+    margin-left: 0.5rem;
+    color: var(--muted-foreground);
+  }
+
+  .fields details[open] {
+    padding-bottom: 1.25rem;
+  }
+
+  .fields details > :not(summary) {
+    padding-inline: 0.875rem;
+  }
+
+  .preview {
+    align-self: start;
+    padding: 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--card);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+    font-size: 0.875rem;
+  }
+
+  @media (width >= 52rem) {
+    .preview {
+      position: sticky;
+      top: 4.5rem;
+      max-height: calc(100vh - 5.5rem);
+      overflow-y: auto;
+    }
+  }
+
+  .preview > h2 {
+    margin-bottom: 0.75rem;
+    font-size: 1rem;
+  }
+
+  /* What the reader has to do stands before everything else on the page. */
+  .task {
+    margin-top: 1.5rem;
+    padding: 1.25rem;
+    border: 1px solid color-mix(in oklab, var(--primary) 45%, transparent);
+    border-left: 0.25rem solid var(--primary);
+    border-radius: 0.75rem;
+    background: var(--card);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+    font-size: 0.875rem;
+  }
+
+  .task > h2 {
+    font-size: 1.125rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .task > form {
+    margin: 0.75rem 0 1rem;
+  }
+
+  /* A routing slip: a line runs through the steps, and each has a mark on it. */
+  .steps {
+    max-width: 44rem;
+    font-size: 0.875rem;
+  }
+
+  .steps strong {
+    font-weight: 600;
+  }
+
+  .steps > li {
+    position: relative;
+    padding: 0 0 1.25rem 2rem;
+    overflow-wrap: anywhere;
+  }
+
+  .steps > li::before {
+    content: "";
+    position: absolute;
+    top: 1.125rem;
+    bottom: -0.25rem;
+    left: 0.4375rem;
+    border-left: 2px solid var(--border);
+  }
+
+  .steps > li[data-state="done"]::before {
+    border-color: color-mix(in oklab, var(--success) 45%, transparent);
+  }
+
+  .steps > li:last-child {
+    padding-bottom: 0;
+  }
+
+  .steps > li:last-child::before {
     display: none;
   }
-}
 
-.aside {
-  flex: 0 1 11rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.aside small {
-  display: block;
-  font-size: 0.9375rem;
-  color: var(--muted);
-}
-
-.what small.problem {
-  color: var(--error);
-}
-
-.when {
-  flex: none;
-  min-width: 7rem;
-  color: var(--muted);
-}
-
-.first {
-  margin-top: 0;
-}
-
-.text {
-  display: block;
-  margin-top: 0.75rem;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.frame,
-.picture {
-  display: block;
-  width: 100%;
-  margin-bottom: 0.5rem;
-  border: 1px solid var(--line);
-  background: #ffffff;
-  color-scheme: light;
-}
-
-.frame {
-  height: min(44rem, 80vh);
-}
-
-.picture {
-  max-height: 44rem;
-  object-fit: contain;
-}
-
-.pages {
-  margin-top: 0.5rem;
-  max-height: min(60rem, 85vh);
-  overflow-y: auto;
-  padding: 0.75rem;
-  border: 1px solid var(--line);
-  background: var(--desk);
-}
-
-.pages figure {
-  margin: 0 0 1rem;
-}
-
-.pages img {
-  display: block;
-  width: 100%;
-  aspect-ratio: auto 210 / 297; /* the place of a page until it is loaded */
-  background: #ffffff;
-  color-scheme: light;
-}
-
-.pages figcaption {
-  margin-top: 0.25rem;
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-
-.blank {
-  padding: 2rem 1.5rem;
-  border: 1px dashed var(--field);
-  color: var(--muted);
-}
-
-.blank button {
-  margin-top: 0.75rem;
-}
-
-.drop {
-  width: 100%;
-  padding: 1rem;
-  border: 1px dashed var(--field);
-  border-radius: 0.25rem;
-}
-
-.drop p {
-  margin-top: 0.5rem;
-  color: var(--muted);
-}
-
-.drop[data-over] {
-  border-style: solid;
-  border-color: var(--action);
-  background: var(--desk);
-}
-
-.fold {
-  border-top: 1px solid var(--line);
-}
-
-.fold:last-of-type {
-  border-bottom: 1px solid var(--line);
-}
-
-.fold > summary {
-  padding: 0.75rem 0;
-  font-weight: 600;
-  color: var(--action);
-  cursor: pointer;
-}
-
-.fold > div {
-  padding: 0.5rem 0 1.5rem;
-}
-
-.more {
-  flex-basis: 100%;
-}
-
-.more summary {
-  padding: 0.25rem 0;
-  color: var(--action);
-  cursor: pointer;
-}
-
-.more .parts {
-  padding: 0.25rem 0 0.75rem;
-  overflow-wrap: anywhere;
-}
-
-.parts {
-  color: var(--muted);
-}
-
-.parts div {
-  display: grid;
-  grid-template-columns: 9rem 1fr;
-  gap: 0 0.75rem;
-}
-
-.parts dt {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.parts dd {
-  margin: 0;
-}
-
-.hint {
-  color: var(--muted);
-  font-size: 0.9375rem;
-  font-weight: 400;
-}
-
-.hint:empty {
-  display: none;
-}
-
-.heading {
-  margin-top: 1.5rem;
-  font-size: 1.125rem;
-}
-
-.chosen {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  font-weight: 400;
-  overflow-wrap: anywhere;
-}
-
-/* Tags look like the labels on a folder, with a cut corner on the left. */
-.tags,
-.offers,
-.status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem 0.5rem;
-}
-
-.tags {
-  list-style: none;
-  padding: 0;
-  margin: 0.375rem 0;
-}
-
-.tags li {
-  display: flex;
-  align-items: center;
-  max-width: 100%;
-  padding-left: 0.875rem;
-  background: var(--tab);
-  clip-path: polygon(0.5rem 0, 100% 0, 100% 100%, 0.5rem 100%, 0 50%);
-  font-size: 0.9375rem;
-  font-weight: 400;
-  overflow-wrap: anywhere;
-}
-
-.tags a {
-  padding: 0.125rem 0.625rem 0.125rem 0;
-  color: var(--text);
-}
-
-.tags button {
-  min-width: 2rem;
-  min-height: 2rem;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: 1.125rem;
-  cursor: pointer;
-}
-
-/* The cut corner would hide a line around it. */
-.tags a:focus-visible,
-.tags button:focus-visible {
-  outline-offset: -3px;
-}
-
-.offers {
-  color: var(--muted);
-  font-size: 0.9375rem;
-  font-weight: 400;
-}
-
-.offer {
-  min-height: 2rem;
-  padding: 0.125rem 0.625rem;
-  border: 1px dashed var(--field);
-  border-radius: 0.25rem;
-  background: none;
-  color: var(--action);
-  font: inherit;
-  cursor: pointer;
-}
-
-.status {
-  margin-top: 0.75rem;
-}
-
-.fields {
-  width: 100%;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--line);
-}
-
-.fields > li {
-  border-bottom: 1px solid var(--line);
-}
-
-.fields summary {
-  padding: 0.75rem 0;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-
-.fields summary span {
-  font-weight: 600;
-  color: var(--action);
-}
-
-.fields summary small {
-  margin-left: 0.5rem;
-  font-size: 0.9375rem;
-  color: var(--muted);
-}
-
-.fields details[open] {
-  padding-bottom: 1.25rem;
-}
-
-.preview {
-  align-self: start;
-  padding: 1.25rem;
-  border: 1px solid var(--line);
-  background: var(--desk);
-}
-
-@media (width >= 52rem) {
-  .preview {
-    position: sticky;
-    top: 1rem;
-    max-height: calc(100vh - 2rem);
-    overflow-y: auto;
+  .steps > li::after {
+    content: "";
+    position: absolute;
+    top: 0.1875rem;
+    left: 0;
+    width: 1rem;
+    height: 1rem;
+    border: 2px solid var(--input);
+    border-radius: 50%;
+    background: var(--card);
   }
-}
 
-.preview > h2 {
-  margin-bottom: 0.75rem;
-  font-size: 1.125rem;
-}
+  .steps > li[data-state="active"]::after {
+    border: 0.3125rem solid var(--primary);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 18%, transparent);
+  }
 
-.facts div[data-long] {
-  display: block;
-}
+  .steps > li[data-state="done"]::after {
+    border-color: var(--success);
+    background: var(--success);
+  }
 
-.facts div[data-long] dd {
-  text-align: left;
-  white-space: pre-wrap;
-}
+  .steps > li[data-state="refused"]::after {
+    border-color: var(--destructive);
+    background: var(--destructive);
+  }
 
-.note {
-  max-width: 44rem;
-  margin: 0.75rem 0 1.25rem;
-}
+  .steps > li[data-state="skipped"]::after {
+    border-style: dashed;
+  }
 
-.before {
-  margin-top: 0;
-  margin-bottom: 1rem;
-}
+  .stepState {
+    margin-left: 0.375rem;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
 
-/* What the reader has to do stands before everything else on the page. */
-.task {
-  margin-top: 1.5rem;
-  padding: 1.25rem;
-  border: 2px solid var(--action);
-  border-radius: 0.25rem;
-}
+  .steps > li[data-state="active"] > p > .stepState {
+    color: var(--primary);
+    font-weight: 500;
+  }
 
-.task > h2 {
-  font-size: 1.25rem;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
+  .steps > li[data-state="done"] > p > .stepState {
+    color: var(--success);
+  }
 
-.task > form {
-  margin: 0.75rem 0 1rem;
-}
+  .steps > li[data-state="refused"] > p > .stepState {
+    color: var(--destructive);
+  }
 
-.task > .fold,
-.task > .fold:last-of-type {
-  border-bottom: 0;
-}
+  .way {
+    margin: 0.75rem 0 0.5rem;
+    font-weight: 600;
+  }
 
-.task > .fold > div {
-  padding-bottom: 0.25rem;
-}
+  .answers {
+    margin-top: 0.375rem;
+  }
 
-.views {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1.5rem;
-  margin: 1.5rem 0 0.75rem;
-}
+  .answers q,
+  .history q {
+    display: block;
+    margin: 0.25rem 0 0.375rem;
+    padding: 0.375rem 0.75rem;
+    border-radius: 0.375rem;
+    background: var(--muted);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
 
-.views a {
-  padding: 0.5rem 0;
-  border-bottom: 3px solid transparent;
-  color: var(--text);
-  text-decoration: none;
-}
+  .history {
+    max-width: 50rem;
+    font-size: 0.875rem;
+  }
 
-.views a:hover {
-  text-decoration: underline;
-}
-
-.views a[aria-current] {
-  border-bottom-color: var(--action);
-  font-weight: 650;
-}
-
-/* A routing slip: a line runs through the steps, and each has a mark on it. */
-.steps {
-  max-width: 44rem;
-  padding: 0;
-  list-style: none;
-}
-
-.steps > li {
-  position: relative;
-  padding: 0 0 1.25rem 2rem;
-  overflow-wrap: anywhere;
-}
-
-.steps > li::before {
-  content: "";
-  position: absolute;
-  top: 1.125rem;
-  bottom: -0.375rem;
-  left: 0.5rem;
-  border-left: 2px solid var(--line);
-}
-
-.steps > li:last-child::before {
-  display: none;
-}
-
-.steps > li::after {
-  content: "";
-  position: absolute;
-  top: 0.25rem;
-  left: 0;
-  box-sizing: border-box;
-  width: 1.125rem;
-  height: 1.125rem;
-  border: 2px solid var(--field);
-  border-radius: 50%;
-  background: var(--sheet);
-}
-
-.steps > li[data-state="active"]::after {
-  border: 0.3125rem solid var(--action);
-}
-
-.steps > li[data-state="done"]::after {
-  border-color: var(--ok);
-  background: var(--ok);
-}
-
-.steps > li[data-state="refused"]::after {
-  border-color: var(--error);
-  background: var(--error);
-}
-
-.steps .steps > li:last-child {
-  padding-bottom: 0;
-}
-
-.steps > li[data-state="skipped"]::after {
-  border-style: dashed;
-}
-
-.stepState {
-  margin-left: 0.375rem;
-  color: var(--muted);
-}
-
-.steps > li[data-state="active"] > p > .stepState {
-  color: var(--action);
-  font-weight: 600;
-}
-
-.steps > li[data-state="done"] > p > .stepState {
-  color: var(--ok);
-}
-
-.steps > li[data-state="refused"] > p > .stepState {
-  color: var(--error);
-}
-
-.way {
-  margin: 0.75rem 0 0.5rem;
-  font-weight: 600;
-}
-
-.answers {
-  margin-top: 0.375rem;
-  padding: 0;
-  list-style: none;
-}
-
-.answers q,
-.history q {
-  display: block;
-  margin: 0.125rem 0 0.375rem;
-  padding: 0.375rem 0.75rem;
-  background: var(--desk);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.history {
-  max-width: 50rem;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--line);
-}
-
-.history > li {
-  display: grid;
-  gap: 0 1rem;
-  padding: 0.5rem 0;
-  border-bottom: 1px solid var(--line);
-  overflow-wrap: anywhere;
-}
-
-@media (width >= 40rem) {
   .history > li {
-    grid-template-columns: 12rem 1fr;
+    display: grid;
+    gap: 0 1rem;
+    padding-block: 0.5rem;
+    overflow-wrap: anywhere;
   }
-}
 
-.builder {
-  margin-top: 1.5rem;
-}
-
-.builder .sheets {
-  align-items: start;
-}
-
-@media (width >= 52rem) {
-  .builder .sheets {
-    grid-template-columns: 1fr 23rem;
+  .history > li + li {
+    border-top: 1px solid var(--border);
   }
-}
-
-.preview > h2:focus,
-.drawing:focus {
-  outline: 0;
-}
-
-/* The plan of a workflow lies on the desk: each step is a slip, a line leads to the next one. */
-.drawing {
-  padding: 1.25rem;
-  border: 1px solid var(--line);
-  background: var(--desk);
-}
-
-.drawing > h2 {
-  font-size: 1.125rem;
-}
-
-.plan,
-.track,
-.track > li {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.track {
-  width: 100%;
-  padding: 0;
-  list-style: none;
-}
-
-.track > li {
-  width: 100%;
-}
-
-.end {
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.link {
-  position: relative;
-  display: grid;
-  place-items: center;
-  min-height: 1.5rem;
-}
-
-.link::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 50%;
-  border-left: 2px solid var(--field);
-}
-
-.link:has(button) {
-  min-height: 3.25rem;
-}
-
-.link > button {
-  position: relative;
-  background: var(--sheet);
-}
-
-/* Nothing follows after the last step of a way. */
-.branch .track > li:last-child > .link {
-  min-height: 2.75rem;
-  align-items: end;
-}
-
-.branch .track > li:last-child > .link::before {
-  bottom: 2rem;
-}
-
-.branch .track > li:first-child > .link::before {
-  display: none;
-}
-
-.plus {
-  width: 1.75rem;
-  height: 1.75rem;
-  padding: 0;
-  border: 1px solid var(--field);
-  border-radius: 50%;
-  color: var(--action);
-  font: inherit;
-  font-weight: 600;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.node {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.125rem;
-  width: min(100%, 22rem);
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--field);
-  border-radius: 0.25rem;
-  background: var(--sheet);
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-
-button.node {
-  cursor: pointer;
-}
-
-button.node:hover strong {
-  text-decoration: underline;
-}
-
-.node[aria-pressed="true"] {
-  border-color: var(--action);
-  box-shadow: 0 0 0 2px var(--action);
-}
-
-.node small {
-  font-size: 0.9375rem;
-  color: var(--muted);
-}
-
-.node .mark {
-  margin-top: 0.375rem;
-}
-
-.branches {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-  gap: 0.75rem;
-  width: 100%;
-}
-
-.branch {
-  min-width: 0;
-  padding: 0.75rem;
-  border: 1px solid var(--line);
-  border-top: 2px solid var(--field);
-}
-
-.branch > p:first-child {
-  font-weight: 600;
-}
-
-.branch > p {
-  overflow-wrap: anywhere;
-}
-
-.part {
-  font-size: 1rem;
-}
-
-.group,
-.condition {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.75rem;
-  width: 100%;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-}
-
-.group > legend,
-.condition > legend {
-  margin-bottom: 0.5rem;
-  padding: 0;
-  font-weight: 600;
-}
-
-.entry {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.75rem;
-  width: 100%;
-  padding-left: 0.875rem;
-  border-left: 2px solid var(--field);
-}
-
-/* The search: a line across the frame, and a large one on its own page. */
-.finder {
-  display: flex;
-  flex: 1 1 18rem;
-  gap: 0.5rem;
-  max-width: 30rem;
-}
-
-.finder input {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 2.75rem;
-  padding: 0.375rem 0.75rem;
-  border: 1px solid var(--field);
-  border-radius: 0.25rem;
-  background: var(--sheet);
-  color: var(--text);
-  font: inherit;
-}
-
-.finder input::placeholder {
-  color: var(--muted);
-  opacity: 1;
-}
-
-.finder.large {
-  max-width: none;
-  margin-top: 1rem;
-}
-
-.large input {
-  font-size: 1.125rem;
-}
-
-.narrow {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.narrow .field input,
-.narrow .field select {
-  min-width: 0;
-}
-
-.narrow .actions {
-  align-items: center;
-  margin-top: 0.25rem;
-}
-
-.places .actions a {
-  padding: 0;
-  border: 0;
-  color: var(--action);
-  text-decoration: underline;
-}
-
-.range {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-}
-
-.range legend {
-  margin-bottom: 0.25rem;
-  padding: 0;
-  font-weight: 600;
-}
-
-.range .field {
-  display: grid;
-  grid-template-columns: 2.5rem 1fr;
-  align-items: center;
-  font-weight: 400;
-}
-
-/* Where the words were found, marked like with a text marker on paper. */
-.found {
-  flex-basis: 100%;
-  max-width: 46rem;
-  padding-bottom: 0.25rem;
-  overflow-wrap: anywhere;
-}
-
-.found > span {
-  color: var(--muted);
-}
-
-.found mark {
-  padding: 0 0.125rem;
-  background: var(--marker);
-  color: inherit;
-}
-
-/* A new link, which is shown only once. */
-.made {
-  max-width: 38rem;
-  margin-bottom: 1.5rem;
-  padding: 1rem;
-  border: 2px solid var(--action);
-  border-radius: 0.25rem;
-}
-
-.made .actions {
-  align-items: center;
-  margin: 0.75rem 0;
-}
-
-.comments {
-  list-style: none;
-  max-width: 44rem;
-  margin-top: 1.25rem;
-  padding: 0;
-  border-top: 1px solid var(--line);
-}
-
-.comments li {
-  padding: 0.875rem 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.comments .text,
-.comments .empty {
-  margin-top: 0.25rem;
-  padding: 0;
-}
-
-.comments button {
-  margin-top: 0.75rem;
-}
-
-.byline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 0.75rem;
-  overflow-wrap: anywhere;
-}
-
-.byline span {
-  color: var(--muted);
-}
-
-.box {
-  flex: none;
-  width: 1.125rem;
-  height: 1.125rem;
-  margin: 0.8125rem;
-  accent-color: var(--action);
-}
-
-.between {
-  margin-bottom: 1rem;
-}
-
-.certificate {
-  padding: 1rem 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.sums {
-  margin-top: 0.75rem;
-  padding: 0;
-  list-style: none;
-  font-size: 0.9375rem;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
-/* Numbers side by side. On a narrow screen the table moves, not the page. */
-.wide {
-  overflow-x: auto;
-}
-
-form + .wide {
-  margin-top: 1.5rem;
-}
-
-.wide table {
-  min-width: 100%;
-  border-collapse: collapse;
-}
-
-.wide th,
-.wide td {
-  padding: 0.5rem 1.5rem 0.5rem 0;
-  border-bottom: 1px solid var(--line);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.wide :is(th, td):last-child {
-  padding-right: 0;
-}
-
-.wide :is(th, td):is(:first-child, [data-text]) {
-  text-align: left;
-}
-
-.wide tbody th {
-  font-weight: 400;
-}
-
-.wide thead th {
-  color: var(--muted);
-  font-weight: 400;
-}
-
-.spans {
-  display: flex;
-  gap: 1.25rem;
-  margin-bottom: 0.75rem;
-  padding: 0;
-  list-style: none;
-}
-
-.spans a[aria-current] {
-  color: var(--text);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.chart {
-  max-width: 48rem;
-}
-
-.readout span {
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.chart svg {
-  display: block;
-  width: 100%;
-  margin: 0.5rem 0 1rem;
-  touch-action: pan-y;
-}
-
-.chart text {
-  fill: var(--muted);
-  font-size: 0.8125rem;
-}
-
-.grid,
-.cross {
-  stroke: var(--line);
-  stroke-width: 1;
-}
-
-.cross {
-  stroke: var(--field);
-}
-
-.line {
-  fill: none;
-  stroke: var(--action);
-  stroke-width: 2;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-
-.area {
-  fill: var(--action);
-  opacity: 0.1;
-}
-
-.dot {
-  fill: var(--action);
-  stroke: var(--sheet);
-  stroke-width: 2;
+
+  @media (width >= 40rem) {
+    .history > li {
+      grid-template-columns: 11rem 1fr;
+    }
+  }
+
+  .builder {
+    margin-top: 1.5rem;
+  }
+
+  @media (width >= 52rem) {
+    .builder .sheets {
+      grid-template-columns: 1fr 22rem;
+    }
+  }
+
+  .preview > h2:focus,
+  .drawing:focus {
+    outline: 0;
+  }
+
+  /* The plan of a workflow lies on the desk: each step is a slip, a line leads to the next one. */
+  .drawing {
+    padding: 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--muted) radial-gradient(color-mix(in oklab, var(--foreground) 14%, transparent) 1px, transparent 1px) 0 0 / 1.125rem 1.125rem;
+    font-size: 0.875rem;
+  }
+
+  .drawing > h2 {
+    font-size: 1rem;
+  }
+
+  .plan,
+  .track,
+  .track > li {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .track,
+  .track > li {
+    width: 100%;
+  }
+
+  .end {
+    padding: 0.125rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 1rem;
+    background: var(--card);
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    font-weight: 500;
+  }
+
+  .link {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-height: 1.5rem;
+  }
+
+  .link::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 50%;
+    border-left: 2px solid var(--input);
+  }
+
+  .link:has(button) {
+    min-height: 3.25rem;
+  }
+
+  .link > button {
+    position: relative;
+    background: var(--card);
+  }
+
+  /* Nothing follows after the last step of a way. */
+  .branch .track > li:last-child > .link {
+    min-height: 2.75rem;
+    align-items: end;
+  }
+
+  .branch .track > li:last-child > .link::before {
+    bottom: 2rem;
+  }
+
+  .branch .track > li:first-child > .link::before {
+    display: none;
+  }
+
+  .plus {
+    width: 1.75rem;
+    height: 1.75rem;
+    border: 1px solid var(--input);
+    border-radius: 50%;
+    color: var(--primary);
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .plus:hover {
+    border-color: var(--primary);
+    background: var(--accent);
+  }
+
+  .node {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.125rem;
+    width: min(100%, 22rem);
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.625rem;
+    background: var(--card);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .node strong {
+    font-weight: 600;
+  }
+
+  button.node:hover {
+    border-color: color-mix(in oklab, var(--primary) 55%, transparent);
+  }
+
+  .node[aria-pressed="true"] {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 1px var(--primary);
+  }
+
+  .node small {
+    font-size: 0.8125rem;
+    color: var(--muted-foreground);
+  }
+
+  .node [data-slot="badge"] {
+    margin-top: 0.375rem;
+  }
+
+  .branches {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: 0.75rem;
+    width: 100%;
+  }
+
+  .branch {
+    min-width: 0;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.625rem;
+    background: color-mix(in oklab, var(--card) 65%, transparent);
+  }
+
+  .branch > p:first-child {
+    font-weight: 600;
+  }
+
+  .branch > p {
+    overflow-wrap: anywhere;
+  }
+
+  .group {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .entry {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.875rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: color-mix(in oklab, var(--muted) 50%, transparent);
+  }
+
+  .chosen {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+  }
+
+  .period {
+    display: grid;
+    grid-template-columns: 6rem 8rem;
+    gap: 0.5rem;
+  }
+
+  .period legend {
+    margin-bottom: 0.375rem;
+    font-weight: 500;
+  }
+
+  .large {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 1rem;
+  }
+
+  .large input {
+    height: 2.75rem;
+    font-size: 1.0625rem;
+  }
+
+  .large button {
+    height: 2.75rem;
+  }
+
+  /* Where the words were found, marked like with a text marker on paper. */
+  .found {
+    flex-basis: 100%;
+    max-width: 46rem;
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+
+  .found > span {
+    color: var(--muted-foreground);
+  }
+
+  .found mark {
+    padding: 0 0.125rem;
+    border-radius: 0.125rem;
+  }
+
+  /* A new link, which is shown only once. */
+  .made {
+    max-width: 38rem;
+    margin-bottom: 1.5rem;
+    padding: 1rem;
+    border: 1px solid color-mix(in oklab, var(--primary) 45%, transparent);
+    border-radius: 0.625rem;
+    background: color-mix(in oklab, var(--primary) 5%, transparent);
+  }
+
+  .made [data-slot="actions"] {
+    margin-block: 0.75rem;
+  }
+
+  .comments {
+    max-width: 44rem;
+    margin-top: 1.25rem;
+    font-size: 0.875rem;
+  }
+
+  .comments li {
+    position: relative;
+    padding: 0.875rem 0 0.875rem 2.75rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .comments [data-slot="avatar"] {
+    position: absolute;
+    top: 0.875rem;
+    left: 0;
+  }
+
+  .comments p + p {
+    margin-top: 0.25rem;
+  }
+
+  .comments button {
+    margin-top: 0.625rem;
+  }
+
+  .byline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.75rem;
+    overflow-wrap: anywhere;
+  }
+
+  .byline strong {
+    font-weight: 600;
+  }
+
+  .byline span {
+    color: var(--muted-foreground);
+  }
+
+  .certificate {
+    padding-block: 1rem;
+  }
+
+  .sums {
+    margin-top: 0.75rem;
+    font-size: 0.8125rem;
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
+  }
+
+  /* Numbers side by side. On a narrow screen the table moves, not the page. */
+  .wide {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--card);
+    font-size: 0.875rem;
+  }
+
+  form + .wide {
+    margin-top: 1.5rem;
+  }
+
+  .wide table {
+    min-width: 100%;
+    border-collapse: collapse;
+  }
+
+  .wide th,
+  .wide td {
+    padding: 0.5rem 1rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .wide :is(th, td):is(:first-child, [data-text]) {
+    text-align: left;
+  }
+
+  .wide tr + tr > *,
+  .wide tbody tr:first-child > * {
+    border-top: 1px solid var(--border);
+  }
+
+  .wide tbody tr:hover {
+    background: color-mix(in oklab, var(--muted) 50%, transparent);
+  }
+
+  .wide tbody th {
+    font-weight: 400;
+  }
+
+  .wide thead {
+    background: var(--muted);
+  }
+
+  .wide thead th {
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    font-weight: 500;
+  }
+
+  .chart {
+    max-width: 52rem;
+  }
+
+  .readout span {
+    color: var(--muted-foreground);
+    white-space: nowrap;
+  }
+
+  .chart svg {
+    display: block;
+    width: 100%;
+    margin: 0.5rem 0 1rem;
+    touch-action: pan-y;
+  }
+
+  .chart summary svg {
+    width: 1rem;
+    margin: 0;
+  }
+
+  .chart text {
+    fill: var(--muted-foreground);
+    font-size: 0.75rem;
+  }
+
+  .grid,
+  .cross {
+    stroke: var(--border);
+    stroke-width: 1;
+  }
+
+  .cross {
+    stroke: var(--input);
+  }
+
+  .line {
+    fill: none;
+    stroke: var(--primary);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+
+  .area {
+    fill: var(--primary);
+    opacity: 0.1;
+  }
+
+  .dot {
+    fill: var(--primary);
+    stroke: var(--card);
+    stroke-width: 2;
+  }
 }

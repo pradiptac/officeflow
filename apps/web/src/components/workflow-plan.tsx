@@ -2,6 +2,9 @@ import { conditionsText, describe, type EditingStep, type Names } from "@/lib/wo
 import type { Step } from "@/lib/types";
 import { what } from "@/lib/workflow";
 import styles from "./ui.module.css";
+import { buttonVariants } from "./ui/button";
+import { Badge } from "./ui/badge";
+import { Hint } from "./ui/field";
 
 /** What the editor adds to the drawing. Its steps stand in the same order as those that are drawn. */
 export type PlanEditing = {
@@ -31,7 +34,7 @@ type RowProps = { steps: Step[]; names: Names; nameOf: (key: string) => string; 
 function Row({ steps, names, nameOf, editing, way, wayName }: RowProps) {
   const add = (at: number, label: string, text: string) => (
     <span className={styles.link}>
-      {editing?.onInsert && <button type="button" className={at < steps.length ? styles.plus : styles.offer} aria-label={label} onClick={() => editing.onInsert?.(way, at)}>{text}</button>}
+      {editing?.onInsert && <button type="button" className={at < steps.length ? styles.plus : buttonVariants({ variant: "dashed", size: "sm" })} aria-label={label} onClick={() => editing.onInsert?.(way, at)}>{text}</button>}
     </span>
   );
   return (
@@ -43,7 +46,7 @@ function Row({ steps, names, nameOf, editing, way, wayName }: RowProps) {
             <strong>{s.name || "New step"}</strong>
             <small>{what(s)}</small>
             {describe(s, names, nameOf).map((line) => <small key={line}>{line}</small>)}
-            {draft && editing?.incomplete(draft) && <span className={styles.mark} data-tone="bad">Not finished</span>}
+            {draft && editing?.incomplete(draft) && <Badge tone="bad">Not finished</Badge>}
           </>
         );
         return (
@@ -64,8 +67,8 @@ function Row({ steps, names, nameOf, editing, way, wayName }: RowProps) {
                     return (
                       <div key={inside?.uid ?? j} className={styles.branch} role="group" aria-label={b.name || "New way"}>
                         <p>{b.name || "New way"}</p>
-                        {s.type === "choice" && <p className={styles.hint}>{other ? "For all other documents" : conditionsText(b.if ?? [], names)}</p>}
-                        {!editing && b.steps.length === 0 && <p className={styles.hint}>Nothing to do.</p>}
+                        {s.type === "choice" && <Hint>{other ? "For all other documents" : conditionsText(b.if ?? [], names)}</Hint>}
+                        {!editing && b.steps.length === 0 && <Hint>Nothing to do.</Hint>}
                         <Row steps={b.steps} names={names} nameOf={nameOf} editing={editing && { ...editing, steps: inside!.steps }} way={inside?.uid ?? null} wayName={b.name || "New way"} />
                       </div>
                     );

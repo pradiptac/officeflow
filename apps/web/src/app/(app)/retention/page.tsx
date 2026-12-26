@@ -4,7 +4,11 @@ import { redirect } from "next/navigation";
 import { ApiForm } from "@/components/api-form";
 import { LocalDate } from "@/components/local-date";
 import { RuleForm } from "@/components/rule-form";
-import styles from "@/components/ui.module.css";
+import { Empty, Intro, Next, Views } from "@/components/ui/text";
+import { Item, ItemAside, ItemContent, ItemList, ItemMeta } from "@/components/ui/item";
+import { Badge } from "@/components/ui/badge";
+import { Section } from "@/components/ui/section";
+import { FormField, Hint, Input, Textarea } from "@/components/ui/field";
 import { load } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import { dateFields, describePeriod, documentCount } from "@/lib/retention";
@@ -32,23 +36,23 @@ export default async function Retention({ searchParams }: Props) {
     return (
       <>
         <h1>Retention</h1>
-        <p className={styles.intro}>You do not have permission to change how long documents are kept. The page of each document says what counts for it.</p>
+        <Intro>You do not have permission to change how long documents are kept. The page of each document says what counts for it.</Intro>
       </>
     );
   }
   return (
     <>
       <h1>Retention</h1>
-      <p className={styles.intro}>
+      <Intro>
         {view.show === "rules"
           ? "Rules say how long documents are kept. When the time is over, the document is listed under Period over. Nothing is deleted by itself: somebody has to ask for destruction, and another person has to approve it."
           : "A legal hold protects documents, for example during a lawsuit. They cannot be deleted, and their details cannot be changed, until every hold on them has ended."}
-      </p>
+      </Intro>
       {(allowed.length > 1 || destroys) && (
-        <nav aria-label="What to show" className={styles.views}>
+        <Views aria-label="What to show">
           {allowed.map((v) => <Link key={v.show} href={`/retention?show=${v.show}`} aria-current={v === view ? "page" : undefined}>{v.name}</Link>)}
           {destroys && <Link href="/retention/destruction">Destruction</Link>}
-        </nav>
+        </Views>
       )}
       {view.show === "rules" ? <Rules /> : <Holds released={view.show === "released"} cursor={String(params.cursor ?? "")} />}
     </>
@@ -63,24 +67,23 @@ async function Rules() {
   return (
     <>
       {policies.length === 0 ? (
-        <p className={styles.empty}>There are no rules yet. Add the first one below.</p>
+        <Empty>There are no rules yet. Add the first one below.</Empty>
       ) : (
-        <ul className={styles.list}>
+        <ItemList>
           {policies.map((r) => (
-            <li key={r.id} className={styles.row}>
-              <span className={styles.what}>
+            <Item key={r.id}>
+              <ItemContent>
                 <Link href={`/retention/${r.id}`}>{r.name}</Link>
                 <small>{describePeriod(r)}</small>
-              </span>
-              {!r.active && <span className={styles.mark} data-tone="bad">Switched off</span>}
-            </li>
+              </ItemContent>
+              {!r.active && <Badge tone="bad">Switched off</Badge>}
+            </Item>
           ))}
-        </ul>
+        </ItemList>
       )}
-      <section className={styles.section}>
-        <h2>Add a rule</h2>
+      <Section title="Add a rule">
         <RuleForm templates={dateFields(templates)} />
-      </section>
+      </Section>
     </>
   );
 }
@@ -90,37 +93,36 @@ async function Holds({ released, cursor }: { released: boolean; cursor: string }
   return (
     <>
       {holds.length === 0 ? (
-        <p className={styles.empty}>{released ? "No legal hold has been released." : "There is no legal hold. Add one below, then put documents under it on their page."}</p>
+        <Empty>{released ? "No legal hold has been released." : "There is no legal hold. Add one below, then put documents under it on their page."}</Empty>
       ) : (
-        <ul className={styles.list}>
+        <ItemList>
           {holds.map((h) => (
-            <li key={h.id} className={styles.row}>
-              <span className={styles.what}>
+            <Item key={h.id}>
+              <ItemContent>
                 <Link href={`/retention/holds/${h.id}`}>{h.name}</Link>
                 <small>{documentCount(h.documents)}</small>
-              </span>
-              <span className={styles.aside}>{released ? h.released_by : h.created_by}</span>
-              <span className={styles.when}><LocalDate value={h.released_at ?? h.created_at} /></span>
-            </li>
+              </ItemContent>
+              <ItemAside>{released ? h.released_by : h.created_by}</ItemAside>
+              <ItemMeta><LocalDate value={h.released_at ?? h.created_at} /></ItemMeta>
+            </Item>
           ))}
-        </ul>
+        </ItemList>
       )}
-      {next_cursor && <Link className={styles.next} href={`/retention?${new URLSearchParams({ show: released ? "released" : "holds", cursor: next_cursor })}`}>Next page</Link>}
+      {next_cursor && <Next href={`/retention?${new URLSearchParams({ show: released ? "released" : "holds", cursor: next_cursor })}`}>Next page</Next>}
       {!released && (
-        <section className={styles.section}>
-          <h2>Add a legal hold</h2>
+        <Section title="Add a legal hold">
           <ApiForm method="POST" path="/legal-holds" submit="Add legal hold" done="Legal hold added. Put documents under it on their page.">
-            <label className={styles.field}>
+            <FormField>
               Name
-              <input name="name" required maxLength={200} autoComplete="off" placeholder="Acme against Miller" />
-            </label>
-            <label className={styles.field}>
+              <Input name="name" required maxLength={200} autoComplete="off" placeholder="Acme against Miller" />
+            </FormField>
+            <FormField>
               Reason
-              <textarea name="reason" data-as="text" required rows={3} maxLength={2000} />
-              <small className={styles.hint}>Name and reason stay as they are. Only people who look after legal holds see them.</small>
-            </label>
+              <Textarea name="reason" data-as="text" required rows={3} maxLength={2000} />
+              <Hint as="small">Name and reason stay as they are. Only people who look after legal holds see them.</Hint>
+            </FormField>
           </ApiForm>
-        </section>
+        </Section>
       )}
     </>
   );

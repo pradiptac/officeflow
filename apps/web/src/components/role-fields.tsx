@@ -1,5 +1,5 @@
 import type { Role } from "@/lib/types";
-import styles from "./ui.module.css";
+import { Check, Checkbox, FormField, FieldSet, Input } from "./ui/field";
 
 const names: Record<string, string> = {
   "users.manage": "Invite, disable and enable people",
@@ -27,18 +27,18 @@ export const permissionName = (permission: string) => names[permission] ?? permi
 export function RoleFields({ role, available }: { role?: Role; available: string[] }) {
   return (
     <>
-      <label className={styles.field}>
+      <FormField>
         Name
-        <input name="name" defaultValue={role?.name} required maxLength={200} autoComplete="off" />
-      </label>
-      <fieldset className={styles.choices}>
+        <Input name="name" defaultValue={role?.name} required maxLength={200} autoComplete="off" />
+      </FormField>
+      <FieldSet>
         <legend>People with this role can</legend>
         {available.map((p) => (
-          <label key={p} className={styles.check}>
-            <input type="checkbox" name="permissions[]" value={p} defaultChecked={role?.permissions.includes(p)} /> {permissionName(p)}
-          </label>
+          <Check key={p}>
+            <Checkbox name="permissions[]" value={p} defaultChecked={role?.permissions.includes(p)} /> {permissionName(p)}
+          </Check>
         ))}
-      </fieldset>
+      </FieldSet>
     </>
   );
 }

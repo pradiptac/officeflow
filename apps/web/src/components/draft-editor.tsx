@@ -3,7 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { call, unknownProblem } from "@/lib/form";
-import styles from "./ui.module.css";
+import { Badge } from "./ui/badge";
+import { Actions, Outcome } from "./ui/text";
+import { Button } from "./ui/button";
+import { Dialog } from "./ui/dialog";
 
 /** Something that is changed as a draft and then published as a version. */
 type Versioned = { revision: number; version: number | null; has_draft: boolean; active: boolean };
@@ -84,10 +87,10 @@ type Props = {
 
 export function DraftStatus({ editor: { item, dirty } }: Pick<Props, "editor">) {
   return (
-    <div className={styles.status}>
-      {item.version === null ? <span className={styles.mark}>Not published yet</span> : <span className={styles.mark}>Version {item.version} is in use</span>}
-      {item.version !== null && (item.has_draft || dirty) && <span className={styles.mark}>Has unpublished changes</span>}
-      {!item.active && <span className={styles.mark} data-tone="bad">Switched off</span>}
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      {item.version === null ? <Badge>Not published yet</Badge> : <Badge tone="good">Version {item.version} is in use</Badge>}
+      {item.version !== null && (item.has_draft || dirty) && <Badge tone="info">Has unpublished changes</Badge>}
+      {!item.active && <Badge tone="bad">Switched off</Badge>}
     </div>
   );
 }
@@ -98,33 +101,32 @@ export function DraftActions({ editor: { item, dirty, busy, run, path, result },
   const publish = (revision: number): Request => ["POST", `${path}/publish`, { revision }];
   return (
     <>
-      <div className={styles.actions}>
-        <button className={styles.primary} aria-disabled={busy}>Save draft</button>
-        {(item.has_draft || dirty) && <button type="button" className={styles.quiet} aria-disabled={busy} onClick={() => check() && publishing.current?.showModal()}>Publish</button>}
+      <Actions>
+        <Button aria-disabled={busy}>Save draft</Button>
+        {(item.has_draft || dirty) && <Button type="button" variant="outline" aria-disabled={busy} onClick={() => check() && publishing.current?.showModal()}>Publish</Button>}
         {item.version !== null && !dirty && (
-          <button type="button" className={styles.quiet} aria-disabled={busy} onClick={() => void run(item.active ? off : "Switched on.", (revision) => ["PATCH", path, { revision, active: !item.active }])}>
+          <Button type="button" variant="outline" aria-disabled={busy} onClick={() => void run(item.active ? off : "Switched on.", (revision) => ["PATCH", path, { revision, active: !item.active }])}>
             {item.active ? "Switch off" : "Switch on"}
-          </button>
+          </Button>
         )}
-      </div>
-      <p role="status" className={result?.ok === false ? styles.problem : styles.done}>{result?.text}</p>
-      <dialog ref={publishing} className={styles.dialog} aria-label="Publish this version?">
+      </Actions>
+      <Outcome role="status" ok={result?.ok ?? true}>{result?.text}</Outcome>
+      <Dialog ref={publishing} aria-label="Publish this version?">
         <h2>Publish this version?</h2>
         <p>{effect} A published version can never be changed, only followed by another one.</p>
-        <div className={styles.actions}>
-          <button
+        <Actions>
+          <Button
             type="button"
-            className={styles.primary}
             onClick={() => {
               publishing.current?.close();
               void run("Published.", ...(dirty ? [save, publish] : [publish]));
             }}
           >
             Publish
-          </button>
-          <button type="button" className={styles.quiet} onClick={() => publishing.current?.close()}>Cancel</button>
-        </div>
-      </dialog>
+          </Button>
+          <Button type="button" variant="outline" onClick={() => publishing.current?.close()}>Cancel</Button>
+        </Actions>
+      </Dialog>
     </>
   );
 }

@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { ApiForm } from "@/components/api-form";
-import { Fold } from "@/components/fold";
+import { Fold } from "@/components/ui/fold";
 import { LocalDate } from "@/components/local-date";
 import { MarkRead } from "@/components/mark-read";
 import { PersonField } from "@/components/person-field";
-import styles from "@/components/ui.module.css";
+import { Back, Intro, Notice } from "@/components/ui/text";
+import { Section } from "@/components/ui/section";
 import { CancelWorkflow, GiveTask, InstanceMarks, WorkflowHistory, WorkflowProgress } from "@/components/workflow-progress";
 import { load, tryLoad } from "@/lib/api";
 import { signedIn } from "@/lib/me";
@@ -21,26 +21,24 @@ export default async function WorkflowPage({ params }: { params: Promise<{ id: s
   const open = (tasks: Task[]) => tasks.filter((t) => t.state === "open" || t.state === "waiting");
   return (
     <>
-      {instance.can_open ? <Link href={`/documents/${about.id}`} className={styles.back}>{about.title}</Link> : <Link href="/workflows" className={styles.back}>All workflows</Link>}
+      {instance.can_open ? <Back href={`/documents/${about.id}`}>{about.title}</Back> : <Back href="/workflows">All workflows</Back>}
       <h1>{instance.name}</h1>
       {messages !== null && messages.notifications.length > 0 && <MarkRead document={about.id} />}
-      <p className={styles.intro}>
+      <Intro>
         For {about.title}, {about.number}, version {instance.document_version}. {instance.started_by.name} started it on <LocalDate value={instance.started_at} />
         {instance.ended_at && <>. It ended on <LocalDate value={instance.ended_at} /></>}.
-      </p>
-      <div className={styles.status}><InstanceMarks instance={instance} /></div>
+      </Intro>
+      <div className="mt-3 flex flex-wrap items-center gap-2"><InstanceMarks instance={instance} /></div>
 
-      <section className={styles.section}>
-        <h2>Progress</h2>
+      <Section title="Progress">
         <WorkflowProgress instance={instance} />
-      </section>
+      </Section>
 
       {!instance.ended_at && (instance.can_manage || instance.can_cancel) && (
-        <section className={styles.section}>
-          <h2>Step in</h2>
+        <Section title="Step in">
           {instance.can_manage && (
             <>
-              {instance.needs_help && <p className={`${styles.notice} ${styles.before}`}>Somebody whose answer is needed is missing or can no longer sign in. Add a person, or give their task to somebody else.</p>}
+              {instance.needs_help && <Notice className="mb-4">Somebody whose answer is needed is missing or can no longer sign in. Add a person, or give their task to somebody else.</Notice>}
               {[...active.flatMap((s) => open(s.tasks).map((t) => ({ t, title: `Give “${s.name}” of ${t.user.name} to somebody else` }))), ...open(instance.corrections).map((t) => ({ t, title: `Let somebody else correct the document instead of ${t.user.name}` }))].map(({ t, title }) => (
                 <Fold key={t.id} title={title}><GiveTask task={t.id} /></Fold>
               ))}
@@ -54,13 +52,12 @@ export default async function WorkflowPage({ params }: { params: Promise<{ id: s
             </>
           )}
           {instance.can_cancel && <CancelWorkflow instance={instance} />}
-        </section>
+        </Section>
       )}
 
-      <section className={styles.section}>
-        <h2>History</h2>
+      <Section title="History">
         <WorkflowHistory instance={instance} />
-      </section>
+      </Section>
     </>
   );
 }

@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AbsenceForm } from "@/components/absence";
-import styles from "@/components/ui.module.css";
+import { Back } from "@/components/ui/text";
 import { load } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import type { Absence, Named } from "@/lib/types";
@@ -16,7 +15,7 @@ export default async function AbsencePage({ params }: { params: Promise<{ id: st
   const { user, absence } = await load<{ user: Named; absence: Absence | null }>(`/users/${encodeURIComponent((await params).id)}/absence`);
   return (
     <>
-      <Link href="/people" className={styles.back}>All people</Link>
+      <Back href="/people">All people</Back>
       <h1>Absence of {user.name}</h1>
       <AbsenceForm user={user.id} name={user.name} absence={absence} />
     </>

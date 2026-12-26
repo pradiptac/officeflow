@@ -6,7 +6,7 @@ import type { Document, Field, Named, Template } from "@/lib/types";
 import { ApiForm } from "./api-form";
 import { FieldInputs, type Places } from "./field-inputs";
 import { TagField } from "./tag-field";
-import styles from "./ui.module.css";
+import { FormField, Select } from "./ui/field";
 
 type Props = Places & { document: Pick<Document, "id" | "revision" | "template" | "fields" | "references">; templates: Pick<Template, "id" | "name" | "version" | "definition">[] };
 
@@ -42,12 +42,12 @@ export function DocumentFields({ document, templates, ...places }: Props) {
   const body = { revision, ...(current !== saved && { template_id }), ...(current !== "" && { fields: toValues(fields, inputs) }) };
   return (
     <ApiForm method="PATCH" path={`/documents/${document.id}`} fixed={body} submit="Save fields" done="Saved." keep>
-      <label className={styles.field}>
+      <FormField>
         Template
-        <select value={current} onChange={(event) => choose(event.target.value)}>
+        <Select value={current} onChange={(event) => choose(event.target.value)}>
           {[...kinds].map(([key, { name }]) => <option key={key} value={key}>{name}</option>)}
-        </select>
-      </label>
+        </Select>
+      </FormField>
       {current !== saved && saved !== "" && <p>Fields that are not in the new template are removed from the document when you save. The number stays the same.</p>}
       <FieldInputs key={current} fields={fields} inputs={inputs} references={document.references} onChange={(key, input) => setInputs((all) => ({ ...all, [key]: input }))} {...places} />
     </ApiForm>

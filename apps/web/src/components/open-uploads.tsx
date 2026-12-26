@@ -2,7 +2,8 @@ import { tryLoad } from "@/lib/api";
 import type { Upload } from "@/lib/types";
 import { problemOf } from "@/lib/upload";
 import { LocalDate } from "./local-date";
-import styles from "./ui.module.css";
+import { Section } from "./ui/section";
+import { Item, ItemContent, ItemList } from "./ui/item";
 
 /** Earlier uploads that did not become documents, for people who did not wait for the result. */
 export async function OpenUploads() {
@@ -11,19 +12,18 @@ export async function OpenUploads() {
     return null;
   }
   return (
-    <section className={styles.section}>
-      <h2>Your uploads of the last days without a document</h2>
-      <ul className={styles.list}>
+    <Section title="Your uploads of the last days without a document">
+      <ItemList>
         {uploads.map((u) => (
-          <li key={u.id} className={styles.row}>
-            <span className={styles.what}>
+          <Item key={u.id}>
+            <ItemContent>
               {u.name}
-              <small className={problemOf(u) ? styles.problem : undefined}>{problemOf(u) ?? "It is still being checked for malware."}</small>
-            </span>
+              <small className={problemOf(u) ? "!text-destructive" : undefined}>{problemOf(u) ?? "It is still being checked for malware."}</small>
+            </ItemContent>
             <LocalDate value={u.created_at} />
-          </li>
+          </Item>
         ))}
-      </ul>
-    </section>
+      </ItemList>
+    </Section>
   );
 }

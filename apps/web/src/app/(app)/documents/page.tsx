@@ -5,6 +5,9 @@ import { ApiButton } from "@/components/api-form";
 import { DocumentList } from "@/components/document-list";
 import { Places } from "@/components/places";
 import styles from "@/components/ui.module.css";
+import { Empty, Next, PageHead } from "@/components/ui/text";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { FormField, Input, Select, inline } from "@/components/ui/field";
 import { load } from "@/lib/api";
 import { listPath, mayUpload } from "@/lib/documents";
 import { signedIn } from "@/lib/me";
@@ -53,50 +56,50 @@ export default async function Documents({ searchParams }: Props) {
   const upload = mayUpload(may, departments);
   return (
     <>
-      <div className={styles.head}>
+      <PageHead>
         <h1>Documents</h1>
-        {upload && <Link className={styles.primary} href={department?.can_create ? `/documents/upload?department=${place}` : "/documents/upload"}>Upload documents</Link>}
-      </div>
+        {upload && <Link className={buttonVariants()} href={department?.can_create ? `/documents/upload?department=${place}` : "/documents/upload"}>Upload documents</Link>}
+      </PageHead>
       <div className={styles.split}>
         <Places departments={nodes.map(({ id, name, depth }) => ({ id, name, depth }))} current={place} over={may("retention.manage") || departments.some((d) => d.can_set_retention)} />
         <section aria-labelledby="place">
-          <h2 id="place" className={styles.place}>{where.name}</h2>
+          <h2 id="place" className="mb-3 font-medium wrap-anywhere">{where.name}</h2>
           {tag && (
-            <p className={styles.place}>
+            <p className="mb-3 font-medium wrap-anywhere">
               {tagName ? <>With the tag <strong>{tagName}</strong></> : "With one tag"}. <Link href={listPath({ place, q, template })}>Show all tags</Link>
             </p>
           )}
           {may("documents.destroy") && (place === "over" || place === "trash") && (
-            <p className={styles.place}>Nothing disappears from here by itself. <Link href="/retention/destruction/new">Ask for destruction</Link></p>
+            <p className="mb-3 font-medium wrap-anywhere">Nothing disappears from here by itself. <Link href="/retention/destruction/new">Ask for destruction</Link></p>
           )}
-          <form className={styles.inlineForm} role="search">
+          <form className={inline} role="search">
             {tag && <input type="hidden" name="tag" value={tag} />}
             {place && <input type="hidden" name="place" value={place} />}
-            <label className={styles.field}>
+            <FormField>
               Title or number
-              <input key={`${place} ${q}`} type="search" name="q" defaultValue={q} />
-            </label>
+              <Input key={`${place} ${q}`} type="search" name="q" defaultValue={q} />
+            </FormField>
             {(templates.length > 0 || template) && (
-              <label className={styles.field}>
+              <FormField>
                 Template
-                <select key={template} name="template" defaultValue={template}>
+                <Select key={template} name="template" defaultValue={template}>
                   <option value="">Any or none</option>
                   {template && !templates.some((t) => t.id === template) && <option value={template}>{documents[0]?.template?.name ?? "One that is switched off"}</option>}
                   {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                </select>
-              </label>
+                </Select>
+              </FormField>
             )}
-            <button className={styles.quiet}>Search here</button>
+            <Button variant="outline">Search here</Button>
           </form>
           {documents.length === 0 ? (
-            <p className={styles.empty}>{filtered ? <>Nothing here matches{q ? ` “${q}”` : " this choice"}. <Link href={listPath({ place })}>Show everything here</Link>{q && <> or <Link href={searchPath({ q })}>search everywhere, also inside files</Link></>}</> : where.empty}</p>
+            <Empty>{filtered ? <>Nothing here matches{q ? ` “${q}”` : " this choice"}. <Link href={listPath({ place })}>Show everything here</Link>{q && <> or <Link href={searchPath({ q })}>search everywhere, also inside files</Link></>}</> : where.empty}</Empty>
           ) : (
             <DocumentList
               documents={documents}
               extra={place === "trash" ? (d) => <ApiButton method="POST" path={`/documents/${d.id}/restore`} label="Restore" about={d.title} /> : undefined}
             />
           )}
-          {next_cursor && <Link className={styles.next} href={listPath({ place, q, template, tag, cursor: next_cursor })}>Next page</Link>}
+          {next_cursor && <Next href={listPath({ place, q, template, tag, cursor: next_cursor })}>Next page</Next>}
         </section>
       </div>
     </>

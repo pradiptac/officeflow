@@ -5,6 +5,7 @@ import type { dateFields } from "@/lib/retention";
 import type { Period, RetentionRule } from "@/lib/types";
 import { ApiForm } from "./api-form";
 import styles from "./ui.module.css";
+import { FormField, Hint, Input, Select, Textarea } from "./ui/field";
 
 type Props = { rule?: RetentionRule; templates: ReturnType<typeof dateFields> };
 
@@ -32,29 +33,29 @@ export function RuleForm({ rule, templates }: Props) {
       done={rule ? "Saved. It counts for all documents with this rule." : "Rule added."}
       keep={rule !== undefined}
     >
-      <label className={styles.field}>
+      <FormField>
         Name
-        <input name="name" defaultValue={rule?.name} required maxLength={200} autoComplete="off" placeholder="Accounting records" />
-      </label>
-      <label className={styles.field}>
+        <Input name="name" defaultValue={rule?.name} required maxLength={200} autoComplete="off" placeholder="Accounting records" />
+      </FormField>
+      <FormField>
         Description (optional)
-        <textarea name="description" data-as="text" defaultValue={rule?.description} rows={2} maxLength={1000} placeholder="Why this long, for example the law that asks for it" />
-      </label>
+        <Textarea name="description" data-as="text" defaultValue={rule?.description} rows={2} maxLength={1000} placeholder="Why this long, for example the law that asks for it" />
+      </FormField>
       <fieldset className={styles.period}>
         <legend>Keep documents</legend>
-        {unit !== "" && <input aria-label="How many" type="number" min={1} max={{ day: 36500, month: 1200, year: 100 }[unit]} required value={amount} onChange={(event) => setAmount(event.target.value)} />}
-        <select aria-label="Unit" value={unit} onChange={(event) => setUnit(event.target.value)}>
+        {unit !== "" && <Input aria-label="How many" type="number" min={1} max={{ day: 36500, month: 1200, year: 100 }[unit]} required value={amount} onChange={(event) => setAmount(event.target.value)} />}
+        <Select aria-label="Unit" value={unit} onChange={(event) => setUnit(event.target.value)}>
           <option value="day">days</option>
           <option value="month">months</option>
           <option value="year">years</option>
           <option value="">forever</option>
-        </select>
+        </Select>
       </fieldset>
       {unit !== "" && (
         <>
-          <label className={styles.field}>
+          <FormField>
             Counted from
-            <select value={starts} onChange={(event) => setStarts(event.target.value)}>
+            <Select value={starts} onChange={(event) => setStarts(event.target.value)}>
               <option value="registered">When the document is added</option>
               <option value="archived">When it is archived</option>
               {gone && <option value={starts}>A field that no longer exists</option>}
@@ -63,17 +64,17 @@ export function RuleForm({ rule, templates }: Props) {
                   {t.fields.map((f) => <option key={f.key} value={`${t.id} ${f.key}`}>{f.label}</option>)}
                 </optgroup>
               ))}
-            </select>
-            {field && <small className={styles.hint}>Then the rule is only for documents with this template. While the date is missing, the document is kept.</small>}
-          </label>
-          <label className={styles.field}>
+            </Select>
+            {field && <Hint as="small">Then the rule is only for documents with this template. While the date is missing, the document is kept.</Hint>}
+          </FormField>
+          <FormField>
             Begins
-            <select value={counts} onChange={(event) => setCounts(event.target.value as Period["counts_from"])}>
+            <Select value={counts} onChange={(event) => setCounts(event.target.value as Period["counts_from"])}>
               <option value="day">On that day</option>
               <option value="year">At the end of that year</option>
               <option value="financial_year">At the end of that financial year</option>
-            </select>
-          </label>
+            </Select>
+          </FormField>
         </>
       )}
     </ApiForm>

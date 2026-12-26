@@ -198,11 +198,17 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 - Sending emails is now in `internal/platform/mailer`, for the worker and for alerts.
 - What to do about each alert: `docs/MONITORING.md`. `make test-monitoring` tests it on the running stack, also in CI.
 
+## Done between part B and part C: new design of the website
+- Asked for by the owner, on the base of ReUI, shadcn/ui and React Bits (ADR-040, proposed). No page, address or right has changed.
+- Building blocks in `apps/web/src/components/ui`, colours in `src/app/globals.css`; `components/ui.module.css` has only what no library has, such as the plan of a workflow.
+- One frame for tenants and operators (`components/frame.tsx`): navigation on the left (`components/navigation.ts`), search, messages, menu with colours and signing out.
+- New: contents beside a document, shortcuts on the start page, sign-in page, types of files, dark mode to choose.
+
 ## Blockers
 - The owner must confirm the goals in `docs/BACKUP.md` and set up a watcher outside (`docs/MONITORING.md`) before production use.
 
 ## Next smallest task
-After approval of ADR-039: M11 part C, protection against misuse.
+M11 part C, protection against misuse (approved). The owner also decides on ADR-040, the design of the website.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

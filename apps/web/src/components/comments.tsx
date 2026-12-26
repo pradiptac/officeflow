@@ -3,6 +3,11 @@ import type { Comment, Document, Page } from "@/lib/types";
 import { ApiButton, ApiForm } from "./api-form";
 import { LocalDate } from "./local-date";
 import styles from "./ui.module.css";
+import { cn } from "@/lib/cn";
+import { Avatar } from "./ui/avatar";
+import { Section } from "./ui/section";
+import { FormField, Hint, Textarea } from "./ui/field";
+import { Empty, Intro, Next, prose } from "./ui/text";
 
 type Props = {
   document: Pick<Document, "id" | "version" | "can_comment">;
@@ -19,32 +24,32 @@ export function Comments({ document, version, found: { comments, next_cursor }, 
     return `${page}${query.size > 0 ? `?${query}` : ""}#comments`;
   };
   return (
-    <section className={styles.section} aria-labelledby="comments">
-      <h2 id="comments">Comments</h2>
+    <Section title="Comments" titleId="comments">
       {document.can_comment && !earlier && (
         <ApiForm method="POST" path={`${page}/comments`} fixed={{ version }} submit="Add comment" done="Your comment was added.">
-          <label className={styles.field}>
+          <FormField>
             Write a comment
-            <textarea name="text" data-as="text" rows={3} maxLength={4000} required aria-describedby="who-reads" />
-          </label>
-          <p id="who-reads" className={styles.hint}>Everybody who can see this document can read it. You cannot change it later, only remove it.</p>
+            <Textarea name="text" data-as="text" rows={3} maxLength={4000} required aria-describedby="who-reads" />
+          </FormField>
+          <Hint id="who-reads">Everybody who can see this document can read it. You cannot change it later, only remove it.</Hint>
         </ApiForm>
       )}
-      {earlier && <p className={styles.intro}>These are earlier comments. <Link href={address()}>Show the newest</Link></p>}
+      {earlier && <Intro>These are earlier comments. <Link href={address()}>Show the newest</Link></Intro>}
       {comments.length === 0 ? (
-        !earlier && !document.can_comment && <p className={styles.empty}>Nobody has written anything.</p>
+        !earlier && !document.can_comment && <Empty>Nobody has written anything.</Empty>
       ) : (
         <ol className={styles.comments} aria-label="Comments, the newest first">
           {comments.map((c) => (
             <li key={c.id}>
+              <Avatar name={c.author.name} />
               <p className={styles.byline}>
                 <strong>{c.author.name}</strong>
                 <span><LocalDate value={c.created_at} time />, about version {c.version}</span>
               </p>
               {c.removed_at ? (
-                <p className={styles.empty}>Removed by {c.removed_by?.id === c.author.id ? "the author" : c.removed_by?.name}, <LocalDate value={c.removed_at} /></p>
+                <Hint>Removed by {c.removed_by?.id === c.author.id ? "the author" : c.removed_by?.name}, <LocalDate value={c.removed_at} /></Hint>
               ) : (
-                <p className={styles.text}>{c.text}</p>
+                <p className={cn(prose, "mt-1")}>{c.text}</p>
               )}
               {c.can_remove && (
                 <ApiButton
@@ -60,7 +65,7 @@ export function Comments({ document, version, found: { comments, next_cursor }, 
           ))}
         </ol>
       )}
-      {next_cursor && <Link className={styles.next} href={address(next_cursor)}>Earlier comments</Link>}
-    </section>
+      {next_cursor && <Next href={address(next_cursor)}>Earlier comments</Next>}
+    </Section>
   );
 }

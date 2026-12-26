@@ -2,24 +2,24 @@
 
 import { useState } from "react";
 import { allows, type Limits, type Plan } from "@/lib/platform";
-import styles from "./ui.module.css";
+import { FormField, Hint, Input, Select } from "./ui/field";
 
 /** Fields for what an organization can have. */
 export function LimitFields({ now }: { now?: Partial<Record<keyof Limits, number | null>> }) {
   return (
     <>
-      <label className={styles.field}>
+      <FormField>
         Storage in GB
-        <input type="number" name="quota_gb" data-as="number" required min={0} max={1048576} step={1} defaultValue={now?.quota_gb ?? 10} />
-      </label>
-      <label className={styles.field}>
+        <Input type="number" name="quota_gb" data-as="number" required min={0} max={1048576} step={1} defaultValue={now?.quota_gb ?? 10} />
+      </FormField>
+      <FormField>
         Largest file in MB
-        <input type="number" name="max_file_mb" data-as="number" required min={1} max={1024} step={1} defaultValue={now?.max_file_mb ?? 1024} />
-      </label>
-      <label className={styles.field}>
+        <Input type="number" name="max_file_mb" data-as="number" required min={1} max={1024} step={1} defaultValue={now?.max_file_mb ?? 1024} />
+      </FormField>
+      <FormField>
         Most people
-        <input type="number" name="most_people" data-as="number" min={1} max={1000000} step={1} defaultValue={now?.most_people ?? ""} placeholder="No limit" />
-      </label>
+        <Input type="number" name="most_people" data-as="number" min={1} max={1000000} step={1} defaultValue={now?.most_people ?? ""} placeholder="No limit" />
+      </FormField>
     </>
   );
 }
@@ -31,14 +31,14 @@ export function PlanOrLimits({ plans }: { plans: Plan[] }) {
   return (
     <>
       {plans.length > 0 && (
-        <label className={styles.field}>
+        <FormField>
           Plan
-          <select name="plan_id" value={plan} onChange={({ target }) => setPlan(target.value)}>
+          <Select name="plan_id" value={plan} onChange={({ target }) => setPlan(target.value)}>
             <option value="">No plan, limits of its own</option>
             {plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-          {chosen && <span className={styles.hint}>{allows(chosen)}</span>}
-        </label>
+          </Select>
+          {chosen && <Hint as="span">{allows(chosen)}</Hint>}
+        </FormField>
       )}
       {!chosen && <LimitFields />}
     </>

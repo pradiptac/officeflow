@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ApiButton, ApiForm } from "@/components/api-form";
 import { KeptDocuments } from "@/components/kept-documents";
 import { LocalDate } from "@/components/local-date";
-import styles from "@/components/ui.module.css";
+import { Back, Facts, Intro, prose } from "@/components/ui/text";
+import { Section } from "@/components/ui/section";
+import { FormField, Textarea } from "@/components/ui/field";
 import { load } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import { documentCount } from "@/lib/retention";
@@ -24,18 +25,17 @@ export default async function Hold({ params, searchParams }: Props) {
   const found = await load<Page<"documents", Document>>(`/documents?${new URLSearchParams({ hold: id, cursor })}`);
   return (
     <>
-      <Link href={`/retention?show=${hold.released_at ? "released" : "holds"}`} className={styles.back}>{hold.released_at ? "Released holds" : "All legal holds"}</Link>
+      <Back href={`/retention?show=${hold.released_at ? "released" : "holds"}`}>{hold.released_at ? "Released holds" : "All legal holds"}</Back>
       <h1>{hold.name}</h1>
-      <p className={styles.text}>{hold.reason}</p>
-      <dl className={styles.facts}>
+      <p className={prose}>{hold.reason}</p>
+      <Facts>
         <div><dt>Began</dt><dd><LocalDate value={hold.created_at} />, {hold.created_by}</dd></div>
         {hold.released_at && <div><dt>Released</dt><dd><LocalDate value={hold.released_at} />, {hold.released_by}</dd></div>}
         {hold.released_at && <div><dt>Reason</dt><dd>{hold.release_reason}</dd></div>}
-      </dl>
+      </Facts>
 
-      <section className={styles.section}>
-        <h2>{hold.documents === 0 ? "Documents" : `${documentCount(hold.documents)} ${hold.released_at ? "until then" : "under this hold"}`}</h2>
-        {!hold.released_at && <p className={`${styles.intro} ${styles.before}`}>To add one, open the document and choose this hold under Archive and retention.</p>}
+      <Section title={hold.documents === 0 ? "Documents" : `${documentCount(hold.documents)} ${hold.released_at ? "until then" : "under this hold"}`}>
+        {!hold.released_at && <Intro className="mb-4">To add one, open the document and choose this hold under Archive and retention.</Intro>}
         <KeptDocuments
           page={`/retention/holds/${id}`}
           found={found}
@@ -45,19 +45,18 @@ export default async function Hold({ params, searchParams }: Props) {
             <ApiButton method="DELETE" path={`/documents/${d.id}/legal-holds/${id}`} label="Take out" about={d.title} question={`Take ${d.title} out of this hold?`} detail="This hold does not protect it any more. It goes on for the other documents." />
           )}
         />
-      </section>
+      </Section>
 
       {!hold.released_at && (
-        <section className={styles.section}>
-          <h2>Release</h2>
-          <p className={`${styles.intro} ${styles.before}`}>The hold ends for all its documents and cannot begin again. A document that is also under another hold stays protected.</p>
+        <Section title="Release">
+          <Intro className="mb-4">The hold ends for all its documents and cannot begin again. A document that is also under another hold stays protected.</Intro>
           <ApiForm method="POST" path={`/legal-holds/${id}/release`} submit="Release legal hold" done="Released.">
-            <label className={styles.field}>
+            <FormField>
               Why does it end?
-              <textarea name="reason" data-as="text" required rows={3} maxLength={2000} />
-            </label>
+              <Textarea name="reason" data-as="text" required rows={3} maxLength={2000} />
+            </FormField>
           </ApiForm>
-        </section>
+        </Section>
       )}
     </>
   );

@@ -7,6 +7,9 @@ import { DraftActions, DraftStatus, useDraft } from "./draft-editor";
 import type { Places } from "./field-inputs";
 import { StepSettings } from "./step-settings";
 import styles from "./ui.module.css";
+import { Check, Checkbox, FormField, Hint, Input, Select, Textarea, stacked } from "./ui/field";
+import { Actions, Outcome } from "./ui/text";
+import { Button } from "./ui/button";
 import { WorkflowPlan } from "./workflow-plan";
 
 const mostSteps = 50, mostRows = 5; // as in the API
@@ -111,27 +114,27 @@ export function WorkflowEditor({ workflow, kinds, departments, groups }: Props) 
     <>
       <DraftStatus editor={editor} />
       <form ref={form} onSubmit={onSubmit} className={styles.builder}>
-        <div className={styles.form}>
-          <label className={styles.field}>
+        <div className={stacked}>
+          <FormField>
             Name
-            <input value={name} onChange={(event) => edit(() => ({ name: event.target.value }))} required maxLength={200} autoComplete="off" />
-          </label>
-          <label className={styles.field}>
+            <Input value={name} onChange={(event) => edit(() => ({ name: event.target.value }))} required maxLength={200} autoComplete="off" />
+          </FormField>
+          <FormField>
             Description (optional)
-            <textarea value={draft.description} onChange={(event) => editDraft(() => ({ description: event.target.value }))} rows={2} maxLength={1000} />
-            <small className={styles.hint}>People see it when they start the workflow.</small>
-          </label>
-          <label className={styles.field}>
+            <Textarea value={draft.description} onChange={(event) => editDraft(() => ({ description: event.target.value }))} rows={2} maxLength={1000} />
+            <Hint as="small">People see it when they start the workflow.</Hint>
+          </FormField>
+          <FormField>
             For which documents
-            <select value={draft.template} onChange={(event) => editDraft(() => ({ template: event.target.value }))}>
+            <Select value={draft.template} onChange={(event) => editDraft(() => ({ template: event.target.value }))}>
               <option value="">All documents</option>
               {kinds.map((k) => <option key={k.id} value={k.id}>Only with the template {k.name}</option>)}
-            </select>
-            <small className={styles.hint}>With a template, the workflow can use its fields: for example, a larger amount needs another signature.</small>
-          </label>
-          <label className={styles.check}>
-            <input type="checkbox" checked={draft.archive} onChange={(event) => editDraft(() => ({ archive: event.target.checked }))} /> Archive the document when it is approved or completed
-          </label>
+            </Select>
+            <Hint as="small">With a template, the workflow can use its fields: for example, a larger amount needs another signature.</Hint>
+          </FormField>
+          <Check>
+            <Checkbox checked={draft.archive} onChange={(event) => editDraft(() => ({ archive: event.target.checked }))} /> Archive the document when it is approved or completed
+          </Check>
         </div>
         <div className={styles.sheets}>
           <section ref={plan} aria-labelledby="plan" tabIndex={-1} className={styles.drawing}>
@@ -141,13 +144,13 @@ export function WorkflowEditor({ workflow, kinds, departments, groups }: Props) 
               names={names}
               editing={{ steps: draft.steps, selected, onSelect: show, onInsert: all.length < mostSteps ? insert : undefined, incomplete: (s) => lacks(s) !== null }}
             />
-            {all.length >= mostSteps && <p className={styles.hint}>A workflow can have up to {mostSteps} steps.</p>}
+            {all.length >= mostSteps && <Hint>A workflow can have up to {mostSteps} steps.</Hint>}
           </section>
           <section ref={panel} aria-labelledby="settings" className={styles.preview}>
             <h2 id="settings" tabIndex={-1}>{step ? step.name || "New step" : "Settings of a step"}</h2>
             {step && place ? (
-              <div key={step.uid} className={styles.form}>
-                {problem && <p className={styles.problem}>{problem}</p>}
+              <div key={step.uid} className={stacked}>
+                {problem && <Outcome>{problem}</Outcome>}
                 <StepSettings
                   step={step}
                   back={back.get(step.uid) ?? []}
@@ -159,12 +162,12 @@ export function WorkflowEditor({ workflow, kinds, departments, groups }: Props) 
                   onPerson={(id, person) => edit((f) => ({ people: { ...f.people, [id]: person } }))}
                   onChange={(change) => editSteps((steps) => changeStep(steps, step.uid, change))}
                 />
-                <div className={styles.actions}>
-                  <button type="button" className={styles.quiet} onClick={close}>Close</button>
-                  {place.at > 0 && <button type="button" className={styles.quiet} onClick={() => editSteps((steps) => moveStep(steps, step.uid, -1))}>Move up</button>}
-                  {place.at < place.of - 1 && <button type="button" className={styles.quiet} onClick={() => editSteps((steps) => moveStep(steps, step.uid, 1))}>Move down</button>}
-                  <button type="button" className={styles.quiet} onClick={() => remove(step.uid)}>{everyStep([step]).length > 1 ? "Remove with all steps inside" : "Remove step"}</button>
-                </div>
+                <Actions>
+                  <Button type="button" variant="outline" onClick={close}>Close</Button>
+                  {place.at > 0 && <Button type="button" variant="outline" onClick={() => editSteps((steps) => moveStep(steps, step.uid, -1))}>Move up</Button>}
+                  {place.at < place.of - 1 && <Button type="button" variant="outline" onClick={() => editSteps((steps) => moveStep(steps, step.uid, 1))}>Move down</Button>}
+                  <Button type="button" variant="outline" onClick={() => remove(step.uid)}>{everyStep([step]).length > 1 ? "Remove with all steps inside" : "Remove step"}</Button>
+                </Actions>
               </div>
             ) : (
               <p>{all.length === 0 ? "Add the first step to the plan." : "Choose a step in the plan to change it."}</p>

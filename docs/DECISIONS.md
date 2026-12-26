@@ -890,7 +890,7 @@ tools of PostgreSQL.
 - The first backup, and `check all`, move all bytes over the network. This is measured with large amounts in part D of M11.
 - Starting it regularly is the work of the server (cron); this is part of the production setup, part E of M11.
 
-## ADR-039: Monitoring and alerts — Proposed
+## ADR-039: Monitoring and alerts — Accepted (owner, 2026-12-26)
 **Decision.**
 - *The DMS tells operators itself.* The program `platform` looks every 30 seconds for everything that the page “Health” shows, and sends
   emails to all active operators. No other system is needed for that.
@@ -919,3 +919,22 @@ problems and notices. One way for alerts is easier to trust than two.
 - One dead copy of a program that has others is shown on “Health”, but is not told by email.
 - Keycloak's own numbers name the realms, so the short names of organizations. They are only in the internal networks.
 - All operators get all emails. A choice for each of them, or a number to call, can follow.
+
+## ADR-040: Design of the website — Proposed (2026-12-26)
+**Decision.** The owner asked for a design based on ReUI, shadcn/ui and React Bits.
+- *Tailwind CSS and the colour names of shadcn/ui.* The building blocks are our own files in `apps/web/src/components/ui`, with the styles of
+  shadcn/ui and ReUI. Both have the MIT licence; their texts are in `LICENCES.md` there. No page writes its own button, field or list.
+- *Dialogs, menus, lists to choose from and folds are those of the browser*, not those of a library. shadcn/ui uses Radix for them. The browser
+  does the same today with less code, works with our strict Content Security Policy, and is right for keyboard and screen readers.
+- *Nothing is copied from React Bits.* Its licence is MIT with the "Commons Clause", which is not a permissive licence in the sense of ADR-012:
+  it forbids selling the components. The papers on the sign-in page and the light on the start page are our own work, only inspired by it.
+- *The navigation stands on the left, in groups.* 14 tabs in a row were too many. On a phone a button opens it.
+- *Light and dark follow the device*, unless somebody chooses in the menu of their name. The choice is a cookie in this browser, not a setting of the account.
+- *Things move only when somebody did something*, with one exception on the sign-in page. Who has switched off motion on the device sees none.
+- *Colours have a job, never only a look.* `colours.test.ts` checks that all texts can be read (WCAG 2.2, AA) in light and dark.
+**Why.** One set of building blocks keeps 40 pages alike and makes new pages quick. Owning the files means that no update of a design library can break the product.
+**Consequence.**
+- Improvements of shadcn/ui and ReUI do not come by themselves. Whoever wants one takes it over by hand.
+- The font Geist (SIL Open Font License) is served by the website itself, so no page asks Google or anybody else.
+- The browsers must know `popover` and `light-dark()`: Chrome and Edge 123, Firefox 125, Safari 17.5, all from spring 2024 or later.
+- The sign-in page of Keycloak and the emails do not have the new design yet.

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { Group } from "@/lib/types";
 import { PersonField } from "./person-field";
-import styles from "./ui.module.css";
+import { FormField, Input, Select } from "./ui/field";
 
 type Props = { groups: Group[]; departments: { id: string; path: string }[] };
 
@@ -12,42 +12,42 @@ export function GrantFields({ groups, departments }: Props) {
   const [kind, setKind] = useState("person");
   return (
     <>
-      <label className={styles.field}>
+      <FormField>
         Give it to
-        <select value={kind} onChange={(event) => setKind(event.target.value)}>
+        <Select value={kind} onChange={(event) => setKind(event.target.value)}>
           <option value="person">a person</option>
           <option value="group">a group</option>
-        </select>
-      </label>
+        </Select>
+      </FormField>
       {kind === "person" ? (
         <PersonField />
       ) : (
-        <label className={styles.field}>
+        <FormField>
           Group
-          <select name="group_id" required defaultValue="">
+          <Select name="group_id" required defaultValue="">
             <option value="" disabled>Choose a group</option>
             {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-          </select>
-        </label>
+          </Select>
+        </FormField>
       )}
-      <label className={styles.field}>
+      <FormField>
         Where
-        <select name="department_id">
+        <Select name="department_id">
           <option value="">Everywhere</option>
           {departments.map((d) => <option key={d.id} value={d.id}>{d.path} and below</option>)}
-        </select>
-      </label>
-      <label className={styles.field}>
+        </Select>
+      </FormField>
+      <FormField>
         Effect
-        <select name="effect">
+        <Select name="effect">
           <option value="allow">Allow what the role contains</option>
           <option value="deny">Forbid it, even if another role allows it</option>
-        </select>
-      </label>
-      <label className={styles.field}>
+        </Select>
+      </FormField>
+      <FormField>
         Last day (optional)
-        <input type="date" name="expires_at" />
-      </label>
+        <Input type="date" name="expires_at" />
+      </FormField>
     </>
   );
 }

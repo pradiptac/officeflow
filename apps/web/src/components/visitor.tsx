@@ -1,5 +1,6 @@
 "use client";
 
+import { FileText } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { call } from "@/lib/form";
 import { size } from "@/lib/storage";
@@ -7,7 +8,10 @@ import type { Opened } from "@/lib/types";
 import { LocalDate } from "./local-date";
 import { Pages } from "./pages";
 import { Preview } from "./preview";
-import styles from "./ui.module.css";
+import { Actions, Empty, Facts, Intro, Outcome } from "./ui/text";
+import { FormField, Input, stacked } from "./ui/field";
+import { Button } from "./ui/button";
+import { Section } from "./ui/section";
 
 type Reply = { needs: "" | "password" | "email"; organization: string; visit: Opened | null };
 
@@ -19,14 +23,14 @@ const onHash = (changed: () => void) => {
 /** The page for people without an account. The secret of the link stays in the browser: the part after # is never sent with an address. */
 export function Visitor() {
   const token = useSyncExternalStore(onHash, () => location.hash.slice(1), () => null);
-  return token === null ? <Frame><p className={styles.empty}>Opening the document…</p></Frame> : <Door key={token} token={token} />;
+  return token === null ? <Frame><Empty>Opening the document…</Empty></Frame> : <Door key={token} token={token} />;
 }
 
 function Frame({ organization, children }: { organization?: string; children: React.ReactNode }) {
   return (
-    <div className={styles.shell}>
-      <header className={styles.bar}><p className={styles.tenant}>{organization ?? "Corporate DMS"}</p></header>
-      <main id="content" className={styles.sheet}>{children}</main>
+    <div className="mx-auto min-h-dvh max-w-3xl px-4 pt-6 pb-16 sm:px-6 sm:pt-10">
+      <header className="mb-8 flex items-center gap-2.5 text-sm font-semibold"><span aria-hidden className="grid size-8 place-items-center rounded-md bg-primary text-primary-foreground"><FileText className="size-4" /></span><p className="min-w-0 wrap-anywhere">{organization ?? "Corporate DMS"}</p></header>
+      <main id="content">{children}</main>
     </div>
   );
 }
@@ -68,10 +72,10 @@ function Door({ token }: { token: string }) {
   }, [open, token]);
 
   if (problem !== null) {
-    return <Frame><h1>This document cannot be opened</h1><p role="alert" className={styles.intro}>{problem}</p></Frame>;
+    return <Frame><h1>This document cannot be opened</h1><Intro role="alert">{problem}</Intro></Frame>;
   }
   if (reply === null) {
-    return <Frame><p className={styles.empty}>Opening the document…</p></Frame>;
+    return <Frame><Empty>Opening the document…</Empty></Frame>;
   }
   if (reply.visit) {
     return <Frame organization={reply.organization}><Shown visit={reply.visit} onEnd={setProblem} /></Frame>;
@@ -92,7 +96,7 @@ function Ask({ label, submit, children, onAnswer }: { label: string; submit: str
   const [busy, setBusy] = useState(false);
   return (
     <form
-      className={`${styles.form} ${styles.after}`}
+      className={`${stacked} mt-3`}
       onSubmit={async (event) => {
         event.preventDefault();
         if (busy) {
@@ -105,9 +109,9 @@ function Ask({ label, submit, children, onAnswer }: { label: string; submit: str
         setBusy(false);
       }}
     >
-      <label className={styles.field}>{label}{children}</label>
-      <button className={styles.primary} aria-disabled={busy}>{submit}</button>
-      <p role="alert" className={styles.problem}>{problem}</p>
+      <FormField>{label}{children}</FormField>
+      <Button aria-disabled={busy}>{submit}</Button>
+      <Outcome role="alert">{problem}</Outcome>
     </form>
   );
 }
@@ -115,9 +119,9 @@ function Ask({ label, submit, children, onAnswer }: { label: string; submit: str
 function Password({ open }: { open: Open }) {
   return (
     <>
-      <p className={styles.intro}>It is protected with a password. The person who sent you the link knows it.</p>
+      <Intro>It is protected with a password. The person who sent you the link knows it.</Intro>
       <Ask label="Password" submit="Open" onAnswer={async (password) => (await open({ password }))?.problem ?? null}>
-        <input type="password" name="value" required autoComplete="off" />
+        <Input type="password" name="value" required autoComplete="off" />
       </Ask>
     </>
   );
@@ -128,7 +132,7 @@ function Code({ token, open }: { token: string; open: Open }) {
   if (sent === null) {
     return (
       <>
-        <p className={styles.intro}>To open it, enter the email address that it was meant for. You get a code there.</p>
+        <Intro>To open it, enter the email address that it was meant for. You get a code there.</Intro>
         <Ask
           key="email"
           label="Your email address"
@@ -142,18 +146,18 @@ function Code({ token, open }: { token: string; open: Open }) {
             return null;
           }}
         >
-          <input type="email" name="value" required autoComplete="email" />
+          <Input type="email" name="value" required autoComplete="email" />
         </Ask>
       </>
     );
   }
   return (
     <>
-      <p role="status" className={styles.intro}>If the document is meant for {sent.email}, a code with six digits is on its way there. It works for ten minutes.</p>
+      <Intro role="status">If the document is meant for {sent.email}, a code with six digits is on its way there. It works for ten minutes.</Intro>
       <Ask key="code" label="Code" submit="Open" onAnswer={async (code) => (await open({ challenge: sent.challenge, code }))?.problem ?? null}>
-        <input name="value" required inputMode="numeric" autoComplete="one-time-code" maxLength={10} />
+        <Input name="value" required inputMode="numeric" autoComplete="one-time-code" maxLength={10} />
       </Ask>
-      <button type="button" className={`${styles.quiet} ${styles.next}`} onClick={() => setSent(null)}>Send another code</button>
+      <Button type="button" variant="outline" className="mt-4" onClick={() => setSent(null)}>Send another code</Button>
     </>
   );
 }
@@ -179,23 +183,23 @@ function Shown({ visit, onEnd }: { visit: Opened; onEnd: (problem: string) => vo
   return (
     <>
       <h1>{visit.title}</h1>
-      <p className={styles.intro}>
+      <Intro>
         {visit.from && <>{visit.from} shares this document with you. </>}
         The link works until <LocalDate value={visit.expires_at} />.
         {!visit.can_download && (visit.file.pages ? " You can read it here, but not download it." : " It is only for reading here, but this type of file cannot be shown. Ask the person who sent you the link.")}
-      </p>
-      <dl className={styles.facts}>
+      </Intro>
+      <Facts>
         <div><dt>File</dt><dd>{visit.file.name}</dd></div>
         <div><dt>Size</dt><dd>{size(visit.file.size)}</dd></div>
         <div><dt>Added</dt><dd><LocalDate value={visit.file.created_at} /></dd></div>
-      </dl>
-      <div className={styles.actions}>
-        {visit.can_download && <button type="button" className={styles.primary} onClick={async () => { if (await still()) { open(`${path}/content`, "_self"); } }}>Download</button>}
-        {!visit.can_download && visit.file.pages && !looking && <button type="button" className={styles.primary} onClick={async () => setLooking(await still())}>Read the document</button>}
-        {visit.can_download && visit.file.preview && !looking && <button type="button" className={styles.quiet} onClick={async () => setLooking(await still())}>Show it here</button>}
-      </div>
-      {looking && visit.can_download && <section aria-label="Preview" className={styles.section}><Preview path={`${path}/preview`} version={visit.file} /></section>}
-      {looking && !visit.can_download && <section aria-label="Document" className={styles.section}><Pages path={`/external-links/visits/${visit.id}/pages`} name={visit.file.name} onProblem={still} /></section>}
+      </Facts>
+      <Actions>
+        {visit.can_download && <Button type="button" onClick={async () => { if (await still()) { open(`${path}/content`, "_self"); } }}>Download</Button>}
+        {!visit.can_download && visit.file.pages && !looking && <Button type="button" onClick={async () => setLooking(await still())}>Read the document</Button>}
+        {visit.can_download && visit.file.preview && !looking && <Button type="button" variant="outline" onClick={async () => setLooking(await still())}>Show it here</Button>}
+      </Actions>
+      {looking && visit.can_download && <Section aria-label="Preview"><Preview path={`${path}/preview`} version={visit.file} /></Section>}
+      {looking && !visit.can_download && <Section aria-label="Document"><Pages path={`/external-links/visits/${visit.id}/pages`} name={visit.file.name} onProblem={still} /></Section>}
     </>
   );
 }
