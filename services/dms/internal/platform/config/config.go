@@ -2,18 +2,25 @@
 package config
 
 import (
+	"crypto/ed25519"
+	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/mail"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/encrypt"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/limit"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/mailer"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
+	"github.com/pradiptac/officeflow/services/dms/internal/seals"
 	"github.com/pradiptac/officeflow/services/dms/internal/staging"
 )
 
@@ -30,6 +37,7 @@ type API struct {
 	Login
 	Metrics Metrics
 	Limits  limit.Rates
+	TLS     *tls.Config // for ListenAddr and Metrics
 }
 
 // Metrics is where a monitoring system can ask for numbers. Without a token nobody can.
@@ -45,7 +53,9 @@ type Files struct {
 type Login struct {
 	BaseURL   *url.URL // tenants live one level below it: https://acme.dms.example
 	RealmsURL string   // Keycloak address that ends in /realms, as users see it
-	Keys      *secret.Keys
+	// KeycloakURL is where our programs reach Keycloak. Only there it can be managed.
+	KeycloakURL string
+	Keys        *secret.Keys
 }
 
 // LoadAPI reads the API settings and reports every problem at once.
@@ -64,7 +74,7 @@ func LoadAPI() (API, error) {
 		Metrics:      r.metrics(),
 		Limits:       r.limits(),
 	}
-	r.encryptedStaging(c.RealmsURL, c.Staging)
+	c.TLS = r.certificate(c.ListenAddr, c.Metrics)
 	return c, errors.Join(r.errs...)
 }
 
@@ -74,8 +84,10 @@ type Worker struct {
 	LogLevel     slog.Level
 	DatabaseURL  string // must use the role dms_worker
 	RealmsURL    string
+	KeycloakURL  string
 	SolrURL      string // with the account that can write
 	Scanner      string // host and port of ClamAV
+	PlainScanner bool   // it is on this computer and has no encryption
 	Signatures   int    // days after which those of ClamAV are too old; 0: never
 	Parallel     int    // uploads at the same time
 	ReaderURL    string // Tika, which reads the text in files
@@ -87,6 +99,7 @@ type Worker struct {
 	DestroyKeys *secret.Keys // for the account that can destroy files; the API must not have them
 	BackupDays  *int         // how long backups are kept; nil: nobody has said so yet
 	Metrics     Metrics
+	TLS         *tls.Config // for Metrics
 }
 
 // LoadWorker reads the settings of the worker.
@@ -96,7 +109,8 @@ func LoadWorker() (Worker, error) {
 		InternalAddr: r.optional("DMS_INTERNAL_ADDR", ":8081"),
 		LogLevel:     r.logLevel(),
 		DatabaseURL:  r.url("DMS_WORKER_DATABASE_URL", "postgres", "postgresql"),
-		RealmsURL:    strings.TrimRight(r.url("DMS_REALMS_URL", "http", "https"), "/"),
+		RealmsURL:    r.realms(),
+		KeycloakURL:  r.keycloak(),
 		SolrURL:      r.url("DMS_SOLR_URL", "http", "https"),
 		Scanner:      r.required("DMS_CLAMAV_ADDR"),
 		Parallel:     r.number("DMS_WORKER_PARALLEL", 4, 64),
@@ -108,14 +122,17 @@ func LoadWorker() (Worker, error) {
 		DestroyKeys:  r.destroyKeys(),
 		Metrics:      r.metrics(),
 	}
-	c.Mail = r.mail(c.BaseURL)
+	c.Mail = r.mail()
 	if r.value("DMS_SIGNATURES_DAYS") != "0" {
 		c.Signatures = r.number("DMS_SIGNATURES_DAYS", 3, 365)
 	}
 	if r.value("DMS_BACKUP_DAYS") != "" {
 		c.BackupDays = new(r.number("DMS_BACKUP_DAYS", 0, 3650))
 	}
-	r.encryptedStaging(c.RealmsURL, c.Staging)
+	if host, _, err := net.SplitHostPort(c.Scanner); err == nil {
+		c.PlainScanner = encrypt.Local(host)
+	}
+	c.TLS = r.certificate("127.0.0.1", c.Metrics)
 	return c, errors.Join(r.errs...)
 }
 
@@ -130,6 +147,8 @@ type Platform struct {
 	Metrics      Metrics
 	Limits       limit.Rates
 	LoginEvents  string // where Keycloak counts logins; empty: nobody watches failed ones
+	Certificates string // folder with those of all programs; empty: nobody watches when they end
+	TLS          *tls.Config
 }
 
 // LoadPlatform reads the settings of the administration of the platform.
@@ -144,10 +163,12 @@ func LoadPlatform() (Platform, error) {
 		Metrics:      r.metrics(),
 		Limits:       r.limits(),
 	}
-	c.Keys, c.Mail = r.platformKeys(), r.mail(c.BaseURL)
+	c.Keys, c.Mail = r.platformKeys(), r.mail()
 	if r.value("DMS_KEYCLOAK_METRICS_URL") != "" {
 		c.LoginEvents = r.url("DMS_KEYCLOAK_METRICS_URL", "http", "https")
 	}
+	c.Certificates = r.value("DMS_CERTIFICATES")
+	c.TLS = r.certificate(c.ListenAddr, c.Metrics)
 	return c, errors.Join(r.errs...)
 }
 
@@ -163,15 +184,15 @@ func (m Mail) Server(base *url.URL) mailer.Server {
 	return mailer.Server{Host: m.Host, Port: m.Port, From: m.From, StartTLS: m.StartTLS, User: m.User, Password: m.Password, Hello: base.Hostname()}
 }
 
-// mail allows a connection without encryption only where the website has none either.
-func (r *reader) mail(base *url.URL) Mail {
+// mail allows a connection without encryption only on this computer.
+func (r *reader) mail() Mail {
 	m := Mail{Host: r.required("DMS_SMTP_HOST"), Port: strconv.Itoa(r.number("DMS_SMTP_PORT", 587, 65535)), From: r.required("DMS_SMTP_FROM"), User: r.value("DMS_SMTP_USER")}
 	if a, err := mail.ParseAddress(m.From); m.From != "" && (err != nil || a.Address != m.From) {
 		r.fail("DMS_SMTP_FROM must be an email address without a name")
 	}
 	var err error
-	if m.StartTLS, err = strconv.ParseBool(r.optional("DMS_SMTP_STARTTLS", "true")); err != nil || !m.StartTLS && base.Scheme == "https" {
-		r.fail("DMS_SMTP_STARTTLS must be true, except in development")
+	if m.StartTLS, err = strconv.ParseBool(r.optional("DMS_SMTP_STARTTLS", "true")); err != nil || !m.StartTLS && !encrypt.Local(m.Host) {
+		r.fail("DMS_SMTP_STARTTLS must be true, except for a server on this computer")
 	}
 	if m.User != "" {
 		m.Password = r.required("DMS_SMTP_PASSWORD")
@@ -189,14 +210,16 @@ func LoadMigrationURL() (string, error) {
 // Tenantctl holds the settings of the operator tool.
 type Tenantctl struct {
 	Login
-	DatabaseURL    string // the schema owner
-	FileKeys       *secret.Keys
-	DestroyKeys    *secret.Keys
-	PlatformKeys   *secret.Keys // for the login of operators
-	AuditKeys      *secret.Keys // for the seals of the logs; no program that writes logs has them
-	KeycloakClient string
-	KeycloakSecret string
-	SMTP           map[string]string // in the format of Keycloak
+	DatabaseURL      string // the schema owner
+	FileKeys         *secret.Keys
+	DestroyKeys      *secret.Keys
+	PlatformKeys     *secret.Keys // for the login of operators
+	AuditKeys        *secret.Keys // for the seals of the logs; no program that writes logs has them
+	OldAuditKeys     []seals.OldKey
+	KeycloakClient   string
+	KeycloakSecret   string
+	SMTP             map[string]string // in the format of Keycloak
+	KeycloakAdminURL string            // where people administer Keycloak, if that is not the public address
 }
 
 // LoadTenantctl reads the settings of the operator tool.
@@ -212,7 +235,11 @@ func LoadTenantctl() (Tenantctl, error) {
 		KeycloakClient: r.required("DMS_KEYCLOAK_CLIENT"),
 		KeycloakSecret: r.required("DMS_KEYCLOAK_SECRET"),
 	}
-	m := r.mail(c.BaseURL)
+	c.OldAuditKeys = r.oldAuditKeys()
+	if r.optional("DMS_KEYCLOAK_ADMIN_URL", "") != "" {
+		c.KeycloakAdminURL = strings.TrimRight(r.url("DMS_KEYCLOAK_ADMIN_URL", "http", "https"), "/")
+	}
+	m := r.mail()
 	c.SMTP = map[string]string{"host": m.Host, "port": m.Port, "from": m.From, "starttls": strconv.FormatBool(m.StartTLS)}
 	if m.User != "" {
 		c.SMTP["auth"], c.SMTP["user"], c.SMTP["password"] = "true", m.User, m.Password
@@ -241,7 +268,7 @@ func LoadProvisioner() (Provisioner, error) {
 		example, err := url.Parse(strings.ReplaceAll(c.OpenCloudURL, "{tenant}", "example"))
 		if err != nil || strings.Count(c.OpenCloudURL, "{tenant}") != 1 || !strings.Contains(example.Host, "example") || example.Path != "" || example.User != nil {
 			r.fail("DMS_OPENCLOUD_URL must look like https://{tenant}.files.example")
-		} else if example.Scheme != "https" && (example.Scheme != "http" || common.BaseURL.Scheme != "http") {
+		} else if example.Scheme != "https" {
 			r.fail("DMS_OPENCLOUD_URL must use https")
 		}
 	}
@@ -286,9 +313,6 @@ func LoadBackup() (Backup, error) {
 	}
 	if c.Days > 0 && c.Days-c.Protected < 3 {
 		r.fail("DMS_BACKUP_DAYS must be at least 3 more than DMS_BACKUP_PROTECTED_DAYS")
-	}
-	if strings.HasPrefix(r.url("DMS_BASE_URL", "http", "https"), "https:") && (strings.HasPrefix(c.URL, "http:") || strings.HasPrefix(c.S3URL, "http:")) {
-		r.fail("DMS_BACKUP_URL and DMS_S3_URL must use https")
 	}
 	return c, errors.Join(r.errs...)
 }
@@ -361,7 +385,50 @@ func (r *reader) login() Login {
 }
 
 func (r *reader) addresses() Login {
-	return Login{BaseURL: r.baseURL(), RealmsURL: strings.TrimRight(r.url("DMS_REALMS_URL", "http", "https"), "/")}
+	return Login{BaseURL: r.baseURL(), RealmsURL: r.realms(), KeycloakURL: r.keycloak()}
+}
+
+func (r *reader) realms() string {
+	return strings.TrimRight(r.url("DMS_REALMS_URL", "http", "https"), "/")
+}
+
+func (r *reader) keycloak() string {
+	return strings.TrimRight(r.url("DMS_KEYCLOAK_URL", "http", "https"), "/")
+}
+
+// certificate is needed by every program that others can reach.
+func (r *reader) certificate(listen string, m Metrics) *tls.Config {
+	local := func(addr string) bool {
+		host, _, err := net.SplitHostPort(addr)
+		return err != nil && encrypt.Local(addr) || encrypt.Local(host)
+	}
+	path := r.value("DMS_TLS_FILE")
+	if path == "" {
+		if !local(listen) || m.Token != "" && !local(m.Addr) {
+			r.fail("DMS_TLS_FILE is required, except if DMS_LISTEN_ADDR and DMS_METRICS_ADDR are on this computer")
+		}
+		return nil
+	}
+	c, err := encrypt.Server(path)
+	if err != nil {
+		r.fail("DMS_TLS_FILE: %w", err)
+	}
+	return c
+}
+
+// oldAuditKeys reads what scripts/secrets.sh has written: LAST_SEAL:PUBLIC_KEY, with spaces between.
+func (r *reader) oldAuditKeys() (all []seals.OldKey) {
+	for _, one := range strings.Fields(r.value("DMS_AUDIT_OLD_KEYS")) {
+		number, key, _ := strings.Cut(one, ":")
+		until, err := strconv.ParseInt(number, 10, 64)
+		b, second := base64.StdEncoding.DecodeString(key)
+		if err != nil || second != nil || len(b) != ed25519.PublicKeySize || len(all) > 0 && until < all[len(all)-1].Until {
+			r.fail("DMS_AUDIT_OLD_KEYS is damaged")
+			return nil
+		}
+		all = append(all, seals.OldKey{Until: until, Key: b})
+	}
+	return all
 }
 
 func (r *reader) baseURL() *url.URL {
@@ -371,16 +438,16 @@ func (r *reader) baseURL() *url.URL {
 		if strings.Trim(base.Path, "/") != "" {
 			r.fail("DMS_BASE_URL must not contain a path")
 		}
-		// Without HTTPS a session cookie can be read on the way.
-		if base.Scheme == "http" && base.Hostname() != "localhost" {
-			r.fail("DMS_BASE_URL must use https, except on localhost")
-		}
 	}
 	return base
 }
 
 func (r *reader) keys(name string) *secret.Keys {
-	keys, err := secret.New(r.required(name))
+	now, previous := r.required(name), r.value(name+"_PREVIOUS")
+	if now != "" && now == previous {
+		r.fail("%s and %s_PREVIOUS must be different", name, name)
+	}
+	keys, err := secret.NewWithPrevious(now, previous)
 	if err != nil {
 		r.fail("%s: %w", name, err)
 	}
@@ -420,13 +487,6 @@ func (r *reader) files() Files {
 	return Files{r.fileKeys(), staging.Settings{
 		URL: r.url("DMS_STAGING_URL", "http", "https"), AccessKey: r.required("DMS_STAGING_ACCESS_KEY"), SecretKey: r.required("DMS_STAGING_SECRET_KEY"),
 	}}
-}
-
-// encryptedStaging allows http only where the login has no encryption either: in development.
-func (r *reader) encryptedStaging(realmsURL string, s staging.Settings) {
-	if strings.HasPrefix(realmsURL, "https:") && strings.HasPrefix(s.URL, "http:") {
-		r.fail("DMS_STAGING_URL must use https")
-	}
 }
 
 func (r *reader) logLevel() (level slog.Level) {
@@ -471,7 +531,7 @@ func (r *reader) optional(name, fallback string) string {
 	return fallback
 }
 
-// url requires an absolute URL. Errors never contain the value, which may hold a password.
+// url requires an absolute URL. A connection without encryption is only possible on this computer. Errors never contain the value, which may hold a password.
 func (r *reader) url(name string, schemes ...string) string {
 	before := len(r.errs)
 	v := r.value(name)
@@ -487,10 +547,15 @@ func (r *reader) url(name string, schemes ...string) string {
 		r.fail("%s is not a valid URL", name)
 		return ""
 	}
-	for _, s := range schemes {
-		if u.Scheme == s {
-			return v
+	if slices.Contains(schemes, u.Scheme) {
+		switch {
+		case encrypt.Local(u.Hostname()):
+		case u.Scheme == "http" || u.Scheme == "redis":
+			r.fail("%s must use %ss, except on localhost", name, u.Scheme)
+		case strings.HasPrefix(u.Scheme, "postgres") && u.Query().Get("sslmode") != "verify-full":
+			r.fail("%s must end with ?sslmode=verify-full, except on localhost", name)
 		}
+		return v
 	}
 	r.fail("%s must start with %s://", name, strings.Join(schemes, ":// or "))
 	return ""

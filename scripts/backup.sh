@@ -53,7 +53,7 @@ keys)
   ;;
 store)
   grep -q '^DMS_BACKUP_URL=' .env || {
-    echo "DMS_BACKUP_URL=http://store:7070/dms-backup"
+    echo "DMS_BACKUP_URL=https://store:7070/dms-backup"
     echo "DMS_BACKUP_ACCESS_KEY=backup"
     echo "DMS_BACKUP_SECRET_KEY=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
   } >> .env
@@ -78,10 +78,10 @@ restore)
   trap 'rm -f "$secrets"' EXIT
   program "$recovery" -- run --rm -T reader secrets "$id" > "$secrets"
   tar -xf "$secrets" .env .tenants
-  docker compose up --wait postgres s3
+  docker compose up --wait postgres s3 keycloak-tls # the last one only for its network, which each OpenCloud needs
   scripts/files.sh prepare
   options=$(volumes)
-  DMS_RESTORE_DATABASE_URL="postgres://postgres:$(setting POSTGRES_PASSWORD)@postgres:5432/dms?sslmode=disable"
+  DMS_RESTORE_DATABASE_URL="postgres://postgres:$(setting POSTGRES_PASSWORD)@postgres:5432/dms?sslmode=verify-full"
   export DMS_RESTORE_DATABASE_URL
   # shellcheck disable=SC2086 # several arguments
   program .env "$recovery" -- run --rm -T $options backup restore "$id"

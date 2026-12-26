@@ -10,8 +10,6 @@ import (
 	"regexp"
 	"strconv"
 	"time"
-
-	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 )
 
 // Failures finds out how many logins Keycloak has refused in all realms. Keycloak counts them
@@ -25,7 +23,7 @@ type Failures struct {
 
 // NewFailures takes the address of the metrics of Keycloak.
 func NewFailures(address string) *Failures {
-	return &Failures{address: address, client: &http.Client{Timeout: 5 * time.Second, Transport: measure.Transport("keycloak", http.DefaultTransport)}}
+	return &Failures{address: address, client: &http.Client{Timeout: 5 * time.Second, Transport: Transport()}}
 }
 
 // Somebody has tried a name, a password or a code. Other errors, such as a login page that was
@@ -38,6 +36,7 @@ func (f *Failures) New(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	req.Host = "localhost" // the only name that Keycloak accepts here when it listens to its own container only
 	resp, err := f.client.Do(req)
 	if err != nil {
 		return 0, err

@@ -939,7 +939,7 @@ problems and notices. One way for alerts is easier to trust than two.
 - The browsers must know `popover` and `light-dark()`: Chrome and Edge 123, Firefox 125, Safari 17.5, all from spring 2024 or later.
 - The sign-in page of Keycloak and the emails do not have the new design yet.
 
-## ADR-041: Limits for requests — Proposed (2026-12-26)
+## ADR-041: Limits for requests — Accepted (owner, 2026-12-26)
 **Decision.**
 - *Who sends too many requests has to wait.* The answer is 429 with the seconds to wait. Three things are counted: a person's session
   (1,200 a minute, 300 at once), all people of an organization together (12,000 a minute, 2,000 at once), and requests without a valid session
@@ -961,7 +961,7 @@ problems and notices. One way for alerts is easier to trust than two.
 - If there is another proxy in front of Caddy, Caddy must be told to trust it. Otherwise all strangers together count as one (part E).
 - `freshclam` needs the internet: `database.clamav.net`. Development works without it, so there is no warning there.
 
-## ADR-042: Seals for the logs — Proposed (2026-12-26)
+## ADR-042: Seals for the logs — Accepted (owner, 2026-12-26)
 **Decision.**
 - *All new entries of the logs get a seal every minute*: one signature over the entries of all organizations and of the platform, and over the
   seal before. Whoever changes, removes or adds an old entry breaks the seal, also with full access to the database.
@@ -981,3 +981,46 @@ password, a manipulated backup. One chain is enough for all organizations, and s
 - Log entries can never be deleted, also not those of an organization that is gone. If the law or a contract asks for it, this needs a decision and code of its own.
 - Changing `DMS_AUDIT_SECRET` breaks all old seals at the moment. A way to change secrets follows in the second half of part C.
 - The bucket must not remove what is under `audit/` after some time.
+
+## ADR-043: Encrypted connections between the programs — Proposed (2026-12-26)
+**Decision.**
+- *Every connection between two containers is encrypted* (TLS 1.3 between our own programs; exceptions below), and the certificate is checked each time, also in development. The one rule
+  in the code: without encryption only to this computer (`localhost`). There is no setting to switch it off for a real address.
+- *The platform has an authority of its own.* The program `certificates` runs before all others, makes what is missing, and ends. Only it sees the key
+  of the authority. Every program gets one folder with its own certificate, readable for its user only, and with the authorities that it trusts.
+- *Programs without encryption of their own get a tunnel*: `web`, `platform-web`, `keycloak`, `solr`, `valkey`, `clamav`, `reader`. It is a small program of ours (`cmd/tunnel`)
+  that shares the network address of the program behind it. That program listens to `127.0.0.1` only, so there is no port without encryption in any network.
+- *Certificates count for 397 days and are renewed by hand*: `scripts/secrets.sh certificates`. Operators get an email 30 days before the end.
+- *Our programs reach Keycloak at an address of their own* (`DMS_KEYCLOAK_URL`). Its name in tokens stays the public one.
+**Why.** The networks are already separate, but on several servers, or with a provider for networks, somebody else could read passwords and documents on the way.
+A service mesh or HashiCorp Vault would do the same with much more to run. Encryption everywhere, also in development, means that a mistake is noticed on the first day and not in production.
+**Consequence.**
+- Making new certificates starts everything again, for one to two minutes. Doing it by itself would mean programs that still have the old one and fail without warning.
+- Not encrypted: Grafana to Prometheus, in their own network, and in development everything that uses the public addresses. Those are the browser, and OpenCloud, which reads
+  the public keys of Keycloak there. Production needs HTTPS at these addresses (part E).
+- Whoever has full access to the server can read the keys. Encryption protects the way, not the server.
+- A database, S3 service or mail server from a provider needs a certificate from a known authority, or its authority in the folder `trust`.
+
+## ADR-044: Changing passwords and keys — Proposed (2026-12-26)
+**Decision.** `scripts/secrets.sh` changes everything that is in `.env` and `.tenants`, in the right order. If it is interrupted it can go on.
+- *`passwords`*: database, Valkey, Solr, S3 with the keys of all organizations, Keycloak, charts. The old ones are worthless at once. People stay signed in.
+- *`keys`*: what sessions, codes and settings are encrypted with, how the DMS proves itself to Keycloak and OpenCloud, and the seals of the logs. The old keys still
+  count until `finish`, at least a day later, so nobody has to sign in again. After a theft, `finish now` ends them at once.
+- *Old seals stay valid.* Only the public part of an old key is kept, with the number of its last seal. The old key cannot make a new one.
+- *The log of the platform says what was changed and when*, never a value. `scripts/secrets.sh list` shows the last times.
+- *Secrets stay in files on the server*, readable for its administrator only. Whether a secret manager is needed is decided with the production setup (part E).
+**Why.** Changing by hand touches ten programs, and one mistake locks everybody out. So nobody does it, also not after a theft. CI changes everything on each change of the code and looks that the old values open nothing.
+**Consequence.**
+- The programs start again, so the pages are away for one to two minutes.
+- Everything new needs a new backup: the last one holds the old passwords. Restoring it brings them back.
+- Not changed by it: the keys of the backups (new keys mean a new store, `docs/BACKUP.md`), the access to a real S3 or mail provider, and what each OpenCloud
+  uses only inside its own container.
+- Recommended: once a year, and at once when somebody with access to the server leaves.
+
+## ADR-045: The administration of Keycloak has an address of its own — Proposed (2026-12-26)
+**Decision.** The public address of Keycloak only knows the pages for signing in. Its administration, its realm `master` and everything else get 404 there. The administration
+is at port 8081, which is open only on the server itself. From elsewhere it is reached through SSH.
+**Why.** Whoever administers Keycloak can become anybody in any organization. Such a login page does not belong on the internet. Our own programs do not need the public address for it.
+**Consequence.**
+- The realm `master` has this address too, otherwise its login page would lead to the public one. `tenantctl sync` sets it (`DMS_KEYCLOAK_ADMIN_URL`).
+- Operators need access to the server for it. In daily work nobody does: organizations and operators are made with our own pages and `tenantctl`.

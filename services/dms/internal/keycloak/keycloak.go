@@ -48,7 +48,7 @@ func NewAccounts(realmsURL, realm string, keys *secret.Keys) *Admin {
 }
 
 func newAdmin(realmsURL string, tokens *Tokens, timeout time.Duration) *Admin {
-	return &Admin{strings.TrimSuffix(realmsURL, "/realms"), tokens, &http.Client{Timeout: timeout}}
+	return &Admin{strings.TrimSuffix(realmsURL, "/realms"), tokens, &http.Client{Timeout: timeout, Transport: Transport()}}
 }
 
 // Check tells whether Keycloak answers and accepts this account.
@@ -219,6 +219,28 @@ func (a *Admin) ClientPassword(ctx context.Context, realm, clientID string) (str
 	return password.Value, err
 }
 
+// SetClientPassword gives a client a password that we have chosen.
+func (a *Admin) SetClientPassword(ctx context.Context, realm, clientID, password string) error {
+	id, err := a.clientID(ctx, realm, clientID)
+	if err != nil {
+		return err
+	}
+	if id == "" {
+		return fmt.Errorf("realm %s has no client %s", realm, clientID)
+	}
+	return a.call(ctx, http.MethodPut, "/"+url.PathEscape(realm)+"/clients/"+url.PathEscape(id), nil, map[string]any{"clientId": clientID, "secret": password}, nil)
+}
+
+// SetPassword gives a person another password. It returns false if there is nobody with this name.
+func (a *Admin) SetPassword(ctx context.Context, realm, username, password string) (bool, error) {
+	path := "/" + url.PathEscape(realm) + "/users"
+	var found []struct{ ID string }
+	if err := a.call(ctx, http.MethodGet, path, url.Values{"username": {username}, "exact": {"true"}}, nil, &found); err != nil || len(found) == 0 {
+		return false, err
+	}
+	return true, a.call(ctx, http.MethodPut, path+"/"+url.PathEscape(found[0].ID)+"/reset-password", nil, map[string]any{"type": "password", "value": password, "temporary": false}, nil)
+}
+
 const adminScope = "kc-admin-api"
 
 // Account is a login in a realm.
@@ -307,6 +329,29 @@ func (a *Admin) RequireSecondFactor(ctx context.Context, realm string) error {
 	if done != len(want)+1 {
 		return errors.New("keycloak has other steps for its login than expected, so the second factor cannot be required")
 	}
+	return nil
+}
+
+// SetAddress gives a realm an address of its own, instead of the public one of Keycloak. The realm for the
+// administration needs it, because the public address does not have it.
+func (a *Admin) SetAddress(ctx context.Context, realm, address string) error {
+	path := "/" + url.PathEscape(realm)
+	var settings map[string]any
+	if err := a.call(ctx, http.MethodGet, path, nil, nil, &settings); err != nil {
+		return err
+	}
+	attributes, _ := settings["attributes"].(map[string]any)
+	if attributes == nil {
+		attributes = map[string]any{}
+	}
+	if attributes["frontendUrl"] == address {
+		return nil
+	}
+	attributes["frontendUrl"] = address // Keycloak removes attributes that are not in the list
+	if err := a.call(ctx, http.MethodPut, path, nil, map[string]any{"realm": realm, "attributes": attributes}, nil); err != nil {
+		return err
+	}
+	a.tokens.forget() // tokens name the address, so ours is worthless now
 	return nil
 }
 

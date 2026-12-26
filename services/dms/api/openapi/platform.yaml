@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS, administration of the platform
-  version: 0.5.0
+  version: 0.6.0
   description: |
     For the people who run the platform, not for tenants. A program of its own answers here,
     under an address of its own: https://platform.dms.example. Under every other host name
@@ -515,6 +515,7 @@ paths:
                             requests: { type: integer }
                             percent: { type: integer }
                             services: { type: array, items: { type: string } }
+                            ends_on: { type: string, format: date }
                         since: { type: string, format: date-time }
                   queues:
                     type: array
@@ -642,7 +643,7 @@ components:
             admin_email: { type: string, description: As it was entered for the first administrator }
     WarningKind:
       type: string
-      enum: [program_silent, program_degraded, many_errors, slow, disk_full, backup_late, list_late, log_changed, log_late, failed_logins, refused_links]
+      enum: [program_silent, program_degraded, many_errors, slow, disk_full, backup_late, list_late, log_changed, log_late, certificates_ending, failed_logins, refused_links]
     Queue:
       type: string
       enum: [uploads, texts, pages, search, emails, timers, destruction, setups, tasks, tasks_overdue]
@@ -701,6 +702,7 @@ components:
         - usage.exported
         - backup.restored
         - log.accepted
+        - secrets.changed
     PlatformEvent:
       type: object
       required: [id, occurred_at, actor_kind, actor_name, action, tenant_id, tenant_name, about, outcome, details]

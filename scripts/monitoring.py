@@ -4,7 +4,7 @@ to those who know the token, whether every chart gets something, and whether ope
 program stops. Starts and stops Prometheus, and stops the provisioner for a moment. Needs an operator
 (e2e and smoke make one), or makes one."""
 import json, re, subprocess, sys, time, urllib.parse
-from stack import AUTH, MAIL, ROOT, check, compose, env, http, sql, tenantctl
+from stack import AUTH, MAIL, ROOT, TRUST, check, compose, env, http, sql, tenantctl
 import stack
 
 FILES = ["--env-file", ".env", "-f", "deployments/monitoring/compose.yaml"]
@@ -18,6 +18,14 @@ def monitoring(*args):
 def wget(url, *headers):
     r = monitoring("exec", "-T", "prometheus", "wget", "-qO-", *[f"--header={h}" for h in headers], url)
     return r.stdout if r.returncode == 0 else r.stderr
+
+
+def numbers(program, *authorization):
+    """Asks a program itself, as Prometheus does."""
+    r = subprocess.run(["docker", "run", "--rm", "--network", "dms_monitoring", *TRUST, "dms-web:dev", "node", "-e",
+                        "const [url, a] = process.argv.slice(1); fetch(url, { headers: a ? { authorization: a } : {} }).then(async (r) => console.log(r.status, await r.text()))",
+                        f"https://{program}:9090/metrics", *authorization], capture_output=True, text=True, timeout=60)
+    return r.stdout or r.stderr
 
 
 def ask(path, **query):
@@ -44,7 +52,7 @@ def mails(subject):
 
 
 def failures():
-    text = wget("http://platform:9090/metrics", "Authorization: Bearer " + token)
+    text = numbers("platform", "Bearer " + token)
     return float(re.search(r"^dms_logins_failed_total (\S+)", text, re.M)[1])
 
 
@@ -56,9 +64,9 @@ if r.returncode:
     sys.exit(r.stderr)
 try:
     for program in ("api", "worker", "platform"):
-        for wrong in ([], ["Authorization: Bearer x"]):
-            answer = wget(f"http://{program}:9090/metrics", *wrong)
-            check("401" in answer and "dms_" not in answer, f"{program} gives no numbers {'with a wrong' if wrong else 'without a'} token", answer[:200])
+        for wrong in ([], ["Bearer x"]):
+            answer = numbers(program, *wrong)
+            check(answer.startswith("401 ") and "dms_" not in answer, f"{program} gives no numbers {'with a wrong' if wrong else 'without a'} token", answer[:200])
 
     # An operator learns that a program is silent.
     if sql("SELECT count(*) FROM operators WHERE active") == "0":

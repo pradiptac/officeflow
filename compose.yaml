@@ -1,16 +1,26 @@
 # Development stack. Start it with: make dev
 # Only the proxy is reachable, and only from this computer: http://localhost:8080
 # Every tenant has its own OpenCloud, started by scripts/files.sh.
+# All connections between the programs are encrypted (ADR-043): names that end in -tls are tunnels
+# in front of programs that cannot do it themselves.
 name: dms
+
+# Whom our programs trust, in addition to the authorities of the internet. The names ..._PREVIOUS are only set
+# while secrets are changed (scripts/secrets.sh).
+x-trust: &trust
+  SSL_CERT_DIR: /certificates/ca
 
 x-login: &login
   DMS_BASE_URL: http://localhost:8080
   DMS_REALMS_URL: http://auth.localhost:8080/realms
+  DMS_KEYCLOAK_URL: https://keycloak:8443
   DMS_SECRET: ${DMS_SECRET:?run make dev}
+  DMS_SECRET_PREVIOUS: ${DMS_SECRET_PREVIOUS:-}
 
 x-files: &files
   DMS_FILES_SECRET: ${DMS_FILES_SECRET:?run make dev}
-  DMS_STAGING_URL: http://s3:7070/staging
+  DMS_FILES_SECRET_PREVIOUS: ${DMS_FILES_SECRET_PREVIOUS:-}
+  DMS_STAGING_URL: https://s3:7070/staging
   DMS_STAGING_ACCESS_KEY: staging
   DMS_STAGING_SECRET_KEY: ${STAGING_SECRET_KEY:?run make dev}
 
@@ -18,7 +28,6 @@ x-mail: &mail
   DMS_SMTP_HOST: mail
   DMS_SMTP_PORT: "1025"
   DMS_SMTP_FROM: dms@localhost.example
-  DMS_SMTP_STARTTLS: "false"
 
 # Numbers for deployments/monitoring. Without the token nobody gets them.
 x-metrics: &metrics
@@ -30,14 +39,41 @@ x-hardened: &hardened
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
 
+x-tunnel: &tunnel
+  <<: *hardened
+  image: dms:dev
+  pull_policy: never
+  environment: { DMS_TLS_FILE: /certificates/tls.pem }
+  depends_on: { certificates: { condition: service_completed_successfully } }
+
 services:
+  # Makes the certificates that are missing, before the others start. Only it sees the key of the authority.
+  certificates:
+    <<: *hardened
+    image: dms:dev # built by the api service
+    pull_policy: never
+    restart: "no"
+    user: "0:0"
+    cap_add: [CHOWN] # each key belongs to the user of its program
+    network_mode: none
+    command: [/certify, "api,program", "worker,program", "platform,program", web, platform-web, keycloak, solr, valkey, clamav, reader, postgres=70, s3=0, mail=65534]
+    volumes: ["authority:/authority", "certificates:/certificates"]
+
   proxy:
     <<: *hardened
     image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     cap_add: [NET_BIND_SERVICE] # the program file asks for it, although port 8080 does not need it
-    ports: ["127.0.0.1:8080:8080"]
-    networks: [edge, frontend, platform, mail]
-    volumes: ["./deployments/proxy/Caddyfile:/etc/caddy/Caddyfile:ro"]
+    # 8081 is only for the administration of Keycloak. It must never be public.
+    ports: ["127.0.0.1:8080:8080", "127.0.0.1:8081:8081"]
+    networks:
+      edge:
+      frontend:
+      platform:
+      mail:
+      login: { aliases: [auth.localhost] } # OpenCloud must find the issuer under its public name
+    volumes:
+      - ./deployments/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - { type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: trust } }
     tmpfs: [/data, /config]
     depends_on: { api: { condition: service_started }, web: { condition: service_started }, platform: { condition: service_started }, platform-web: { condition: service_started } }
     healthcheck: { test: [CMD, wget, -qO/dev/null, "http://localhost:8080/healthz"], interval: 5s, timeout: 3s, retries: 12 }
@@ -46,8 +82,9 @@ services:
     <<: *hardened
     image: dms-web:dev
     build: { context: apps/web, dockerfile: ../../deployments/docker/web.Dockerfile }
-    environment: { DMS_API_URL: "http://api:8080" }
-    networks: [frontend]
+    environment: { DMS_API_URL: "https://api:8443", NODE_EXTRA_CA_CERTS: /certificates/ca/ca.pem, HOSTNAME: localhost } # with 127.0.0.1 Next.js takes its own address for another server
+    network_mode: service:web-tls
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: trust } }]
     tmpfs: [/app/.next/cache]
     healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:3000/healthz"], interval: 5s, timeout: 3s, retries: 12 }
 
@@ -56,11 +93,15 @@ services:
     image: dms:dev
     build: { context: services/dms, dockerfile: ../../deployments/docker/dms.Dockerfile }
     environment:
-      <<: [*login, *files, *metrics]
-      DMS_DATABASE_URL: postgres://dms_app:${DMS_APP_PASSWORD:?run make dev}@postgres:5432/dms?sslmode=disable
-      DMS_VALKEY_URL: redis://:${VALKEY_PASSWORD:?}@valkey:6379
-      DMS_SOLR_URL: http://dms_search:${SOLR_SEARCH_PASSWORD:?run make dev}@solr:8983/solr
-    networks: [frontend, data, files, monitoring]
+      <<: [*login, *files, *metrics, *trust]
+      DMS_LISTEN_ADDR: ":8443"
+      DMS_INTERNAL_ADDR: 127.0.0.1:8081
+      DMS_TLS_FILE: /certificates/tls.pem
+      DMS_DATABASE_URL: postgres://dms_app:${DMS_APP_PASSWORD:?run make dev}@postgres:5432/dms?sslmode=verify-full
+      DMS_VALKEY_URL: rediss://:${VALKEY_PASSWORD:?}@valkey:6380
+      DMS_SOLR_URL: https://dms_search:${SOLR_SEARCH_PASSWORD:?run make dev}@solr:8984/solr
+    networks: [frontend, data, files, login, monitoring]
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: api } }]
     stop_grace_period: 25s
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck: { test: [CMD, /api, healthcheck], interval: 5s, timeout: 3s, retries: 12 }
@@ -74,13 +115,22 @@ services:
     pull_policy: never
     command: [/platform]
     environment:
-      <<: [*mail, *metrics] # it sends the emails for operators
+      <<: [*mail, *metrics, *trust] # it sends the emails for operators
+      DMS_LISTEN_ADDR: ":8443"
+      DMS_INTERNAL_ADDR: 127.0.0.1:8081
+      DMS_TLS_FILE: /certificates/tls.pem
+      DMS_CERTIFICATES: /issued/issued # it warns before they end
       DMS_BASE_URL: http://localhost:8080
       DMS_REALMS_URL: http://auth.localhost:8080/realms
-      DMS_KEYCLOAK_METRICS_URL: http://keycloak:9000/metrics
+      DMS_KEYCLOAK_URL: https://keycloak:8443
+      DMS_KEYCLOAK_METRICS_URL: https://keycloak:9443/metrics
       DMS_PLATFORM_SECRET: ${DMS_PLATFORM_SECRET:?run make dev}
-      DMS_PLATFORM_DATABASE_URL: postgres://dms_platform:${DMS_PLATFORM_PASSWORD:?}@postgres:5432/dms?sslmode=disable
-    networks: [platform, data, files, mail, monitoring] # files: Keycloak has its public name there
+      DMS_PLATFORM_SECRET_PREVIOUS: ${DMS_PLATFORM_SECRET_PREVIOUS:-}
+      DMS_PLATFORM_DATABASE_URL: postgres://dms_platform:${DMS_PLATFORM_PASSWORD:?}@postgres:5432/dms?sslmode=verify-full
+    networks: [platform, data, login, mail, monitoring]
+    volumes:
+      - { type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: platform } }
+      - { type: volume, source: certificates, target: /issued, read_only: true, volume: { subpath: trust } }
     stop_grace_period: 25s
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck: { test: [CMD, /platform, healthcheck], interval: 5s, timeout: 3s, retries: 12 }
@@ -89,8 +139,9 @@ services:
     <<: *hardened
     image: dms-web:dev # built by the web service
     pull_policy: never
-    environment: { DMS_API_URL: "http://platform:8080", DMS_SITE: platform }
-    networks: [platform]
+    environment: { DMS_API_URL: "https://platform:8443", DMS_SITE: platform, NODE_EXTRA_CA_CERTS: /certificates/ca/ca.pem, HOSTNAME: localhost } # with 127.0.0.1 Next.js takes its own address for another server
+    network_mode: service:platform-web-tls
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: trust } }]
     tmpfs: [/app/.next/cache]
     healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:3000/healthz"], interval: 5s, timeout: 3s, retries: 12 }
 
@@ -104,18 +155,22 @@ services:
     mem_limit: 3g # a hostile PDF can need more than one
     memswap_limit: 3g
     environment:
-      <<: [*files, *mail, *metrics]
+      <<: [*files, *mail, *metrics, *trust]
+      DMS_TLS_FILE: /certificates/tls.pem
       DMS_DESTRUCTION_SECRET: ${DMS_DESTRUCTION_SECRET:?run make dev} # the API must not have it
+      DMS_DESTRUCTION_SECRET_PREVIOUS: ${DMS_DESTRUCTION_SECRET_PREVIOUS:-}
       DMS_BACKUP_DAYS: ${DMS_BACKUP_DAYS:-} # empty: certificates say that it is not known
       DMS_BASE_URL: http://localhost:8080
       DMS_REALMS_URL: http://auth.localhost:8080/realms
-      DMS_WORKER_DATABASE_URL: postgres://dms_worker:${DMS_WORKER_PASSWORD:?run make dev}@postgres:5432/dms?sslmode=disable
+      DMS_KEYCLOAK_URL: https://keycloak:8443
+      DMS_WORKER_DATABASE_URL: postgres://dms_worker:${DMS_WORKER_PASSWORD:?run make dev}@postgres:5432/dms?sslmode=verify-full
       DMS_INTERNAL_ADDR: 127.0.0.1:8081 # clamav and the reader have no business there
-      DMS_CLAMAV_ADDR: clamav:3310
+      DMS_CLAMAV_ADDR: clamav:3311
       DMS_SIGNATURES_DAYS: ${DMS_SIGNATURES_DAYS:-0} # development works without the internet; leave it out in production
-      DMS_READER_URL: http://reader:9998
-      DMS_SOLR_URL: http://dms_index:${SOLR_INDEX_PASSWORD:?run make dev}@solr:8983/solr
-    networks: [data, files, scan, reader, mail, monitoring]
+      DMS_READER_URL: https://reader:9999
+      DMS_SOLR_URL: https://dms_index:${SOLR_INDEX_PASSWORD:?run make dev}@solr:8984/solr
+    networks: [data, files, login, scan, reader, mail, monitoring]
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: worker } }]
     stop_grace_period: 25s
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck: { test: [CMD, /worker, healthcheck], interval: 5s, timeout: 3s, retries: 12 }
@@ -126,7 +181,7 @@ services:
     image: clamav/clamav:stable@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
     user: clamav
     entrypoint: [clamd, --config-file=/etc/clamd.conf]
-    networks: [scan]
+    network_mode: service:clamav-tls
     volumes: ["./deployments/clamav/clamd.conf:/etc/clamd.conf:ro", "scan:/tmp", "signatures:/var/lib/clamav"]
     healthcheck: { test: [CMD-SHELL, "printf 'PING\\n' | nc 127.0.0.1 3310 | grep -q PONG"], interval: 5s, timeout: 3s, retries: 24 }
 
@@ -149,7 +204,7 @@ services:
     <<: *hardened
     image: dms-reader:dev
     build: { context: deployments/reader, dockerfile: ../docker/reader.Dockerfile }
-    networks: [reader]
+    network_mode: service:reader-tls
     tmpfs: ["/tmp:size=1g,mode=1777"]
     mem_limit: 4g
     memswap_limit: 4g
@@ -167,8 +222,10 @@ services:
     restart: "no"
     command: [/migrate]
     environment:
-      DMS_MIGRATION_DATABASE_URL: postgres://dms_owner:${DMS_OWNER_PASSWORD:?}@postgres:5432/dms?sslmode=disable
+      <<: *trust
+      DMS_MIGRATION_DATABASE_URL: postgres://dms_owner:${DMS_OWNER_PASSWORD:?}@postgres:5432/dms?sslmode=verify-full
     networks: [data]
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: trust } }]
     depends_on: { postgres: { condition: service_healthy } }
 
   # The operator tool: docker compose run --rm tenantctl list
@@ -180,15 +237,21 @@ services:
     profiles: [tools]
     entrypoint: [/tenantctl]
     environment:
-      <<: [*login, *mail]
+      <<: [*login, *mail, *trust]
       DMS_FILES_SECRET: ${DMS_FILES_SECRET:?}
+      DMS_FILES_SECRET_PREVIOUS: ${DMS_FILES_SECRET_PREVIOUS:-}
       DMS_DESTRUCTION_SECRET: ${DMS_DESTRUCTION_SECRET:?}
+      DMS_DESTRUCTION_SECRET_PREVIOUS: ${DMS_DESTRUCTION_SECRET_PREVIOUS:-}
       DMS_PLATFORM_SECRET: ${DMS_PLATFORM_SECRET:?}
+      DMS_PLATFORM_SECRET_PREVIOUS: ${DMS_PLATFORM_SECRET_PREVIOUS:-}
       DMS_AUDIT_SECRET: ${DMS_AUDIT_SECRET:?run make dev}
-      DMS_MIGRATION_DATABASE_URL: postgres://dms_owner:${DMS_OWNER_PASSWORD:?}@postgres:5432/dms?sslmode=disable
+      DMS_AUDIT_OLD_KEYS: ${DMS_AUDIT_OLD_KEYS:-} # public ones, for the seals of that time
+      DMS_MIGRATION_DATABASE_URL: postgres://dms_owner:${DMS_OWNER_PASSWORD:?}@postgres:5432/dms?sslmode=verify-full
       DMS_KEYCLOAK_CLIENT: tenantctl
       DMS_KEYCLOAK_SECRET: ${KEYCLOAK_TENANTCTL_SECRET:?}
-    networks: [data, files]
+      DMS_KEYCLOAK_ADMIN_URL: http://localhost:8081 # as in KC_HOSTNAME_ADMIN; "sync" tells it to the realm "master"
+    networks: [data, files, login]
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: trust } }]
 
   # Sets up the organizations that operators order on their website (ADR-036). Holds the same
   # powerful passwords as tenantctl, so it is in no network from which requests come.
@@ -198,17 +261,22 @@ services:
     pull_policy: never
     command: [/provisioner]
     environment:
-      <<: [*login, *mail]
+      <<: [*login, *mail, *trust]
       DMS_FILES_SECRET: ${DMS_FILES_SECRET:?}
+      DMS_FILES_SECRET_PREVIOUS: ${DMS_FILES_SECRET_PREVIOUS:-}
       DMS_DESTRUCTION_SECRET: ${DMS_DESTRUCTION_SECRET:?}
+      DMS_DESTRUCTION_SECRET_PREVIOUS: ${DMS_DESTRUCTION_SECRET_PREVIOUS:-}
       DMS_PLATFORM_SECRET: ${DMS_PLATFORM_SECRET:?}
+      DMS_PLATFORM_SECRET_PREVIOUS: ${DMS_PLATFORM_SECRET_PREVIOUS:-}
       DMS_AUDIT_SECRET: ${DMS_AUDIT_SECRET:?run make dev}
-      DMS_MIGRATION_DATABASE_URL: postgres://dms_owner:${DMS_OWNER_PASSWORD:?}@postgres:5432/dms?sslmode=disable
+      DMS_AUDIT_OLD_KEYS: ${DMS_AUDIT_OLD_KEYS:-} # public ones, for the seals of that time
+      DMS_MIGRATION_DATABASE_URL: postgres://dms_owner:${DMS_OWNER_PASSWORD:?}@postgres:5432/dms?sslmode=verify-full
       DMS_KEYCLOAK_CLIENT: tenantctl
       DMS_KEYCLOAK_SECRET: ${KEYCLOAK_TENANTCTL_SECRET:?}
-      DMS_OPENCLOUD_URL: http://opencloud-{tenant}:9200 # started by scripts/files.sh
+      DMS_OPENCLOUD_URL: https://opencloud-{tenant}:9200 # started by scripts/files.sh
       DMS_INTERNAL_ADDR: 127.0.0.1:8081 # nobody in its networks has business there
-    networks: [data, files]
+    networks: [data, files, login]
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: trust } }]
     stop_grace_period: 25s
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck: { test: [CMD, /provisioner, healthcheck], interval: 5s, timeout: 3s, retries: 12 }
@@ -218,13 +286,16 @@ services:
     <<: *hardened
     image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     user: "65534"
-    environment: { MP_DISABLE_VERSION_CHECK: "true" }
+    environment: { MP_DISABLE_VERSION_CHECK: "true", MP_SMTP_TLS_CERT: /certificates/tls.pem, MP_SMTP_TLS_KEY: /certificates/tls.pem, MP_SMTP_REQUIRE_STARTTLS: "true" }
     networks: [mail]
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: mail } }]
+    depends_on: { certificates: { condition: service_completed_successfully } }
     tmpfs: [/tmp]
 
   postgres:
     image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     restart: unless-stopped
+    command: [postgres, -c, ssl=on, -c, ssl_cert_file=/certificates/tls.pem, -c, ssl_key_file=/certificates/tls.pem, -c, ssl_min_protocol_version=TLSv1.3, -c, hba_file=/etc/pg_hba.conf]
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
       DMS_OWNER_PASSWORD: ${DMS_OWNER_PASSWORD:?}
@@ -237,14 +308,17 @@ services:
     volumes:
       - postgres:/var/lib/postgresql/data
       - ./deployments/postgres/init.sh:/docker-entrypoint-initdb.d/10-dms.sh:ro
+      - ./deployments/postgres/pg_hba.conf:/etc/pg_hba.conf:ro
+      - { type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: postgres } }
+    depends_on: { certificates: { condition: service_completed_successfully } }
     healthcheck: { test: [CMD, pg_isready, -qh, 127.0.0.1], interval: 2s, timeout: 3s, retries: 30 }
 
   valkey:
     image: valkey/valkey:9-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
     restart: unless-stopped
-    command: [sh, -c, 'exec valkey-server --requirepass "$$REDISCLI_AUTH" --save "" --appendonly no']
+    command: [sh, -c, 'exec valkey-server --bind 127.0.0.1 --requirepass "$$REDISCLI_AUTH" --save "" --appendonly no']
     environment: { REDISCLI_AUTH: "${VALKEY_PASSWORD:?}" }
-    networks: [data]
+    network_mode: service:valkey-tls
     healthcheck: { test: [CMD-SHELL, "valkey-cli ping | grep -q PONG"], interval: 5s, timeout: 3s, retries: 12 }
 
   # An index that can be made again from the database at any time: tenantctl reindex
@@ -252,8 +326,8 @@ services:
     <<: *hardened
     image: solr:9@sha256:c82dd310bec7c37a99455fbe2f289f5859a8f53c934e8ca885ed4418db27d815
     entrypoint: [/start.sh]
-    environment: { SOLR_HEAP: 512m, SOLR_SEARCH_PASSWORD: "${SOLR_SEARCH_PASSWORD:?}", SOLR_INDEX_PASSWORD: "${SOLR_INDEX_PASSWORD:?}" }
-    networks: [data]
+    environment: { SOLR_HEAP: 512m, SOLR_JETTY_HOST: 127.0.0.1, SOLR_SEARCH_PASSWORD: "${SOLR_SEARCH_PASSWORD:?}", SOLR_INDEX_PASSWORD: "${SOLR_INDEX_PASSWORD:?}" }
+    network_mode: service:solr-tls
     volumes: ["solr:/var/solr", "./deployments/solr/start.sh:/start.sh:ro", "./deployments/solr/documents:/settings/documents:ro"]
     tmpfs: [/tmp]
     healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:8983/solr/admin/info/health"], interval: 5s, timeout: 3s, retries: 24 }
@@ -264,14 +338,19 @@ services:
     command: [start]
     environment:
       KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak?sslmode=verify-full&sslrootcert=/certificates/ca/ca.pem
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
       KC_HOSTNAME: http://auth.localhost:8080
-      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME_ADMIN: http://localhost:8081 # the proxy lets nobody in at the public address
+      KC_HTTP_ENABLED: "true" # only the tunnel reaches it
+      KC_HTTP_HOST: 127.0.0.1
+      KC_HTTP_MANAGEMENT_HOST: 127.0.0.1
+      KC_TRUSTSTORE_PATHS: /certificates/ca/ca.pem # for the mail server
       KC_PROXY_HEADERS: xforwarded
+      KC_CACHE: local # only one Keycloak, so it needs no port for others
       KC_HEALTH_ENABLED: "true"
-      # How many logins fail. Port 9000 is not published; the program platform reads it.
+      # How many logins fail. The program platform reads it.
       KC_METRICS_ENABLED: "true"
       KC_EVENT_METRICS_USER_ENABLED: "true"
       KC_EVENT_METRICS_USER_EVENTS: login
@@ -280,14 +359,11 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
       KC_BOOTSTRAP_ADMIN_CLIENT_ID: tenantctl
       KC_BOOTSTRAP_ADMIN_CLIENT_SECRET: ${KEYCLOAK_TENANTCTL_SECRET:?}
-    networks:
-      frontend:
-      data:
-      mail:
-      files: { aliases: [auth.localhost] } # the API and OpenCloud must find the issuer under its public name
+    network_mode: service:keycloak-tls
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: trust } }]
     depends_on: { postgres: { condition: service_healthy } }
     healthcheck:
-      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && read -r line <&3 && [[ $$line == *' 200 '* ]]"]
+      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && read -r line <&3 && [[ $$line == *' 200 '* ]]"]
       interval: 5s
       timeout: 5s
       retries: 36
@@ -295,11 +371,63 @@ services:
   s3:
     image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
     restart: unless-stopped
-    entrypoint: [sh, -c, "mkdir -p /data/users /data/buckets && exec versitygw --port :7070 --health /health --iam-dir /data/users posix /data/buckets"]
-    environment: { ROOT_ACCESS_KEY: root, ROOT_SECRET_KEY: "${S3_ROOT_SECRET_KEY:?}" }
+    entrypoint: [sh, -c, "mkdir -p /data/users /data/buckets && exec versitygw --port :7070 --cert /certificates/tls.pem --key /certificates/tls.pem --health /health --iam-dir /data/users posix /data/buckets"]
+    environment: { ROOT_ACCESS_KEY: root, ROOT_SECRET_KEY: "${S3_ROOT_SECRET_KEY:?}", SSL_CERT_DIR: /certificates/ca }
     networks: [files]
-    volumes: ["s3:/data"]
-    healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:7070/health"], interval: 5s, timeout: 3s, retries: 12 }
+    volumes: ["s3:/data", { type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: s3 } }]
+    depends_on: { certificates: { condition: service_completed_successfully } }
+    healthcheck: { test: [CMD, wget, --no-check-certificate, -qO/dev/null, "https://127.0.0.1:7070/health"], interval: 5s, timeout: 3s, retries: 12 }
+
+  # Encryption for programs that have none of their own, or only a complicated one (ADR-043). The program
+  # behind a tunnel shares its network address and listens on 127.0.0.1 only.
+  web-tls:
+    <<: *tunnel
+    command: [/tunnel, "3443=3000"]
+    networks: { frontend: { aliases: [web] } }
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: web } }]
+    healthcheck: { test: [CMD, /tunnel, check, "3443"], interval: 10s, timeout: 3s, retries: 6 }
+
+  platform-web-tls:
+    <<: *tunnel
+    command: [/tunnel, "3443=3000"]
+    networks: { platform: { aliases: [platform-web] } }
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: platform-web } }]
+    healthcheck: { test: [CMD, /tunnel, check, "3443"], interval: 10s, timeout: 3s, retries: 6 }
+
+  keycloak-tls:
+    <<: *tunnel
+    command: [/tunnel, "8443=8080", "9443=9000"]
+    networks: { login: { aliases: [keycloak] }, data: {}, mail: {} }
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: keycloak } }]
+    healthcheck: { test: [CMD, /tunnel, check, "8443"], interval: 10s, timeout: 3s, retries: 6 }
+
+  solr-tls:
+    <<: *tunnel
+    command: [/tunnel, "8984=8983"]
+    networks: { data: { aliases: [solr] } }
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: solr } }]
+    healthcheck: { test: [CMD, /tunnel, check, "8984"], interval: 10s, timeout: 3s, retries: 6 }
+
+  valkey-tls:
+    <<: *tunnel
+    command: [/tunnel, "6380=6379"]
+    networks: { data: { aliases: [valkey] } }
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: valkey } }]
+    healthcheck: { test: [CMD, /tunnel, check, "6380"], interval: 10s, timeout: 3s, retries: 6 }
+
+  clamav-tls:
+    <<: *tunnel
+    command: [/tunnel, "3311=3310"]
+    networks: { scan: { aliases: [clamav] } }
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: clamav } }]
+    healthcheck: { test: [CMD, /tunnel, check, "3311"], interval: 10s, timeout: 3s, retries: 6 }
+
+  reader-tls:
+    <<: *tunnel
+    command: [/tunnel, "9999=9998"]
+    networks: { reader: { aliases: [reader] } }
+    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: reader } }]
+    healthcheck: { test: [CMD, /tunnel, check, "9999"], interval: 10s, timeout: 3s, retries: 6 }
 
   # Only builds the image. Each tenant has its own OpenCloud: deployments/opencloud/compose.yaml
   opencloud-image:
@@ -320,12 +448,15 @@ networks:
   data: { internal: true }
   mail: { internal: true }
   files: { internal: true }
+  login: { internal: true } # Keycloak, and who needs it
   scan: { internal: true }
   reader: { internal: true }
   signatures:
   monitoring: { internal: true }
 
 volumes:
+  authority: # its key, for certificates only
+  certificates: # one folder for each program
   scan: # unpacked files during a scan
   signatures: # of ClamAV
   postgres:

@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
 	"io"
 	"net/http"
 	"strings"
@@ -69,11 +70,11 @@ func Handler(token string) http.Handler {
 }
 
 // Servers returns a server with the numbers, or none without a token: then nobody can ask.
-func Servers(addr, token string) []*http.Server {
+func Servers(addr, token string, settings *tls.Config) []*http.Server {
 	if token == "" {
 		return nil
 	}
-	return []*http.Server{{Addr: addr, Handler: Handler(token), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 5 * time.Minute}}
+	return []*http.Server{{Addr: addr, TLSConfig: settings, Handler: Handler(token), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 5 * time.Minute}}
 }
 
 // Program offers what a program can reach, and its connections to the database.

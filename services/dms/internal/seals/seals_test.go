@@ -312,3 +312,41 @@ func TestList(t *testing.T) {
 		t.Error("another chain:", got, err)
 	}
 }
+
+// After DMS_AUDIT_SECRET was changed, old seals are still right, but only the old ones.
+func TestAnotherKey(t *testing.T) {
+	l := start(t)
+	round := func() { l.write(); l.seal() }
+	round()
+	round()
+	old, err := l.k.Retire(t.Context())
+	l.must(err)
+	if old.Until != 2 {
+		t.Fatalf("the last seal is %d", old.Until)
+	}
+	stolen := l.k.Key
+	l.k.Key, l.k.Old = key(t, "b").Seals(), []OldKey{old}
+	round()
+	if got := l.check(); got != "" {
+		t.Error("after a change of the key:", got)
+	}
+	second, err := l.k.Retire(t.Context())
+	l.must(err)
+	l.k.Key, l.k.Old = key(t, "c").Seals(), append(l.k.Old, second)
+	round()
+	if got := l.check(); got != "" {
+		t.Error("after another change:", got)
+	}
+	// Somebody still has the first key and makes a new seal with it.
+	now := l.k.Key
+	l.k.Key = stolen
+	round()
+	l.k.Key = now
+	if got := l.check(); got != "5 signature" {
+		t.Errorf("a new seal with an old key: %q", got)
+	}
+	l.k.Old = nil
+	if got := l.check(); got != "1 signature, 2 signature, 3 signature, 5 signature" {
+		t.Errorf("without the old keys: %q", got)
+	}
+}

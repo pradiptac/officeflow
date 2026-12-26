@@ -4,6 +4,7 @@ package clamav
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -20,8 +21,11 @@ type Verdict struct {
 	Locked    bool   // it is or contains an archive with a password, so it could not be checked either
 }
 
-// Scanner knows the address of the server, like clamav:3310.
-type Scanner struct{ Address string }
+// Scanner knows the address of the server, like clamav:3311, which has a tunnel (ADR-043).
+type Scanner struct {
+	Address string
+	Plain   bool // without encryption, on the same computer
+}
 
 const (
 	limitPrefix  = "Heuristics.Limits.Exceeded" // needs AlertExceedsMax in clamd.conf
@@ -112,7 +116,12 @@ func (s Scanner) ask(ctx context.Context, command string) (string, error) {
 
 // connect opens a connection that breaks when ctx ends.
 func (s Scanner) connect(ctx context.Context) (net.Conn, func(), error) {
-	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", s.Address)
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	dial := (&tls.Dialer{NetDialer: dialer}).DialContext
+	if s.Plain {
+		dial = dialer.DialContext
+	}
+	conn, err := dial(ctx, "tcp", s.Address)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -14,7 +14,7 @@ The new design of the website (ADR-040) was made between part B and part C, beca
 |---|---|---|
 | A | Backup and restore: encrypted, at another place, with a fixed lifetime; restore drill; runbook (ADR-038) | Done |
 | B | Monitoring: numbers about load, queues, errors, storage; dashboards; emails to operators about problems (ADR-039) | Done |
-| C | Protection against misuse: limits for requests, audit log that shows changes, copy of it outside, list of parts for each release, changing passwords, daily virus signatures, encrypted connections between the services | first half done |
+| C | Protection against misuse: limits for requests, audit log that shows changes, copy of it outside, list of parts for each release, changing passwords, daily virus signatures, encrypted connections between the services, paper for the penetration test (ADR-041 to ADR-045) | Done |
 | D | Load tests with many organizations and documents; changing versions and going back, also of OpenCloud | |
 | E | Production setup: certificates, images from a registry, passwords in files, real S3 provider, checklist, last documents | |
 
@@ -64,11 +64,27 @@ The new design of the website (ADR-040) was made between part B and part C, beca
 | Signatures of ClamAV that are too old are noticed | `TestFreshSignatures` |
 | Every image has a list of its parts | `make sbom`, in CI |
 
-## Known limits of the first half of part C
+## Criteria for part C, second half
+| Criterion | Evidence |
+|---|---|
+| Every program answers only with encryption and a certificate that ours trust | `make smoke` |
+| A program refuses an address without encryption, unless it is on this computer | `TestNothingGoesOutWithoutEncryption` |
+| Strangers' certificates, and those for another name, are refused | `TestCertificates`, `make smoke` |
+| Making new certificates breaks nothing, and operators are told before old ones end | `TestCertificatesAreKept`, `make rotation`, `TestCertificatesEnd` |
+| All passwords can be changed; the old ones open nothing, people stay signed in | `make rotation` |
+| All keys can be changed; the old ones count until `finish`, then no more | `TestPreviousSecret`, `TestSecretsDuringAChange`, `make rotation` |
+| Old seals of the logs stay valid, but nobody can make new ones with an old key | `TestAnotherKey`, `make rotation` |
+| The administration of Keycloak is not at its public address | `make smoke` |
+| Operators see what was changed and when, never a value | `TestSecretsAreLogged`, `make rotation` |
+| A tester from outside knows what to test, and where the report goes | `docs/PENETRATION_TEST.md` |
+
+## Known limits of part C
+- The penetration test itself must be ordered by the owner.
+- Certificates between the programs are not renewed by themselves.
+- Browsers reach the development stack without encryption. HTTPS for them comes with the production setup (part E).
 - Getting new signatures for ClamAV is shown by the log of each CI run, but no test fails without them, because that depends on a server of ClamAV.
 - The limits were chosen without real traffic (part D).
 - The list of parts of the website has what its image contains. Libraries that are built into its scripts are in `apps/web/pnpm-lock.yaml`.
-- Secrets cannot be changed yet, and connections between the services are not encrypted. Both follow in the second half.
 
 ## Known limits of part B
 - The limits for alerts were chosen without real traffic.

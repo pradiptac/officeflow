@@ -21,7 +21,8 @@ export async function get(path: string, host: string, cookie: string, body?: str
     const send = url.protocol === "https:" ? secureRequest : request;
     // Longer than the 5 seconds the API waits for Keycloak.
     const type = body === undefined ? {} : { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) };
-    send(url, { method: body === undefined ? "GET" : "POST", headers: { host, cookie, ...from, ...type }, signal: AbortSignal.timeout(8000) }, (response) => {
+    // Without servername, the certificate of the API would have to fit to the host name of the visitor.
+    send(url, { servername: url.hostname, method: body === undefined ? "GET" : "POST", headers: { host, cookie, ...from, ...type }, signal: AbortSignal.timeout(8000) }, (response) => {
       let answer = "";
       response.setEncoding("utf8");
       response.on("data", (part: string) => (answer += part));

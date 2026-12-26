@@ -57,11 +57,14 @@ func run() error {
 		return err
 	}
 	defer db.Close()
+	if err := keycloak.Direct(cfg.RealmsURL, cfg.KeycloakURL); err != nil {
+		return err
+	}
 	var logins *keycloak.Failures
 	if cfg.LoginEvents != "" {
 		logins = keycloak.NewFailures(cfg.LoginEvents)
 	}
-	watcher, customers := alerts.NewWatcher(db, cfg.Mail.Server(cfg.BaseURL), cfg.BaseURL, logins, log), tenants.New(db, cfg.BaseURL)
+	watcher, customers := alerts.NewWatcher(db, cfg.Mail.Server(cfg.BaseURL), cfg.BaseURL, logins, cfg.Certificates, log), tenants.New(db, cfg.BaseURL)
 	monitor := health.NewMonitor(log, checkTimeout,
 		health.Check{Name: "postgres", Required: true, Run: db.Ping},
 		health.Check{Name: "alerts", Run: watcher.Check},
@@ -82,9 +85,9 @@ func run() error {
 	people := operators.New(db, cfg.BaseURL, login.New(cfg.RealmsURL, cfg.Keys, cfg.BaseURL.Scheme == "https", log), log)
 	people.Limits = limit.New(cfg.Limits, "", log) // there are few operators, so each copy counts for itself
 	return httpapi.Serve(ctx, log, append([]*http.Server{
-		httpapi.NewServer(cfg.ListenAddr, httpapi.NewHandler(log, people.Guard, routes(monitor, people, customers))),
+		httpapi.Encrypted(httpapi.NewServer(cfg.ListenAddr, httpapi.NewHandler(log, people.Guard, routes(monitor, people, customers))), cfg.TLS),
 		httpapi.NewServer(cfg.InternalAddr, health.Handler(monitor)),
-	}, measure.Servers(cfg.Metrics.Addr, cfg.Metrics.Token)...)...)
+	}, measure.Servers(cfg.Metrics.Addr, cfg.Metrics.Token, cfg.TLS)...)...)
 }
 
 // routes must match api/openapi/platform.yaml; a test compares them.

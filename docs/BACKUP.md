@@ -65,7 +65,7 @@ Everything is as it was when the backup began. What happened later is lost, so:
    may be given again.
 2. Rights that were taken away later are back: people who were disabled, shares, links for people outside. Ask the administrators to look at
    them. The worker sends reminders that are due once more.
-3. If somebody has broken into the old server, change all passwords in `.env` and the tenants' S3 keys before you open the new one, and
+3. If somebody has broken into the old server, change everything with `scripts/secrets.sh` before you open the new one (`docs/SECURITY.md`, “After a theft”), and
    make new keys for the backups with a new bucket.
 4. The worker now compares all files with OpenCloud. Look at the page "Health" and at `tenantctl problems` when it has finished;
    until then the page may say that the last check was not complete. `tenantctl check-all` starts it again.

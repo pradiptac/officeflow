@@ -21,4 +21,4 @@ USER 35002:35002
 ENV OMP_THREAD_LIMIT=1
 ENTRYPOINT ["java", "-Xmx512m", "-Djava.io.tmpdir=/tmp", "-Dtika.plugins.extraRoots=/tika-plugins", \
   "-cp", "/opt/tika-server/*:/opt/tika-server/lib/*", "org.apache.tika.server.core.TikaServerCli", \
-  "-h", "0.0.0.0", "-c", "/etc/reader/config.json"]
+  "-h", "127.0.0.1", "-c", "/etc/reader/config.json"]

@@ -18,13 +18,26 @@ var ErrInvalid = errors.New("sealed data is not valid")
 
 // Keys encrypts small values and identifies the DMS to Keycloak.
 type Keys struct {
-	aead   cipher.AEAD
-	client ed25519.PrivateKey
-	seals  ed25519.PrivateKey
+	aead     cipher.AEAD
+	client   ed25519.PrivateKey
+	seals    ed25519.PrivateKey
+	previous *Keys // of the secret before; nil: there is none that still counts
 }
 
-// New derives the keys. Changing the secret ends all sessions and requires
-// "tenantctl sync" for Keycloak.
+// NewWithPrevious also accepts what was made with the secret before. This is for the time after a change
+// (scripts/secrets.sh); nothing new is made with the old secret. Keycloak learns about both from "tenantctl sync".
+func NewWithPrevious(secret, previous string) (*Keys, error) {
+	k, err := New(secret)
+	if err != nil || previous == "" {
+		return k, err
+	}
+	if k.previous, err = New(previous); err != nil {
+		return nil, fmt.Errorf("the previous one: %w", err)
+	}
+	return k, nil
+}
+
+// New derives the keys.
 func New(secret string) (*Keys, error) {
 	if len(secret) < minLength {
 		return nil, fmt.Errorf("the secret needs at least %d characters", minLength)
@@ -49,11 +62,20 @@ func New(secret string) (*Keys, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Keys{aead, ed25519.NewKeyFromSeed(seed), ed25519.NewKeyFromSeed(seals)}, nil
+	return &Keys{aead, ed25519.NewKeyFromSeed(seed), ed25519.NewKeyFromSeed(seals), nil}, nil
 }
 
 // Client returns the key with which the DMS logs in to Keycloak.
 func (k *Keys) Client() ed25519.PrivateKey { return k.client }
+
+// Clients returns the public keys that Keycloak must accept: the present one, and the one before.
+func (k *Keys) Clients() []ed25519.PublicKey {
+	public := []ed25519.PublicKey{k.client.Public().(ed25519.PublicKey)} //nolint:forcetypeassert,errcheck // always, for this kind of key
+	if k.previous != nil {
+		public = append(public, k.previous.Clients()...)
+	}
+	return public
+}
 
 // Seals returns the key that signs the seals of the logs.
 func (k *Keys) Seals() ed25519.PrivateKey { return k.seals }
@@ -67,6 +89,9 @@ func (k *Keys) Seal(value []byte, purpose string) []byte {
 // Open reverses Seal.
 func (k *Keys) Open(sealed []byte, purpose string) ([]byte, error) {
 	value, err := k.aead.Open(nil, nil, sealed, []byte(purpose))
+	if err != nil && k.previous != nil {
+		return k.previous.Open(sealed, purpose)
+	}
 	if err != nil {
 		return nil, ErrInvalid
 	}

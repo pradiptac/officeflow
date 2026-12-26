@@ -12,8 +12,11 @@ services:
     environment:
       OC_URL: https://opencloud-${TENANT:?}:9200
       PROXY_HTTP_ADDR: 0.0.0.0:9200
-      PROXY_TLS: "false" # development only; in production the DMS insists on https
+      PROXY_TRANSPORT_TLS_CERT: /certificates/tls.pem
+      PROXY_TRANSPORT_TLS_KEY: /certificates/tls.pem
+      SSL_CERT_DIR: /certificates/ca # for the S3 service
       OC_INSECURE: "true" # the services inside this container use their own certificate
+      PROXY_OIDC_INSECURE: "false" # but Keycloak's is checked, when its address has https
       OC_LOG_LEVEL: error
       OC_EXCLUDE_RUN_SERVICES: web,idp,search,thumbnails,sse,ocm,ocs,webfinger,app-provider,app-registry,auth-app,activitylog,userlog,clientlog,eventhistory
       OC_OIDC_ISSUER: http://auth.localhost:8080/realms/${TENANT}
@@ -28,22 +31,25 @@ services:
       PROXY_ROLE_ASSIGNMENT_DRIVER: oidc
       PROXY_ROLE_ASSIGNMENT_OIDC_CLAIM: realm_access.roles
       STORAGE_USERS_DRIVER: decomposeds3
-      STORAGE_USERS_DECOMPOSEDS3_ENDPOINT: http://s3:7070
+      STORAGE_USERS_DECOMPOSEDS3_ENDPOINT: https://s3:7070
       STORAGE_USERS_DECOMPOSEDS3_REGION: us-east-1
       STORAGE_USERS_DECOMPOSEDS3_BUCKET: tenant-${TENANT}
       STORAGE_USERS_DECOMPOSEDS3_ACCESS_KEY: tenant-${TENANT}
       STORAGE_USERS_DECOMPOSEDS3_SECRET_KEY: ${S3_SECRET_KEY:?}
-    networks: { files: { aliases: ["opencloud-${TENANT}"] } }
+    networks: { files: { aliases: ["opencloud-${TENANT}"] }, login: } # login: Keycloak under its public name
     tmpfs: [/tmp]
     volumes:
       - config:/etc/opencloud
       - data:/var/lib/opencloud
       - ./start.sh:/start.sh:ro
+      - { type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: "opencloud-${TENANT}" } }
     healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:9205/readyz"], interval: 2s, timeout: 3s, retries: 45 }
 
 networks:
   files: { name: dms_files, external: true }
+  login: { name: dms_login, external: true }
 
 volumes:
+  certificates: { name: dms_certificates, external: true }
   config:
   data:

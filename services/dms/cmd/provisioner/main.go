@@ -49,6 +49,9 @@ func run() error {
 		return errors.New("DMS_MIGRATION_DATABASE_URL is not valid") // the original error can show parts of it
 	}
 	defer db.Close()
+	if err := keycloak.Direct(cfg.RealmsURL, cfg.KeycloakURL); err != nil {
+		return err
+	}
 	admin := keycloak.NewAdmin(cfg.RealmsURL, cfg.KeycloakClient, cfg.KeycloakSecret)
 	monitor := health.NewMonitor(log, 5*time.Second,
 		health.Check{Name: "postgres", Required: true, Run: db.Ping},
@@ -63,7 +66,7 @@ func run() error {
 		heartbeat.Run(ctx, in, "provisioner", monitor, heartbeat.Interval, log)
 	})
 	all.Go(func() { setup.Run(ctx) })
-	all.Go(func() { (&seals.Keeper{DB: db, Key: cfg.AuditKeys.Seals(), Log: log}).Run(ctx) })
+	all.Go(func() { (&seals.Keeper{DB: db, Key: cfg.AuditKeys.Seals(), Old: cfg.OldAuditKeys, Log: log}).Run(ctx) })
 	defer all.Wait()
 	defer stop()
 	return httpapi.Serve(ctx, log, httpapi.NewServer(cfg.InternalAddr, health.Handler(monitor)))

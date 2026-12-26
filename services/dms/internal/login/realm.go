@@ -15,7 +15,6 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
-	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 )
 
@@ -51,7 +50,7 @@ type realm struct {
 }
 
 func newRealms(baseURL string, keys *secret.Keys) *realms {
-	return &realms{baseURL: baseURL, keys: keys, client: &http.Client{Timeout: requestTimeout, Transport: measure.Transport("keycloak", http.DefaultTransport)}, known: map[string]*realm{}}
+	return &realms{baseURL: baseURL, keys: keys, client: &http.Client{Timeout: requestTimeout, Transport: keycloak.Transport()}, known: map[string]*realm{}}
 }
 
 // get returns a realm. Its addresses and keys are loaded once.

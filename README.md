@@ -25,7 +25,8 @@ OpenCloud is compiled from source. Random passwords are written to `.env` and
 | http://mail.localhost:8080 | all mail the system sends; the first login starts with the invitation there |
 | http://localhost:8080 | state of the system |
 | http://platform.localhost:8080 | administration of the platform, for operators; see below |
-| http://auth.localhost:8080 | Keycloak; user `admin`, password `KEYCLOAK_ADMIN_PASSWORD` in `.env` |
+| http://auth.localhost:8080 | only the pages for signing in |
+| http://localhost:8081 | administration of Keycloak; user `admin`, password `KEYCLOAK_ADMIN_PASSWORD` in `.env` |
 
 Nothing else can be reached from outside the containers. To look into the database:
 

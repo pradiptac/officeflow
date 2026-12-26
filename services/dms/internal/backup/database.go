@@ -50,7 +50,10 @@ func (d Database) run(ctx context.Context, database string, in io.Reader, out io
 	var problem strings.Builder
 	c := exec.CommandContext(ctx, program, args...) //nolint:gosec // only called below
 	c.Env = append(os.Environ(), "PGHOST="+d.address.Hostname(), "PGPORT="+port, "PGUSER="+d.address.User.Username(), "PGPASSWORD="+password,
-		"PGDATABASE="+database, "PGSSLMODE="+d.address.Query().Get("sslmode"), "PGSSLROOTCERT="+d.address.Query().Get("sslrootcert"), "PGCONNECT_TIMEOUT=10")
+		"PGDATABASE="+database, "PGSSLMODE="+d.address.Query().Get("sslmode"), "PGCONNECT_TIMEOUT=10")
+	if trusted := d.address.Query().Get("sslrootcert"); trusted != "" { // otherwise PGSSLROOTCERT of this program counts
+		c.Env = append(c.Env, "PGSSLROOTCERT="+trusted)
+	}
 	c.Stdin, c.Stdout, c.Stderr = in, out, &problem
 	if err := c.Run(); err != nil {
 		text := problem.String()

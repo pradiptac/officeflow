@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,8 +45,14 @@ const usage = `usage:
   tenantctl problems                       what needs the attention of an operator
   tenantctl log-check                      compare the logs of all organizations and of the platform with their seals
   tenantctl log-accept REASON              you know why the logs do not fit; ends the warning
+  tenantctl secrets                        when passwords, keys and certificates were changed the last time
   tenantctl after-restore < LIST           after a backup was restored: end all sessions, destroy again what was
                                            destroyed since then, write all search indexes; can be repeated
+
+For scripts/secrets.sh, which changes passwords and keys:
+  tenantctl keycloak-passwords             tell Keycloak DMS_KEYCLOAK_NEW_SECRET and DMS_KEYCLOAK_NEW_ADMIN_PASSWORD
+  tenantctl log-key                        the public key of the seals so far, for DMS_AUDIT_OLD_KEYS
+  tenantctl secrets-changed WHAT           write into the log that it was done
 
 The people who may use the website for the administration of the platform:
   tenantctl operators                      list them
@@ -61,7 +68,7 @@ func main() {
 }
 
 func run(args []string) error {
-	want := map[string]int{"create": 3, "connect": 2, "list": 0, "waiting": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "plans": 0, "subscribe": 3, "usage": 1, "check": 1, "check-all": 0, "reindex": 1, "reread": 1, "confirm-destroyed": 2, "after-restore": 0, "log-check": 0, "log-accept": 1,
+	want := map[string]int{"create": 3, "connect": 2, "list": 0, "waiting": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "plans": 0, "subscribe": 3, "usage": 1, "check": 1, "check-all": 0, "reindex": 1, "reread": 1, "confirm-destroyed": 2, "after-restore": 0, "log-check": 0, "log-accept": 1, "log-key": 0, "keycloak-passwords": 0, "secrets": 0, "secrets-changed": 1,
 		"operators": 0, "operator-add": 1, "operator-reset": 1, "operator-remove": 1}
 	if len(args) == 0 {
 		return errors.New(usage)
@@ -80,8 +87,11 @@ func run(args []string) error {
 		return err
 	}
 	defer func() { _ = db.Close(context.WithoutCancel(ctx)) }()
+	if err := keycloak.Direct(cfg.RealmsURL, cfg.KeycloakURL); err != nil {
+		return err
+	}
 	s := provisioning.Service{DB: db, Actor: platformlog.Command, Keycloak: keycloak.NewAdmin(cfg.RealmsURL, cfg.KeycloakClient, cfg.KeycloakSecret),
-		Base: cfg.BaseURL, RealmsURL: cfg.RealmsURL, Keys: cfg.Keys, FileKeys: cfg.FileKeys, DestroyKeys: cfg.DestroyKeys, PlatformKeys: cfg.PlatformKeys, SMTP: cfg.SMTP}
+		Base: cfg.BaseURL, RealmsURL: cfg.RealmsURL, AdminURL: cfg.KeycloakAdminURL, Keys: cfg.Keys, FileKeys: cfg.FileKeys, DestroyKeys: cfg.DestroyKeys, PlatformKeys: cfg.PlatformKeys, SMTP: cfg.SMTP}
 
 	switch args[0] {
 	case "create":
@@ -183,13 +193,34 @@ func run(args []string) error {
 		}
 		fmt.Printf("Documents destroyed again: %d of %d that were destroyed lately.\n", again, len(list))
 	case "log-check":
-		return checkLog(ctx, seals.Keeper{DB: db, Key: cfg.AuditKeys.Seals()})
+		return checkLog(ctx, seals.Keeper{DB: db, Key: cfg.AuditKeys.Seals(), Old: cfg.OldAuditKeys})
 	case "log-accept":
 		found, err := s.AcceptLog(ctx, args[1])
 		if err != nil {
 			return err
 		}
 		fmt.Println("Findings accepted:", found)
+	case "log-key":
+		old, err := (&seals.Keeper{DB: db, Key: cfg.AuditKeys.Seals()}).Retire(ctx)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%d:%s\n", old.Until, base64.StdEncoding.EncodeToString(old.Key))
+	case "keycloak-passwords":
+		return s.ChangeKeycloakPasswords(ctx, cfg.KeycloakClient, os.Getenv("DMS_KEYCLOAK_NEW_SECRET"), os.Getenv("DMS_KEYCLOAK_NEW_ADMIN_PASSWORD"))
+	case "secrets-changed":
+		return s.SecretsChanged(ctx, args[1])
+	case "secrets":
+		changes, err := s.Secrets(ctx)
+		if err != nil {
+			return err
+		}
+		for _, c := range changes {
+			fmt.Printf("%-14s %s\n", c.What, c.At.UTC().Format(time.DateTime))
+		}
+		if len(changes) == 0 {
+			fmt.Println("Nothing was changed yet.")
+		}
 	case "operator-add":
 		if err := s.AddOperator(ctx, args[1]); err != nil {
 			return err

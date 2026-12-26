@@ -1,5 +1,5 @@
 """What smoke.py and drill.py share: a browser without pictures, and access to the running development stack."""
-import hashlib, html, json, re, subprocess, time
+import html, json, re, subprocess, time
 import urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
@@ -38,6 +38,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class Browser:
     """Follows redirects and forms between our website and Keycloak, with cookies per host."""
+    at = BASE  # where the proxy is
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
 
     def __init__(self):
@@ -48,7 +49,7 @@ class Browser:
             url = urllib.parse.urljoin(self.url, url)
             u = urllib.parse.urlsplit(url)
             jar = self.cookies.setdefault(u.netloc, {})
-            req = urllib.request.Request(BASE + (u.path or "/") + ("?" + u.query if u.query else ""),
+            req = urllib.request.Request(self.at + (u.path or "/") + ("?" + u.query if u.query else ""),
                                          data=None if data is None else data if isinstance(data, bytes) else (data if isinstance(data, str) else urllib.parse.urlencode(data)).encode(), method=method,
                                          headers={"Host": u.netloc, "Cookie": "; ".join(f"{k}={v}" for k, v in jar.items()), **dict(headers)})
             try:
@@ -127,7 +128,7 @@ def wait(want, seconds=25):
 env = dict(line.split("=", 1) for line in (ROOT / ".env").read_text().splitlines() if "=" in line)
 
 sql = lambda q: compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "dms", "-Atc", q).strip()
-PASSWORD = "Smoke-" + hashlib.sha256(env["DMS_SECRET"].encode()).hexdigest()[:20]
+PASSWORD = "Smoke-" + env["TEST_PASSWORD"][:20]
 
 
 def enter(tenant, email):
@@ -151,3 +152,31 @@ def enter(tenant, email):
     return b
 
 
+# For a container that must trust our certificates.
+TRUST = ("-e", "NODE_EXTRA_CA_CERTS=/certificates/ca/ca.pem", "--mount", "type=volume,src=dms_certificates,dst=/certificates,readonly,volume-subpath=trust")
+
+# Runs in the web image, inside the private file network. Keys come from stdin.
+S3_CHECK = r"""
+import { createHash, createHmac } from "node:crypto";
+const { keys } = JSON.parse(await new Response(process.stdin).text());
+const hash = (v) => createHash("sha256").update(v).digest("hex"), mac = (k, v) => createHmac("sha256", k).update(v).digest();
+async function call(user, bucket, name = "", method = "GET", body = "") { // AWS signature, version 4
+  const time = new Date().toISOString().replace(/[-:]|\.\d+/g, ""), day = time.slice(0, 8), scope = `${day}/us-east-1/s3/aws4_request`;
+  const head = { host: "s3:7070", "x-amz-content-sha256": hash(body), "x-amz-date": time }, names = Object.keys(head).join(";");
+  const request = [method, `/${bucket}/${name}`, "", ...Object.entries(head).map((h) => h.join(":")), "", names, hash(body)].join("\n");
+  const key = [day, "us-east-1", "s3", "aws4_request"].reduce(mac, "AWS4" + keys[user]);
+  const signature = mac(key, ["AWS4-HMAC-SHA256", time, scope, hash(request)].join("\n")).toString("hex");
+  const r = await fetch(`https://s3:7070/${bucket}/${name}`, { method, body: body || undefined, headers: { ...head,
+    Authorization: `AWS4-HMAC-SHA256 Credential=${user}/${scope}, SignedHeaders=${names}, Signature=${signature}` } });
+  return r.status;
+}
+const [a, b] = Object.keys(keys);
+console.log(JSON.stringify({ own: await call(a, a), other: await call(a, b), write: await call(a, b, "smoke", "PUT", "x") }));
+"""
+
+
+def s3_check(keys):
+    """What the first of two S3 users can do in its own bucket and in the other one."""
+    r = subprocess.run(["docker", "run", "--rm", "-i", "--network", "dms_files", *TRUST, "dms-web:dev", "node", "--input-type=module", "-e", S3_CHECK],
+                       input=json.dumps({"keys": keys}), capture_output=True, text=True, timeout=60)
+    return json.loads(r.stdout or "{}") or r.stderr[-400:]

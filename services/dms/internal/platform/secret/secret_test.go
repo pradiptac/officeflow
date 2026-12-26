@@ -44,3 +44,35 @@ func TestShortSecretIsRefused(t *testing.T) {
 		t.Fatal("expected an error")
 	}
 }
+
+func TestPreviousSecret(t *testing.T) {
+	a, b := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	old, sealed := keys(t, a), keys(t, a).Seal([]byte("x"), "one")
+	both, err := NewWithPrevious(b, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := both.Open(sealed, "one"); err != nil || string(v) != "x" {
+		t.Error("what was sealed before the change cannot be opened:", err)
+	}
+	if _, err := both.Open(sealed, "two"); err == nil {
+		t.Error("opened for another purpose")
+	}
+	if _, err := old.Open(both.Seal([]byte("x"), "one"), "one"); err == nil {
+		t.Error("new values are sealed with the old secret")
+	}
+	if public := both.Clients(); len(public) != 2 || !public[0].Equal(keys(t, b).Client().Public()) || !public[1].Equal(old.Client().Public()) {
+		t.Error("Keycloak must accept both keys, the new one first")
+	}
+	if !both.Seals().Equal(keys(t, b).Seals()) {
+		t.Error("the logs are sealed with the old key")
+	}
+	if alone, err := NewWithPrevious(b, ""); err != nil || len(alone.Clients()) != 1 {
+		t.Error(err)
+	} else if _, err := alone.Open(sealed, "one"); err == nil {
+		t.Error("the old secret still counts")
+	}
+	if _, err := NewWithPrevious(b, "short"); err == nil {
+		t.Error("a short previous secret was accepted")
+	}
+}

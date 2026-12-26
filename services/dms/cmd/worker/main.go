@@ -19,11 +19,13 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/destruction"
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
+	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
 	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
 	"github.com/pradiptac/officeflow/services/dms/internal/pages/render"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/heartbeat"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/search"
@@ -59,7 +61,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	scanner := clamav.Scanner{Address: cfg.Scanner}
+	if err := keycloak.Direct(cfg.RealmsURL, cfg.KeycloakURL); err != nil {
+		return err
+	}
+	scanner := clamav.Scanner{Address: cfg.Scanner, Plain: cfg.PlainScanner}
 	index, err := search.Open(cfg.SolrURL)
 	if err != nil {
 		return fmt.Errorf("DMS_SOLR_URL: %w", err)
@@ -82,11 +87,11 @@ func run() error {
 		health.Check{Name: "reader", Run: reader.Check},
 	)
 	measure.Program(func() map[string]bool { return monitor.Report().Services }, db.Connections)
-	servers := append(measure.Servers(cfg.Metrics.Addr, cfg.Metrics.Token), &http.Server{Addr: cfg.InternalAddr, Handler: health.Handler(monitor), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second})
+	servers := append(measure.Servers(cfg.Metrics.Addr, cfg.Metrics.Token, cfg.TLS), &http.Server{Addr: cfg.InternalAddr, Handler: health.Handler(monitor), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second})
 	failed := make(chan error, len(servers))
 	for _, server := range servers {
 		go func() {
-			if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			if err := httpapi.Listen(server); !errors.Is(err, http.ErrServerClosed) {
 				failed <- err
 				stop()
 			}

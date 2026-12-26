@@ -8,28 +8,10 @@ import concurrent.futures, csv, hashlib, hmac, html, io, json, os, re, socket, s
 import urllib.error, urllib.parse, urllib.request
 
 import stack
-from stack import AUTH, BASE, HOST, MAIL, PASSWORD, ROOT, Browser, check, check_logs, compose, enter, env, http, invitation, sql, tenantctl, wait
+from stack import AUTH, BASE, HOST, MAIL, PASSWORD, ROOT, Browser, check, check_logs, compose, enter, env, http, invitation, s3_check, sql, tenantctl, wait
 
 SERVICES = {"api", "web", "proxy", "postgres", "valkey", "solr", "keycloak", "s3", "mail", "worker", "clamav", "freshclam", "reader", "platform", "platform-web", "provisioner"}
-
-# Runs in the web image, inside the private file network. Keys come from stdin.
-S3_CHECK = r"""
-import { createHash, createHmac } from "node:crypto";
-const { keys } = JSON.parse(await new Response(process.stdin).text());
-const hash = (v) => createHash("sha256").update(v).digest("hex"), mac = (k, v) => createHmac("sha256", k).update(v).digest();
-async function call(user, bucket, name = "", method = "GET", body = "") { // AWS signature, version 4
-  const time = new Date().toISOString().replace(/[-:]|\.\d+/g, ""), day = time.slice(0, 8), scope = `${day}/us-east-1/s3/aws4_request`;
-  const head = { host: "s3:7070", "x-amz-content-sha256": hash(body), "x-amz-date": time }, names = Object.keys(head).join(";");
-  const request = [method, `/${bucket}/${name}`, "", ...Object.entries(head).map((h) => h.join(":")), "", names, hash(body)].join("\n");
-  const key = [day, "us-east-1", "s3", "aws4_request"].reduce(mac, "AWS4" + keys[user]);
-  const signature = mac(key, ["AWS4-HMAC-SHA256", time, scope, hash(request)].join("\n")).toString("hex");
-  const r = await fetch(`http://s3:7070/${bucket}/${name}`, { method, body: body || undefined, headers: { ...head,
-    Authorization: `AWS4-HMAC-SHA256 Credential=${user}/${scope}, SignedHeaders=${names}, Signature=${signature}` } });
-  return r.status;
-}
-const [a, b] = Object.keys(keys);
-console.log(JSON.stringify({ own: await call(a, a), other: await call(a, b), write: await call(a, b, "smoke", "PUT", "x") }));
-"""
+SERVICES |= {f"{s}-tls" for s in ("web", "platform-web", "keycloak", "solr", "valkey", "clamav", "reader")}
 
 
 print("## Services")
@@ -58,13 +40,52 @@ probe = "const net=require('net');const s=net.connect({0},{1!r});s.setTimeout(20
         "s.on('connect',()=>{{console.log('open');process.exit()}});" \
         "for(const e of ['error','timeout'])s.on(e,()=>{{console.log('closed');process.exit()}})"
 reach = lambda host, port, site="web": compose("exec", "-T", site, "node", "-e", probe.format(port, host)).strip()
-check(reach("api", 8080) == "open", "the website reaches the API")
-for host, port in (("postgres", 5432), ("opencloud-dev", 9200), ("s3", 7070), ("solr", 8983), ("clamav", 3310)):
+check(reach("api", 8443) == "open", "the website reaches the API")
+for host, port in (("postgres", 5432), ("opencloud-dev", 9200), ("s3", 7070), ("solr", 8984), ("clamav", 3311), ("keycloak", 8443)):
     check(reach(host, port) == "closed", f"the website does not reach {host}")
 
-check(reach("platform", 8080, "platform-web") == "open", "the administration has its own website, which reaches its API")
-for site, host, port in (("web", "platform", 8080), ("platform-web", "api", 8080), ("platform-web", "postgres", 5432), ("platform-web", "keycloak", 8080), ("platform-web", "provisioner", 8081)):
+check(reach("platform", 8443, "platform-web") == "open", "the administration has its own website, which reaches its API")
+for site, host, port in (("web", "platform", 8443), ("platform-web", "api", 8443), ("platform-web", "postgres", 5432), ("platform-web", "keycloak", 8443), ("platform-web", "provisioner", 8081)):
     check(reach(host, port, site) == "closed", f"{site} does not reach {host}")
+
+print("\n## Encrypted connections")
+# Who listens where, and the ports without encryption that must not answer.
+LISTENERS = {"api": [8443, 8080, 8081], "platform": [8443, 8080, 8081], "worker": [None, 8080, 8081], "web": [3443, 3000], "platform-web": [3443, 3000], "keycloak": [8443, 8080, 9000], "solr": [8984, 8983],
+             "valkey": [6380, 6379], "clamav": [3311, 3310], "reader": [9999, 9998], "s3": [7070], "opencloud-dev": [9200]}
+CONNECT = r"""
+import net from "node:net"; import tls from "node:tls"; import { readFileSync } from "node:fs";
+const ca = readFileSync("/certificates/ca/ca.pem"), done = (s) => new Promise((r) => { s.setTimeout(3000); for (const e of ["error", "timeout"]) s.on(e, (x) => { r(x?.code ?? e); s.destroy(); }); s.on(s.encrypted ? "secureConnect" : "connect", () => { r(s.encrypted ? s.getProtocol() : "open"); s.destroy(); }); });
+const out = {};
+for (const [host, [first, ...others]] of Object.entries(JSON.parse(process.argv[1]))) out[host] = [first && await done(tls.connect({ host, port: first, servername: host, ca })), first && await done(tls.connect({ host, port: first, servername: host })), ...await Promise.all(others.map((port) => done(net.connect(port, host))))];
+console.log(JSON.stringify(out));
+"""
+r = subprocess.run(["docker", "run", "--rm", *(f"--network=dms_{n}" for n in ("frontend", "platform", "data", "files", "login", "scan", "reader", "monitoring")),
+                    "--mount", "type=volume,src=dms_certificates,dst=/certificates,readonly,volume-subpath=trust", "dms-web:dev", "node", "--input-type=module", "-e", CONNECT, json.dumps(LISTENERS)],
+                   capture_output=True, text=True, timeout=120)
+got = json.loads(r.stdout or "{}")
+check(got and all(a[0] in ("TLSv1.3", None) for a in got.values()), "every program has a certificate that ours trust", {k: a[0] for k, a in got.items()} or r.stderr[-400:])
+check(got and all(a[1] in ("UNABLE_TO_VERIFY_LEAF_SIGNATURE", "SELF_SIGNED_CERT_IN_CHAIN", None) for a in got.values()), "and nobody else does", {k: a[1] for k, a in got.items()})
+check(got and all(x == "ECONNREFUSED" for a in got.values() for x in a[2:]), "nobody answers without encryption", {k: a[2:] for k, a in got.items()})
+psql = lambda mode: subprocess.run(["docker", "compose", "exec", "-T", "-e", "PGPASSWORD=" + env["DMS_APP_PASSWORD"], "postgres", "psql", "-Atc", "SELECT version FROM pg_stat_ssl WHERE pid = pg_backend_pid()",
+                                    f"host=postgres user=dms_app dbname=dms sslmode={mode} sslrootcert=/certificates/ca/ca.pem"], cwd=ROOT, capture_output=True, text=True)
+check(psql("verify-full").stdout.strip() == "TLSv1.3" and "no encryption" in psql("disable").stderr, "the database neither", psql("disable").stderr)
+check(sql("SELECT count(*) FROM pg_stat_ssl s JOIN pg_stat_activity a USING (pid) WHERE a.client_addr IS NOT NULL AND NOT s.ssl") == "0" and int(sql("SELECT count(*) FROM pg_stat_ssl WHERE ssl")) > 3, "all programs talk to it like this")
+
+print("\n## Administration of Keycloak")
+shut = {p: http(p, AUTH)[0] for p in ("/", "/admin/", "/admin/master/console/", "/admin/realms/dev/users", "/realms/master/.well-known/openid-configuration", "/realms/master", "/realms/dev/../master/protocol/openid-connect/token", "/realms//master/account",
+                                         "/realms/%6daster/account", "/realms/dev/..;/master/account", "/metrics", "/health")}
+check(all(c in (400, 404) for c in shut.values()), "it is not at the public address", shut)
+check(http("/realms/dev/.well-known/openid-configuration", AUTH)[0] == 200, "where people sign in")
+manage = Browser()
+manage.at = "http://127.0.0.1:8081"
+manage.open("http://localhost:8081/admin/master/console/")
+check(manage.code == 200 and "localhost:8081" in manage.body, "but at an address of its own", manage.code)
+manage.open("http://localhost:8081/realms/master/protocol/openid-connect/auth?" + urllib.parse.urlencode({"client_id": "security-admin-console", "response_type": "code", "scope": "openid", "code_challenge": "x" * 43,
+                                                                                                         "code_challenge_method": "S256", "redirect_uri": "http://localhost:8081/admin/master/console/"}))
+form = re.search(r'<form[^>]*action="([^"]+)"', manage.body)
+check(form and form.group(1).startswith("http://localhost:8081/realms/master/"), "with its own page for signing in", form and form.group(1))
+manage.submit(username="admin", password=env["KEYCLOAK_ADMIN_PASSWORD"])
+check(manage.code == 200 and "code=" in manage.url, "which lets the administrator in", (manage.code, manage.url[:80]))
 
 print("\n## Sign-in and tenants")
 people = {}
@@ -214,7 +235,7 @@ check(n.api(NEW, "GET", "/users")[0] == 200, "and nothing happens by itself")
 ok, before = check_logs()
 check(ok and not re.search(r"Entries under a seal: 0,", before), "the logs fit to their seals", before)
 check(health["logs"]["sealed_at"] and not health["logs"]["changed"], "the page about health says so as well", health["logs"])
-victim = sql("SELECT l.id FROM audit_logs l WHERE l.occurred_at < now() - interval '3 minutes' ORDER BY l.occurred_at DESC LIMIT 1")
+victim = sql("SELECT id FROM audit_logs WHERE seal IS NOT NULL ORDER BY occurred_at DESC LIMIT 1")
 tamper = lambda action: sql(f"BEGIN; SET LOCAL session_replication_role = replica; UPDATE audit_logs SET action = '{action}' WHERE id = '{victim}'; COMMIT")
 right = sql(f"SELECT action FROM audit_logs WHERE id = '{victim}'")
 tamper("tenant.suspended" if right != "tenant.suspended" else "tenant.activated")
@@ -230,10 +251,8 @@ check(olga.api("platform", "GET", "/platform/me")[0] == 401, "a removed operator
 
 print("\n## Files")
 keys = {f"tenant-{f.stem}": f.read_text().strip().partition("=")[2] for f in sorted((ROOT / ".tenants").glob("*.env"))}
-r = subprocess.run(["docker", "run", "--rm", "-i", "--network", "dms_files", "dms-web:dev", "node", "--input-type=module", "-e", S3_CHECK],
-                   input=json.dumps({"keys": keys}), capture_output=True, text=True, timeout=60)
-got = json.loads(r.stdout or "{}")
-check(got == {"own": 200, "other": 403, "write": 403}, "the S3 key of a tenant opens only its own bucket", got or r.stderr[-400:])
+got = s3_check(keys)
+check(got == {"own": 200, "other": 403, "write": 403}, "the S3 key of a tenant opens only its own bucket", got)
 
 subprocess.run(["scripts/files.sh", "add", "smoke-a", "Company smoke-a", "admin@smoke-a.example"], cwd=ROOT, check=True, capture_output=True)
 docker = lambda *args: subprocess.run(["docker", *args], check=True, capture_output=True)
@@ -515,7 +534,7 @@ check([s["in"] for s in snippet] == ["content"] and [p["text"] for p in snippet[
 check(scan not in str(search(user, "lanterns")) + str(search(b, "lanterns", "smoke-b")), "others and other tenants do not find it")
 check(change(["deu", "eng"]) == 200 and until("Straßenlaternen", scan), "with German as a language, it is read again and its German words are found")
 code = subprocess.run(["docker", "compose", "exec", "-T", "reader", "bash", "-c",
-                       "for a in postgres/5432 solr/8983 opencloud/9200 worker/8081 1.1.1.1/443; do timeout 3 bash -c \"exec 3<>/dev/tcp/$a\" && exit 1; done; ! touch /etc/x /opt/x && touch /tmp/x"],
+                       "for a in postgres/5432 solr/8984 keycloak/8443 worker/8081 1.1.1.1/443; do timeout 3 bash -c \"exec 3<>/dev/tcp/$a\" && exit 1; done; ! touch /etc/x /opt/x && touch /tmp/x"],
                       cwd=ROOT, capture_output=True).returncode
 check(code == 0, "the reader reaches no other service and cannot change its own programs")
 compose("stop", "-t", "2", "reader")

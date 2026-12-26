@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/encrypt"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/mailer"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
@@ -36,6 +37,9 @@ const (
 	diskFull                = 0.9
 )
 
+// certificatesEnd is how long before the end of a certificate the warning begins.
+var certificatesEnd = 30 * 24 * time.Hour
+
 // urgent kinds are told at once, the others at most once a day.
 var urgent = append(slices.Clone(tenants.WarningKinds), "upload_waiting", "upload_failed", "storage_finding", "workflow_stuck", "email_waiting", "search_late")
 
@@ -48,21 +52,22 @@ type finding struct {
 
 // Watcher does the work. Several programs can have one: only one of them looks at a time.
 type Watcher struct {
-	db      *postgres.DB
-	server  mailer.Server
-	base    *url.URL
-	logins  *keycloak.Failures // nil: unknown
-	log     *slog.Logger
-	begun   time.Time
-	looked  atomic.Int64 // when it worked last, in seconds
-	away    atomic.Pointer[error]
-	checked time.Time // the mail server
+	db           *postgres.DB
+	server       mailer.Server
+	base         *url.URL
+	logins       *keycloak.Failures // nil: unknown
+	certificates string             // folder with those of all programs; empty: nobody watches when they end
+	log          *slog.Logger
+	begun        time.Time
+	looked       atomic.Int64 // when it worked last, in seconds
+	away         atomic.Pointer[error]
+	checked      time.Time // the mail server
 }
 
 // NewWatcher needs a database connection with the role dms_platform. base is the address of
 // the DMS; that of the website for operators is made of it.
-func NewWatcher(db *postgres.DB, server mailer.Server, base *url.URL, logins *keycloak.Failures, log *slog.Logger) *Watcher {
-	return &Watcher{db: db, server: server, base: base, logins: logins, log: log, begun: time.Now()}
+func NewWatcher(db *postgres.DB, server mailer.Server, base *url.URL, logins *keycloak.Failures, certificates string, log *slog.Logger) *Watcher {
+	return &Watcher{db: db, server: server, base: base, logins: logins, certificates: certificates, log: log, begun: time.Now()}
 }
 
 // Check tells whether somebody looks for problems. If not, the public status says so, and
@@ -124,6 +129,9 @@ func (w *Watcher) Look(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if ending, found := w.ending(ctx); found {
+			all = append(all, ending)
+		}
 		if err := note(ctx, tx, all); err != nil {
 			return err
 		}
@@ -156,6 +164,19 @@ func (w *Watcher) reached(ctx context.Context, err error) {
 	case ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded):
 		w.away.Store(&err)
 	}
+}
+
+// ending warns a month before a certificate of our programs ends: then nothing works any more.
+func (w *Watcher) ending(ctx context.Context) (finding, bool) {
+	if w.certificates == "" {
+		return finding{}, false
+	}
+	end, err := encrypt.FirstEnd(w.certificates)
+	if err != nil {
+		w.log.WarnContext(ctx, "nobody knows when the certificates end", "error", err)
+		return finding{}, false
+	}
+	return finding{kind: "certificates_ending", facts: map[string]any{"ends_on": end.UTC().Format(time.DateOnly)}}, time.Until(end) < certificatesEnd
 }
 
 // find lists everything that is wrong at the moment.

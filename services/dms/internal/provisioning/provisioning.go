@@ -41,6 +41,7 @@ type Service struct {
 	Keycloak  *keycloak.Admin
 	Base      *url.URL
 	RealmsURL string
+	AdminURL  string // where Keycloak is administered, if that is not the public address
 	Keys      *secret.Keys
 	FileKeys  *secret.Keys // for the service account that works with files
 	// For the service account that can destroy files.
@@ -204,6 +205,11 @@ func (s *Service) Sync(ctx context.Context) error {
 		return err
 	}
 	var errs []error
+	if s.AdminURL != "" {
+		if err := s.Keycloak.SetAddress(ctx, "master", s.AdminURL); err != nil {
+			errs = append(errs, fmt.Errorf("the administration of Keycloak: %w", err))
+		}
+	}
 	var operators bool
 	if err := s.DB.QueryRow(ctx, `SELECT EXISTS (SELECT FROM operators)`).Scan(&operators); err != nil {
 		return err

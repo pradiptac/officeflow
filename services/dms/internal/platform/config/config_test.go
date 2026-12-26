@@ -1,19 +1,22 @@
 package config
 
 import (
+	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/encrypt"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/limit"
 )
 
 func valid(t *testing.T) {
 	t.Helper()
-	t.Setenv("DMS_DATABASE_URL", "postgres://dms_app:pw@db/dms")
-	t.Setenv("DMS_VALKEY_URL", "redis://:pw@valkey:6379")
-	t.Setenv("DMS_SOLR_URL", "http://dms_search:pw@solr:8983/solr")
+	t.Setenv("DMS_DATABASE_URL", "postgres://dms_app:pw@db/dms?sslmode=verify-full")
+	t.Setenv("DMS_VALKEY_URL", "rediss://:pw@valkey:6380")
+	t.Setenv("DMS_SOLR_URL", "https://dms_search:pw@solr:8984/solr")
 	t.Setenv("DMS_BASE_URL", "https://dms.example")
 	t.Setenv("DMS_REALMS_URL", "https://auth.dms.example/realms/")
 	t.Setenv("DMS_SECRET", strings.Repeat("k", 32))
@@ -29,6 +32,12 @@ func files(t *testing.T) {
 	t.Setenv("DMS_STAGING_URL", "https://s3.example/staging")
 	t.Setenv("DMS_STAGING_ACCESS_KEY", "staging")
 	t.Setenv("DMS_STAGING_SECRET_KEY", "pw")
+	t.Setenv("DMS_KEYCLOAK_URL", "https://keycloak:8443")
+	a := encrypt.Authority{Private: t.TempDir(), Shared: t.TempDir(), Owner: func(string, int) error { return nil }}
+	if err := errors.Join(a.Open(false), a.Ensure(encrypt.Program{Name: "api"})); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DMS_TLS_FILE", filepath.Join(a.Shared, "api", "tls.pem"))
 }
 
 func TestLoadAPI(t *testing.T) {
@@ -37,7 +46,7 @@ func TestLoadAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.ListenAddr != ":8080" || !strings.HasSuffix(c.SolrURL, "@solr:8983/solr") || c.MaxUpload != 1<<30 {
+	if c.ListenAddr != ":8080" || !strings.HasSuffix(c.SolrURL, "@solr:8984/solr") || c.MaxUpload != 1<<30 {
 		t.Fatalf("unexpected settings: %q %q", c.ListenAddr, c.SolrURL)
 	}
 	if c.Limits != (limit.Rates{Address: limit.Rate{PerMinute: 600, Burst: 200}, Person: limit.Rate{PerMinute: 1200, Burst: 300}, Tenant: limit.Rate{PerMinute: 12000, Burst: 2000}}) {
@@ -52,7 +61,7 @@ func TestLoadAPI(t *testing.T) {
 func TestSecretFromFile(t *testing.T) {
 	valid(t)
 	path := filepath.Join(t.TempDir(), "url")
-	if err := os.WriteFile(path, []byte("postgres://dms_app:file@db/dms\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("postgres://dms_app:file@db/dms?sslmode=verify-full\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("DMS_DATABASE_URL_FILE", path)
@@ -69,7 +78,7 @@ func TestSecretFromFile(t *testing.T) {
 func TestErrorsNameTheSettingButNotTheSecret(t *testing.T) {
 	valid(t)
 	t.Setenv("DMS_DATABASE_URL", "postgres://dms_app:topsecret@db:bad port/dms")
-	t.Setenv("DMS_SOLR_URL", "ftp://dms_search:topsecret@solr:8983/solr")
+	t.Setenv("DMS_SOLR_URL", "ftp://dms_search:topsecret@solr:8984/solr")
 	t.Setenv("DMS_VALKEY_URL", "")
 	_, err := LoadAPI()
 	if err == nil {
@@ -87,7 +96,7 @@ func TestErrorsNameTheSettingButNotTheSecret(t *testing.T) {
 
 func TestToolNeedsItsOwnFileSecret(t *testing.T) {
 	valid(t)
-	t.Setenv("DMS_MIGRATION_DATABASE_URL", "postgres://dms_owner:pw@db/dms")
+	t.Setenv("DMS_MIGRATION_DATABASE_URL", "postgres://dms_owner:pw@db/dms?sslmode=verify-full")
 	t.Setenv("DMS_KEYCLOAK_CLIENT", "tenantctl")
 	t.Setenv("DMS_KEYCLOAK_SECRET", "pw")
 	t.Setenv("DMS_SMTP_HOST", "mail")
@@ -117,7 +126,7 @@ func TestToolNeedsItsOwnFileSecret(t *testing.T) {
 
 func TestLoadProvisioner(t *testing.T) {
 	valid(t)
-	t.Setenv("DMS_MIGRATION_DATABASE_URL", "postgres://dms_owner:pw@db/dms")
+	t.Setenv("DMS_MIGRATION_DATABASE_URL", "postgres://dms_owner:pw@db/dms?sslmode=verify-full")
 	t.Setenv("DMS_KEYCLOAK_CLIENT", "tenantctl")
 	t.Setenv("DMS_KEYCLOAK_SECRET", "pw")
 	t.Setenv("DMS_SMTP_HOST", "mail")
@@ -137,17 +146,17 @@ func TestLoadProvisioner(t *testing.T) {
 
 func TestPlatformHasKeysOfItsOwn(t *testing.T) {
 	valid(t)
-	t.Setenv("DMS_PLATFORM_DATABASE_URL", "postgres://dms_platform:pw@db/dms")
+	t.Setenv("DMS_PLATFORM_DATABASE_URL", "postgres://dms_platform:pw@db/dms?sslmode=verify-full")
 	t.Setenv("DMS_SMTP_HOST", "mail.example")
 	t.Setenv("DMS_SMTP_FROM", "dms@dms.example")
 	if c, err := LoadPlatform(); err != nil || c.Keys == nil || c.RealmsURL != "https://auth.dms.example/realms" || c.LoginEvents != "" || c.Mail.Host != "mail.example" || c.Metrics != (Metrics{Addr: ":9090"}) {
 		t.Errorf("%q %v", c.RealmsURL, err)
 	}
 	t.Run("monitoring", func(t *testing.T) {
-		t.Setenv("DMS_KEYCLOAK_METRICS_URL", "http://keycloak:9000/metrics")
+		t.Setenv("DMS_KEYCLOAK_METRICS_URL", "https://keycloak:9443/metrics")
 		t.Setenv("DMS_METRICS_TOKEN", strings.Repeat("m", 32))
 		t.Setenv("DMS_METRICS_ADDR", "127.0.0.1:9100")
-		if c, err := LoadPlatform(); err != nil || c.LoginEvents != "http://keycloak:9000/metrics" || c.Metrics != (Metrics{"127.0.0.1:9100", strings.Repeat("m", 32)}) {
+		if c, err := LoadPlatform(); err != nil || c.LoginEvents != "https://keycloak:9443/metrics" || c.Metrics != (Metrics{"127.0.0.1:9100", strings.Repeat("m", 32)}) {
 			t.Errorf("%+v %v", c.Metrics, err)
 		}
 	})
@@ -169,15 +178,15 @@ func TestPlatformHasKeysOfItsOwn(t *testing.T) {
 
 func TestLoadWorker(t *testing.T) {
 	files(t)
-	t.Setenv("DMS_WORKER_DATABASE_URL", "postgres://dms_worker:pw@db/dms")
+	t.Setenv("DMS_WORKER_DATABASE_URL", "postgres://dms_worker:pw@db/dms?sslmode=verify-full")
 	t.Setenv("DMS_REALMS_URL", "https://auth.dms.example/realms/")
-	t.Setenv("DMS_SOLR_URL", "http://dms_index:pw@solr:8983/solr")
-	t.Setenv("DMS_CLAMAV_ADDR", "clamav:3310")
-	t.Setenv("DMS_READER_URL", "http://reader:9998")
+	t.Setenv("DMS_SOLR_URL", "https://dms_index:pw@solr:8984/solr")
+	t.Setenv("DMS_CLAMAV_ADDR", "clamav:3311")
+	t.Setenv("DMS_READER_URL", "https://reader:9999")
 	t.Setenv("DMS_BASE_URL", "https://dms.example")
 	t.Setenv("DMS_SMTP_HOST", "mail.example")
 	t.Setenv("DMS_SMTP_FROM", "dms@dms.example")
-	if c, err := LoadWorker(); err != nil || c.Parallel != 4 || c.Readers != 2 || c.Drawing != 1 || c.ReaderURL != "http://reader:9998" || c.RealmsURL != "https://auth.dms.example/realms" || c.Mail != (Mail{Host: "mail.example", Port: "587", From: "dms@dms.example", StartTLS: true}) {
+	if c, err := LoadWorker(); err != nil || c.Parallel != 4 || c.Readers != 2 || c.Drawing != 1 || c.ReaderURL != "https://reader:9999" || c.RealmsURL != "https://auth.dms.example/realms" || c.Mail != (Mail{Host: "mail.example", Port: "587", From: "dms@dms.example", StartTLS: true}) {
 		t.Errorf("%d %q %v", c.Parallel, c.RealmsURL, err)
 	}
 	if c, err := LoadWorker(); err != nil || c.BackupDays != nil {
@@ -248,7 +257,7 @@ func TestInsecureAddressOnlyOnLocalhost(t *testing.T) {
 func TestLoadBackup(t *testing.T) {
 	for name, value := range map[string]string{
 		"DMS_BACKUP_URL": "https://s3.example/backups", "DMS_BACKUP_ACCESS_KEY": "backup", "DMS_BACKUP_SECRET_KEY": "secret", "DMS_BACKUP_RECIPIENT": "age1pq1x", "DMS_BACKUP_SIGNING_KEY": "key",
-		"DMS_BACKUP_DAYS": "90", "DMS_BACKUP_DATABASE_URL": "postgres://dms_backup@db/dms", "DMS_S3_URL": "https://files.example/", "DMS_STAGING_SECRET_KEY": "staging", "DMS_BASE_URL": "https://dms.example",
+		"DMS_BACKUP_DAYS": "90", "DMS_BACKUP_DATABASE_URL": "postgres://dms_backup@db/dms?sslmode=verify-full", "DMS_S3_URL": "https://files.example/", "DMS_STAGING_SECRET_KEY": "staging", "DMS_BASE_URL": "https://dms.example",
 	} {
 		t.Setenv(name, value)
 	}
@@ -288,7 +297,7 @@ func TestLoadBackup(t *testing.T) {
 // Whoever can write logs must not be able to seal them.
 func TestSealsHaveAKeyOfTheirOwn(t *testing.T) {
 	valid(t)
-	t.Setenv("DMS_MIGRATION_DATABASE_URL", "postgres://dms_owner:pw@db/dms")
+	t.Setenv("DMS_MIGRATION_DATABASE_URL", "postgres://dms_owner:pw@db/dms?sslmode=verify-full")
 	t.Setenv("DMS_KEYCLOAK_CLIENT", "tenantctl")
 	t.Setenv("DMS_KEYCLOAK_SECRET", "x")
 	t.Setenv("DMS_SMTP_HOST", "mail.example")
@@ -300,6 +309,60 @@ func TestSealsHaveAKeyOfTheirOwn(t *testing.T) {
 		t.Setenv("DMS_AUDIT_SECRET", strings.Repeat(letter, 32))
 		if _, err := LoadTenantctl(); err == nil || !strings.Contains(err.Error(), "DMS_AUDIT_SECRET") {
 			t.Errorf("%s: %v", letter, err)
+		}
+	}
+}
+
+// Every connection to another computer or container needs encryption with a certificate that is checked.
+func TestNothingGoesOutWithoutEncryption(t *testing.T) {
+	valid(t)
+	for name, address := range map[string]string{ //nolint:gosec // invented
+		"DMS_VALKEY_URL": "redis://:pw@valkey:6379", "DMS_SOLR_URL": "http://dms_search:pw@solr:8983/solr", "DMS_KEYCLOAK_URL": "http://keycloak:8080", "DMS_REALMS_URL": "http://auth.dms.example/realms",
+		"DMS_STAGING_URL": "http://s3:7070/staging", "DMS_DATABASE_URL": "postgres://dms_app:pw@db/dms", "DMS_TLS_FILE": "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, address)
+			if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "pw") {
+				t.Error(err)
+			}
+		})
+	}
+	for _, mode := range []string{"disable", "prefer", "require", "verify-ca"} {
+		t.Setenv("DMS_DATABASE_URL", "postgres://dms_app:pw@db/dms?sslmode="+mode)
+		if _, err := LoadAPI(); err == nil {
+			t.Error(mode)
+		}
+	}
+	t.Setenv("DMS_DATABASE_URL", "postgres://dms_app:pw@127.0.0.1/dms?sslmode=disable")
+	t.Setenv("DMS_LISTEN_ADDR", "127.0.0.1:8080")
+	t.Setenv("DMS_TLS_FILE", "")
+	if c, err := LoadAPI(); err != nil || c.TLS != nil {
+		t.Error("on this computer:", err)
+	}
+	t.Setenv("DMS_METRICS_TOKEN", strings.Repeat("m", 32))
+	if _, err := LoadAPI(); err == nil {
+		t.Error("the numbers can be read on the way")
+	}
+}
+
+func TestSecretsDuringAChange(t *testing.T) {
+	valid(t)
+	t.Setenv("DMS_SECRET_PREVIOUS", strings.Repeat("o", 32))
+	if c, err := LoadAPI(); err != nil || len(c.Keys.Clients()) != 2 || len(c.FileKeys.Clients()) != 1 {
+		t.Error(err)
+	}
+	for _, wrong := range []string{strings.Repeat("k", 32), "short"} { // the first is the present one
+		t.Setenv("DMS_SECRET_PREVIOUS", wrong)
+		if _, err := LoadAPI(); err == nil {
+			t.Error("accepted:", wrong)
+		}
+	}
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	for text, want := range map[string]int{"": 0, "7:" + key: 1, "7:" + key + " 9:" + key: 2, "9:" + key + " 7:" + key: -1, key: -1, "7:x": -1, "x:" + key: -1} {
+		t.Setenv("DMS_AUDIT_OLD_KEYS", text)
+		var r reader
+		if all := r.oldAuditKeys(); (len(r.errs) > 0) != (want < 0) || want >= 0 && len(all) != want {
+			t.Errorf("%q: %d, %v", text, len(all), r.errs)
 		}
 	}
 }

@@ -36,6 +36,7 @@ There are at least ten minutes between two emails. Each has everything that is o
 | The last backup is too old | `docs/BACKUP.md`; the log of the last run says why |
 | A log was changed, or is not protected | `docs/SECURITY.md`, “When the logs do not fit” |
 | The worker cannot reach “new virus signatures” | They are too old. `docker compose logs freshclam`; it must reach `database.clamav.net` |
+| Certificates between the programs end soon | `scripts/secrets.sh certificates`, at night: everything starts again. **After the end nothing works any more** (`docs/SECURITY.md`) |
 | The list of destroyed documents was not stored | The same place and account as the backups; probably backups are late soon |
 | Many logins fail | Keycloak locks an account after some wrong passwords. Its log names the realm and the IP address. Block the address in front of the DMS if it goes on |
 | Many wrong links, passwords or codes | One link is locked after ten wrong passwords. The audit log of the organization names the link. Many different ones: block the address |

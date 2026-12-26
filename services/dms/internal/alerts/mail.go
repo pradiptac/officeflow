@@ -229,6 +229,7 @@ var sentences = map[string][2]string{
 	"backup_late":             {"The last complete backup is older than a day, or there is none"},
 	"list_late":               {"The list of destroyed documents was not stored for more than an hour"},
 	"log_changed":             {"Somebody has changed a log afterwards. See “When the logs do not fit” in docs/SECURITY.md"},
+	"certificates_ending":     {"The connections between the programs end on %. Before that somebody must run scripts/secrets.sh certificates"},
 	"log_late":                {"New entries of the logs are not protected against changes at the moment"},
 	"failed_logins":           {"Many logins fail: # in five minutes. Perhaps somebody tries out passwords"},
 	"refused_links":           {"Many requests with wrong links, passwords or codes: # in five minutes. Perhaps somebody tries them out"},

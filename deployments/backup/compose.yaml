@@ -9,6 +9,11 @@ x-program: &program
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
 
+# The store in development has certificates of its own, because "make reset" must not touch them. A
+# real store has a public one, and then this volume is empty.
+x-trust: &trust
+  SSL_CERT_DIR: /certificates/trust/ca
+
 x-store: &store
   DMS_BACKUP_URL: ${DMS_BACKUP_URL:-}
   DMS_BACKUP_ACCESS_KEY: ${DMS_BACKUP_ACCESS_KEY:-}
@@ -25,22 +30,27 @@ services:
     profiles: [tools]
     environment:
       <<: *store
-      DMS_BASE_URL: http://localhost:8080
+      SSL_CERT_DIR: /certificates/trust/ca:/stack/ca
+      PGSSLROOTCERT: /stack/ca/ca.pem
       DMS_BACKUP_RECIPIENT: ${DMS_BACKUP_RECIPIENT:-}
       DMS_BACKUP_DAYS: ${DMS_BACKUP_DAYS:-}
       DMS_BACKUP_PROTECTED_DAYS: ${DMS_BACKUP_PROTECTED_DAYS:-}
-      DMS_BACKUP_DATABASE_URL: postgres://dms_backup:${DMS_BACKUP_PASSWORD:-}@postgres:5432/dms?sslmode=disable
+      DMS_BACKUP_DATABASE_URL: postgres://dms_backup:${DMS_BACKUP_PASSWORD:-}@postgres:5432/dms?sslmode=verify-full
       DMS_RESTORE_DATABASE_URL: ${DMS_RESTORE_DATABASE_URL:-}
-      DMS_S3_URL: http://s3:7070
+      DMS_S3_URL: https://s3:7070
       DMS_STAGING_SECRET_KEY: ${STAGING_SECRET_KEY:-}
     networks: [store, data, files]
+    volumes:
+      - certificates:/certificates:ro
+      - { type: volume, source: stack, target: /stack, read_only: true, volume: { subpath: trust } }
 
   # Reaches only the backups, and needs no running stack.
   reader:
     <<: *program
     profiles: [tools]
-    environment: *store
+    environment: { <<: [*store, *trust] }
     networks: [store]
+    volumes: ["certificates:/certificates:ro"]
 
   # In development the backups are on this computer. In production they must be in another
   # place, with an account of its own.
@@ -48,11 +58,22 @@ services:
     image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
     profiles: [store]
     restart: unless-stopped
-    entrypoint: [sh, -c, "mkdir -p /data/buckets/dms-backup && exec versitygw --port :7070 --health /health posix /data/buckets"]
+    entrypoint: [sh, -c, "mkdir -p /data/buckets/dms-backup && exec versitygw --port :7070 --cert /certificates/store/tls.pem --key /certificates/store/tls.pem --health /health posix /data/buckets"]
     environment: { ROOT_ACCESS_KEY: backup, ROOT_SECRET_KEY: "${DMS_BACKUP_SECRET_KEY:-}" }
     networks: [store]
-    volumes: ["store:/data"]
-    healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:7070/health"], interval: 2s, timeout: 3s, retries: 30 }
+    volumes: ["store:/data", "certificates:/certificates:ro"]
+    depends_on: { certificates: { condition: service_completed_successfully } }
+    healthcheck: { test: [CMD, wget, --no-check-certificate, -qO/dev/null, "https://127.0.0.1:7070/health"], interval: 2s, timeout: 3s, retries: 30 }
+
+  certificates:
+    <<: *program
+    image: dms:dev
+    profiles: [store]
+    user: "0:0"
+    cap_add: [CHOWN]
+    network_mode: none
+    command: [/certify, store=0]
+    volumes: ["authority:/authority", "certificates:/certificates"]
 
 networks:
   store: # the way out to a store somewhere else
@@ -61,3 +82,6 @@ networks:
 
 volumes:
   store:
+  authority:
+  certificates:
+  stack: { name: dms_certificates, external: true }

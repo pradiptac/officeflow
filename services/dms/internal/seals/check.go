@@ -45,12 +45,36 @@ func (k *Keeper) verify(ctx context.Context, tx pgx.Tx, number int64) (problem s
 	text := s.text(before)
 	all := sha256.Sum256(slices.Concat(text, s.Signature, sum))
 	switch {
-	case !ed25519.Verify(k.Key.Public().(ed25519.PublicKey), text, s.Signature):
+	case !ed25519.Verify(k.public(number), text, s.Signature):
 		problem = "signature"
 	case s.Entries != entries || !slices.Equal(s.Content, sum):
 		problem = "entries"
 	}
 	return problem, all[:], entries, nil
+}
+
+// OldKey is a key that made seals before. It counts only for those: whoever finds it later cannot make new ones.
+type OldKey struct {
+	Until int64 // the number of its last seal
+	Key   ed25519.PublicKey
+}
+
+// public returns the key with which this seal must have been made. Old must be in the order of time.
+func (k *Keeper) public(number int64) ed25519.PublicKey {
+	for _, old := range k.Old {
+		if number <= old.Until {
+			return old.Key
+		}
+	}
+	return k.Key.Public().(ed25519.PublicKey) //nolint:forcetypeassert,errcheck // always, for this kind of key
+}
+
+// Retire says what must be known about the present key when another one takes its place.
+func (k *Keeper) Retire(ctx context.Context) (OldKey, error) {
+	old := OldKey{Key: k.Key.Public().(ed25519.PublicKey)} //nolint:forcetypeassert,errcheck // as above
+	return old, pgx.BeginFunc(ctx, k.DB, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT last_seal FROM audit_state`).Scan(&old.Until)
+	})
 }
 
 func note(ctx context.Context, tx pgx.Tx, number int64, problem string, found []byte) error {

@@ -43,7 +43,7 @@ export type Program = { name: string; instance: string; status: "ok" | "degraded
 export type Trouble = { tenant_id: string; tenant_name: string; kind: string; count: number; since: string };
 export type Backups = { begun_at: string | null; ended_at: string | null; files: number; bytes: number; late: boolean; noted_at: string | null; note_late: boolean };
 export type Logs = { sealed_at: string; checked_at: string | null; copied_at: string | null; changed: boolean; late: boolean };
-export type Warning = { kind: string; program: string; facts: { count?: number; requests?: number; percent?: number; services?: string[] }; since: string };
+export type Warning = { kind: string; program: string; facts: { count?: number; requests?: number; percent?: number; services?: string[]; ends_on?: string }; since: string };
 export type Queue = { name: string; waiting: number; oldest: string | null };
 export type Emails = { people: number; last_at: string | null; watching: boolean };
 export type Health = { programs: Program[]; problems: Trouble[]; problems_total: number; backups: Backups; logs: Logs; warnings: Warning[]; queues: Queue[]; emails: Emails };
@@ -95,6 +95,7 @@ export const actions: Record<string, string> = {
   "usage.exported": "exported the use of a month",
   "backup.restored": "restored the platform from a backup",
   "log.accepted": "looked into a log that did not fit to its seals",
+  "secrets.changed": "changed passwords or keys of the platform",
 };
 
 export function actor(e: Pick<PlatformEvent, "actor_kind" | "actor_name">): string {
@@ -110,6 +111,13 @@ export function sentence(e: Pick<PlatformEvent, "action" | "outcome">): string {
 
 const asNumber = (value: unknown, unit: string) => (typeof value === "number" ? `${value.toLocaleString("en")} ${unit}` : null);
 
+const changedSecrets: Record<string, string> = {
+  passwords: "All passwords between the programs",
+  keys: "All keys; the old ones still count for a while",
+  finish: "The old keys do not count any more",
+  certificates: "All certificates between the programs",
+};
+
 /** What else the entry says, in words. IDs help nobody here. */
 export function facts({ details: d }: Pick<PlatformEvent, "details">): string[] {
   const changed = (name: string, now: string | null, before: string | null) => (now === null || now === before ? null : before === null ? `${name}: ${now}` : `${name}: ${before} → ${now}`);
@@ -119,6 +127,7 @@ export function facts({ details: d }: Pick<PlatformEvent, "details">): string[] 
     typeof d.plan === "string" ? changed("Plan", d.plan || "none", typeof d.old_plan === "string" ? d.old_plan || "none" : null) : null,
     typeof name?.from === "string" && typeof name.to === "string" ? `Name: ${name.from} → ${name.to}` : null,
     d.administrator_corrected === true ? "With another address for the first administrator" : null,
+    typeof d.what === "string" ? (changedSecrets[d.what] ?? d.what) : null,
     typeof d.reason === "string" ? `Reason: ${d.reason}` : null,
     changed("Storage", asNumber(d.quota_gb, "GB"), asNumber(d.old_quota_gb, "GB")),
     changed("Largest file", asNumber(d.max_file_mb, "MB"), asNumber(d.old_max_file_mb, "MB")),
@@ -239,6 +248,7 @@ export const warnings: Record<string, ((w: Warning) => string) | null> = {
   list_late: null,
   log_changed: () => "Somebody has changed a log afterwards. What to do now: “When the logs do not fit” in docs/SECURITY.md.",
   log_late: () => "New entries of the logs are not protected against changes at the moment.",
+  certificates_ending: (w) => `The connections between the programs end on ${w.facts.ends_on ? day(w.facts.ends_on) : "a day soon"}. Before that somebody must run “scripts/secrets.sh certificates”.`,
   failed_logins: (w) => `Many logins fail: ${number(w.facts.count)} in five minutes. Perhaps somebody tries out passwords.`,
   refused_links: (w) => `Many requests with wrong links, passwords or codes: ${number(w.facts.count)} in five minutes. Perhaps somebody tries them out.`,
 };

@@ -100,3 +100,9 @@ it("names days, months and limits", () => {
   expect(allows({ quota_gb: 1, max_file_mb: 5, most_people: 1 })).toBe("1 GB, files up to 5 MB, 1 person");
   expect(notice({ kind: "subscription_ending", ends_on: "2027-01-05" })).toBe("The subscription ends soon: 5 Jan 2027");
 });
+
+it("says which secrets were changed, and when certificates end", () => {
+  expect(facts({ details: { what: "keys" } })).toEqual(["All keys; the old ones still count for a while"]);
+  expect(facts({ details: { what: "something new" } })).toEqual(["something new"]);
+  expect(warnings.certificates_ending?.({ kind: "certificates_ending", program: "", facts: { ends_on: "2027-03-31" }, since: "" })).toContain("end on 31 Mar 2027.");
+});

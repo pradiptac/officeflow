@@ -48,6 +48,9 @@ func connect(t *testing.T, tenant string) platform {
 	if err := db.QueryRow(t.Context(), `SELECT endpoint, space_id FROM file_platforms JOIN tenants t ON t.id = tenant_id WHERE slug = $1`, tenant).Scan(&p.endpoint, &p.space); err != nil {
 		t.Fatal(err)
 	}
+	if err := keycloak.Direct(cfg.RealmsURL, cfg.KeycloakURL); err != nil {
+		t.Fatal(err)
+	}
 	password, err := keycloak.NewAdmin(cfg.RealmsURL, cfg.KeycloakClient, cfg.KeycloakSecret).ClientPassword(t.Context(), tenant, keycloak.SpacesClient)
 	if err != nil {
 		t.Fatal(err)

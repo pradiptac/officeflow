@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 )
 
@@ -30,14 +29,14 @@ type Tokens struct {
 // NewSignedTokens logs in to the realm of a tenant with a signed statement.
 func NewSignedTokens(realmsURL, realm, client string, keys *secret.Keys) *Tokens {
 	issuer := realmsURL + "/" + realm
-	return &Tokens{issuer: issuer, http: &http.Client{Timeout: 10 * time.Second, Transport: measure.Transport("keycloak", http.DefaultTransport)}, credentials: func(form url.Values) error {
+	return &Tokens{issuer: issuer, http: &http.Client{Timeout: 10 * time.Second, Transport: Transport()}, credentials: func(form url.Values) error {
 		return SignRequest(form, keys, client, issuer)
 	}}
 }
 
 // NewPasswordTokens logs in with the password of a client.
 func NewPasswordTokens(realmsURL, realm, client, password string) *Tokens {
-	return &Tokens{issuer: realmsURL + "/" + realm, http: &http.Client{Timeout: 10 * time.Second, Transport: measure.Transport("keycloak", http.DefaultTransport)}, credentials: func(form url.Values) error {
+	return &Tokens{issuer: realmsURL + "/" + realm, http: &http.Client{Timeout: 10 * time.Second, Transport: Transport()}, credentials: func(form url.Values) error {
 		form.Set("client_id", client)
 		form.Set("client_secret", password)
 		return nil
@@ -69,6 +68,13 @@ func (t *Tokens) Token(ctx context.Context) (string, error) {
 	}
 	t.token, t.renew = answer.Token, time.Now().Add(time.Duration(answer.Seconds)*time.Second/2)
 	return t.token, nil
+}
+
+// forget lets the next request log in again.
+func (t *Tokens) forget() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.renew = time.Time{}
 }
 
 func send(client *http.Client, req *http.Request, out any) error {

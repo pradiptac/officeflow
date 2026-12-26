@@ -18,6 +18,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
+	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
 	"github.com/pradiptac/officeflow/services/dms/internal/links"
 	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
 	"github.com/pradiptac/officeflow/services/dms/internal/organization"
@@ -75,6 +76,9 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("DMS_SOLR_URL: %w", err)
 	}
+	if err := keycloak.Direct(cfg.RealmsURL, cfg.KeycloakURL); err != nil {
+		return err
+	}
 	limits := limit.New(cfg.Limits, cfg.ValkeyURL, log)
 	defer limits.Close()
 
@@ -103,9 +107,9 @@ func run() error {
 	users := identity.New(db, tenancy.NewDirectory(db, cfg.BaseURL), cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
 	users.Limits = limits
 	return httpapi.Serve(ctx, log, append([]*http.Server{
-		httpapi.NewServer(cfg.ListenAddr, httpapi.NewHandler(log, users.Guard, routes(monitor, users, org, uploads, docs))),
+		httpapi.Encrypted(httpapi.NewServer(cfg.ListenAddr, httpapi.NewHandler(log, users.Guard, routes(monitor, users, org, uploads, docs))), cfg.TLS),
 		httpapi.NewServer(cfg.InternalAddr, health.Handler(monitor)),
-	}, measure.Servers(cfg.Metrics.Addr, cfg.Metrics.Token)...)...)
+	}, measure.Servers(cfg.Metrics.Addr, cfg.Metrics.Token, cfg.TLS)...)...)
 }
 
 // routes must match api/openapi/openapi.yaml; a test compares them.

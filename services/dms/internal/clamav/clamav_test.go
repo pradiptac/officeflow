@@ -62,7 +62,7 @@ func server(t *testing.T, limit int, answer func(content []byte) string) clamav.
 			}()
 		}
 	}()
-	return clamav.Scanner{Address: l.Addr().String()}
+	return clamav.Scanner{Address: l.Addr().String(), Plain: true}
 }
 
 func TestScan(t *testing.T) {
@@ -98,7 +98,7 @@ func TestFailureIsNeverClean(t *testing.T) {
 	if _, err := server(t, 100, ok).Scan(t.Context(), io.MultiReader(strings.NewReader("half"), iotest.ErrReader(broken))); !errors.Is(err, broken) {
 		t.Errorf("interrupted content: %v", err)
 	}
-	if _, err := (clamav.Scanner{Address: "127.0.0.1:1"}).Scan(t.Context(), strings.NewReader("x")); err == nil {
+	if _, err := (clamav.Scanner{Address: "127.0.0.1:1", Plain: true}).Scan(t.Context(), strings.NewReader("x")); err == nil {
 		t.Error("no server, but a verdict")
 	}
 	ctx, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
@@ -130,7 +130,7 @@ func TestFreshSignatures(t *testing.T) {
 			_, _ = io.WriteString(conn, answer+"\x00")
 			_ = conn.Close()
 		}()
-		if err := (clamav.Scanner{Address: l.Addr().String()}).Fresh(t.Context(), 3*day); (err == nil) != fresh {
+		if err := (clamav.Scanner{Address: l.Addr().String(), Plain: true}).Fresh(t.Context(), 3*day); (err == nil) != fresh {
 			t.Errorf("%s: %v", answer, err)
 		}
 		_ = l.Close()

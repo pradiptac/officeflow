@@ -78,10 +78,9 @@ func TestConnectFilesRefuses(t *testing.T) {
 		}
 	}
 	oc := opencloudtest.New(t, keycloak.SpacesClient)
-	if s.ConnectFiles(t.Context(), "acme", oc.URL) == nil {
-		t.Error("an unencrypted connection was accepted in production")
+	if err := s.ConnectFiles(t.Context(), "acme", "http://files.example"); err == nil || !strings.Contains(err.Error(), "https") {
+		t.Error("an unencrypted connection was accepted:", err)
 	}
-	s.Base.Scheme = "http"
 	connect := func(slug, url string) error {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()

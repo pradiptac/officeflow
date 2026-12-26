@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** M11, hardening and production release (`docs/milestones/M11-hardening.md`), in five parts: A, backup and restore, and B, monitoring and alerts, are done; C, protection against misuse, is done to the first half
+**Current milestone:** M11, hardening and production release (`docs/milestones/M11-hardening.md`), in five parts: A, backup and restore, B, monitoring and alerts, and C, protection against misuse, are done; D, load tests, is next
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
@@ -211,12 +211,21 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 - **Servers from before need `DMS_AUDIT_SECRET`** for the provisioner and `tenantctl` (in development `make dev` makes it). Every backup has it, so make one after the update.
 - `make smoke` changes a log entry and sends too many requests; `make drill` checks the logs after the restore.
 
+## Done in M11, part C, second half
+- Encryption and certificates between all programs (ADR-043): `internal/platform/encrypt`, `cmd/certify` (service `certificates`), `cmd/tunnel` (services `...-tls`).
+  A program behind a tunnel has no network of its own, and listens on `127.0.0.1`.
+- Changing passwords, keys and certificates (ADR-044): `scripts/secrets.sh`, tested by `make rotation`, also in CI. How to do it: `docs/SECURITY.md`.
+- Keycloak's administration is at http://localhost:8081 only (ADR-045). Our programs use `DMS_KEYCLOAK_URL`.
+- Keys that the DMS shows to Keycloak have names made from the key, no longer `dms-1`.
+- Paper for the penetration test: `docs/PENETRATION_TEST.md`.
+- **Servers from before**: addresses in the settings need `https`, `rediss` and `sslmode=verify-full`; after the update run `tenantctl sync`, otherwise nobody can sign in,
+  and `tenantctl connect` with the `https` address for each organization. In development `make reset` and `make dev` is the simplest way.
+
 ## Blockers
 - The owner must confirm the goals in `docs/BACKUP.md` and set up a watcher outside (`docs/MONITORING.md`) before production use.
 
 ## Next smallest task
-M11 part C, second half: encrypted connections between the services, changing secrets, a separate address for the administration of Keycloak,
-and a paper for the penetration test.
+M11 part D: load tests with many organizations and documents; changing versions and going back, also of OpenCloud.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

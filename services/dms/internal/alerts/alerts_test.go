@@ -1,9 +1,11 @@
 package alerts
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/encrypt"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/mailer"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/mailer/mailtest"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
@@ -25,6 +28,7 @@ type system struct {
 	db   testdb.DB
 	mail *mailtest.Server
 	*Watcher
+	certificates string
 }
 
 // start is a platform on which everything works, with two operators and one who has left.
@@ -41,7 +45,7 @@ func start(t *testing.T) *system {
 
 func (s *system) watcher() *Watcher {
 	base, _ := url.Parse("https://dms.example")
-	return NewWatcher(s.db.As(s.t, "dms_platform", 3), mailer.Server{Host: s.mail.Host, Port: s.mail.Port, From: "dms@dms.example", Hello: "dms.example"}, base, nil, slog.New(slog.DiscardHandler))
+	return NewWatcher(s.db.As(s.t, "dms_platform", 3), mailer.Server{Host: s.mail.Host, Port: s.mail.Port, From: "dms@dms.example", Hello: "dms.example"}, base, nil, s.certificates, slog.New(slog.DiscardHandler))
 }
 
 // later lets time pass. What is wrong stays wrong, and programs go on.
@@ -388,5 +392,30 @@ func TestLogs(t *testing.T) {
 		if got := kinds(); got != c.want {
 			t.Errorf("%s: %q instead of %q", c.change, got, c.want)
 		}
+	}
+}
+
+func TestCertificatesEnd(t *testing.T) {
+	s := start(t)
+	s.certificates = t.TempDir()
+	w := s.watcher()
+	if _, found := w.ending(t.Context()); found {
+		t.Error("a folder without certificates is no reason to warn everybody every day")
+	}
+	a := encrypt.Authority{Private: t.TempDir(), Shared: s.certificates, Owner: func(string, int) error { return nil }}
+	if err := errors.Join(a.Open(false), a.Ensure(encrypt.Program{Name: "solr"})); err != nil {
+		t.Fatal(err)
+	}
+	w.certificates = filepath.Join(s.certificates, encrypt.Issued)
+	if _, found := w.ending(t.Context()); found {
+		t.Error("a new certificate does not end soon")
+	}
+	defer func(before time.Duration) { certificatesEnd = before }(certificatesEnd)
+	certificatesEnd = encrypt.Validity + time.Hour
+	if err := w.Look(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.db.Count(t, `SELECT count(*) FROM platform_alerts WHERE kind = 'certificates_ending' AND facts->>'ends_on' = to_char(now() + interval '397 days', 'YYYY-MM-DD')`); n != 1 {
+		t.Error("no warning")
 	}
 }

@@ -52,6 +52,7 @@ type DB interface {
 type Keeper struct {
 	DB  DB
 	Key ed25519.PrivateKey
+	Old []OldKey // from before DMS_AUDIT_SECRET was changed
 	Log *slog.Logger
 	// most and checkTime, smaller in tests
 	entries int

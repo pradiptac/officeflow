@@ -16,6 +16,7 @@ import (
 
 	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
 	"github.com/pradiptac/officeflow/services/dms/internal/opencloud"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/encrypt"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenants"
 )
 
@@ -30,7 +31,7 @@ func (s *Service) ConnectFiles(ctx context.Context, slug, endpoint string) error
 	endpoint = strings.TrimRight(endpoint, "/")
 	if u, err := url.Parse(endpoint); err != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.User != nil {
 		return errors.New("the address must look like https://files.example")
-	} else if u.Scheme != "https" && (u.Scheme != "http" || s.Base.Scheme != "http") {
+	} else if u.Scheme != "https" && !encrypt.Local(u.Hostname()) {
 		return errors.New("the address must start with https://")
 	}
 	var tenant uuid.UUID

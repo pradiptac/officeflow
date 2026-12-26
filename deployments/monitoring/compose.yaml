@@ -16,7 +16,7 @@ services:
     command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=30d, --storage.tsdb.retention.size=5GB]
     networks: [inside, programs]
     secrets: [metrics_token]
-    volumes: ["./prometheus.yml:/etc/prometheus/prometheus.yml:ro", "numbers:/prometheus"]
+    volumes: ["./prometheus.yml:/etc/prometheus/prometheus.yml:ro", "numbers:/prometheus", { type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: trust } }]
     healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:9090/-/ready"], interval: 5s, timeout: 3s, retries: 12 }
 
   # http://localhost:3300, user admin, password GRAFANA_ADMIN_PASSWORD in .env. Only reachable on
@@ -51,5 +51,6 @@ networks:
   programs: { name: dms_monitoring, external: true }
 
 volumes:
+  certificates: { name: dms_certificates, external: true }
   numbers:
   charts:

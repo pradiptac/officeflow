@@ -23,22 +23,25 @@ type Object = map[string]any
 
 // Server is an imitated Keycloak.
 type Server struct {
-	mu       sync.Mutex
-	url      string
-	Realms   map[string]Object
-	Clients  map[string]Object // by "realm/client"
-	Accounts map[string][]Object
-	Mails    []string // receiving accounts
-	Rights   []string // roles given to service accounts and clients
-	Profile  Object
-	Steps    []Object // of the login; the same for all realms
-	Ended    []string // accounts whose logins were ended
-	Fail     string   // requests whose path contains this fail
+	mu        sync.Mutex
+	url       string
+	Realms    map[string]Object
+	Clients   map[string]Object // by "realm/client"
+	Accounts  map[string][]Object
+	Mails     []string // receiving accounts
+	Rights    []string // roles given to service accounts and clients
+	Profile   Object
+	Steps     []Object          // of the login; the same for all realms
+	Ended     []string          // accounts whose logins were ended
+	Fail      string            // requests whose path contains this fail
+	Passwords map[string]string // that were given to accounts, by their ID
+	Direct    int               // requests to the name localhost instead of 127.0.0.1
+	Logins    int               // tokens that were given
 }
 
 // New starts a server for the time of the test.
 func New(t *testing.T) *Server {
-	k := &Server{Realms: map[string]Object{}, Clients: map[string]Object{}, Accounts: map[string][]Object{}, Steps: []Object{
+	k := &Server{Realms: map[string]Object{}, Clients: map[string]Object{}, Accounts: map[string][]Object{}, Passwords: map[string]string{}, Steps: []Object{
 		{"displayName": "forms", "level": 0, "requirement": "ALTERNATIVE"},
 		{"displayName": "Username Password Form", "level": 1, "requirement": "REQUIRED", "providerId": "auth-username-password-form"},
 		{"displayName": "Browser - Conditional 2FA", "level": 1, "requirement": "CONDITIONAL"},
@@ -53,6 +56,9 @@ func New(t *testing.T) *Server {
 	return k
 }
 
+// Account is somebody with a user name.
+func Account(id, username string) Object { return Object{"id": id, "username": username} }
+
 // RealmsURL is the address the DMS is configured with.
 func (k *Server) RealmsURL() string { return k.url + "/realms" }
 
@@ -64,7 +70,11 @@ func (k *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(body)
 	}
+	if strings.HasPrefix(r.Host, "localhost:") {
+		k.Direct++
+	}
 	if strings.HasSuffix(r.URL.Path, "/token") && k.Fail != "/token" {
+		k.Logins++
 		token := "t"
 		if name, ok := strings.CutPrefix(r.PostFormValue("client_secret"), "secret of "); ok {
 			token = name
@@ -92,6 +102,8 @@ func (k *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		k.Realms[name] = in
 		reply(201, Object{})
+	case len(parts) == 2 && r.Method == "GET":
+		reply(200, k.Realms[parts[1]])
 	case len(parts) == 2:
 		k.Realms[parts[1]] = in
 		reply(204, nil)
@@ -139,6 +151,9 @@ func (k *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		reply(200, k.Steps)
+	case strings.HasSuffix(r.URL.Path, "/reset-password"):
+		k.Passwords[parts[3]] = in["value"].(string)
+		reply(204, nil)
 	case parts[2] == "users" && len(parts) > 3:
 		k.account(w, r, parts, in)
 	case r.Method == "POST":
@@ -148,7 +163,7 @@ func (k *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		found := []Object{}
 		for _, a := range k.Accounts[parts[1]] {
-			if a["email"] == r.URL.Query().Get("email") {
+			if q := r.URL.Query(); q.Has("email") && a["email"] == q.Get("email") || q.Has("username") && a["username"] == q.Get("username") {
 				found = append(found, a)
 			}
 		}

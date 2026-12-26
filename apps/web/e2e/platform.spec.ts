@@ -92,7 +92,7 @@ test("an operator suspends an organization, lets it in again, and creates anothe
   await page.getByLabel("Short name").fill(slug);
   await open(page, page.getByRole("button", { name: "Create organization" }), `New ${run}`);
   await expect(page.locator("[aria-current=step]")).toContainText("File storage"); // without loading the page again
-  await expect(page.getByText(`No answer from the file storage at http://opencloud-${slug}:9200 yet.`)).toBeVisible();
+  await expect(page.getByText(`No answer from the file storage at https://opencloud-${slug}:9200 yet.`)).toBeVisible();
   await page.getByLabel("Email address of the first administrator").fill(mia);
   await page.getByRole("button", { name: "Correct address" }).click();
   await expect(row(page, "went on with setting up").first()).toContainText("another address");

@@ -1,6 +1,6 @@
 # Architecture
 
-State: M10, part A. What is built is listed in `docs/STATUS.md`.
+State: M11, part C. What is built is listed in `docs/STATUS.md`.
 Reasons for each choice are in `docs/DECISIONS.md`; threats are in `docs/SECURITY.md`.
 
 ## Overview
@@ -40,6 +40,9 @@ flowchart TB
 
 Only the reverse proxy is reachable from outside. OpenCloud, databases and Solr
 are on private networks.
+
+All connections between these programs are encrypted, with certificates of an authority of our own (ADR-043). Programs that cannot do it
+themselves have a tunnel in front of them (`cmd/tunnel`, services `...-tls`), and listen on `127.0.0.1` only.
 
 ## Who owns which data
 
