@@ -58,6 +58,12 @@ func (db *DB) InTenant(ctx context.Context, tenant uuid.UUID, fn func(pgx.Tx) er
 	})
 }
 
+// InPlatform runs fn in a transaction that belongs to no tenant. Only the administration of the
+// platform sees something there: its own tables, and tenants without their data.
+func (db *DB) InPlatform(ctx context.Context, fn func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, db.pool, fn)
+}
+
 // FindActiveTenant looks up a tenant by its exact short name, before anybody has
 // logged in. Unknown and suspended tenants give ErrNoTenant.
 func (db *DB) FindActiveTenant(ctx context.Context, slug string) (id uuid.UUID, name string, err error) {

@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/access"
-	"github.com/pradiptac/officeflow/services/dms/internal/identity"
+	"github.com/pradiptac/officeflow/services/dms/internal/login"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
@@ -182,7 +182,7 @@ func (s *Service) invite(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if account.NeedsPassword() {
-		if err := accounts.SendInvitation(ctx, tenant.Slug, account.ID, identity.ClientID, tenancy.URL(s.base, tenant.Slug, "/"), invitationTime); err != nil {
+		if err := accounts.SendInvitation(ctx, tenant.Slug, account.ID, login.ClientID, tenancy.URL(s.base, tenant.Slug, "/"), invitationTime, false); err != nil {
 			return s.invitationFailed(ctx, tenant, err)
 		}
 	}

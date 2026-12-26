@@ -22,6 +22,7 @@ func files(t *testing.T) {
 	t.Helper()
 	t.Setenv("DMS_FILES_SECRET", strings.Repeat("f", 32))
 	t.Setenv("DMS_DESTRUCTION_SECRET", strings.Repeat("d", 32))
+	t.Setenv("DMS_PLATFORM_SECRET", strings.Repeat("p", 32))
 	t.Setenv("DMS_STAGING_URL", "https://s3.example/staging")
 	t.Setenv("DMS_STAGING_ACCESS_KEY", "staging")
 	t.Setenv("DMS_STAGING_SECRET_KEY", "pw")
@@ -100,6 +101,20 @@ func TestToolNeedsItsOwnFileSecret(t *testing.T) {
 		t.Setenv("DMS_DESTRUCTION_SECRET", os.Getenv(other))
 		if _, err := LoadTenantctl(); err == nil || !strings.Contains(err.Error(), other) {
 			t.Errorf("the account that destroys files uses %s: %v", other, err)
+		}
+	}
+}
+
+func TestPlatformHasKeysOfItsOwn(t *testing.T) {
+	valid(t)
+	t.Setenv("DMS_PLATFORM_DATABASE_URL", "postgres://dms_platform:pw@db/dms")
+	if c, err := LoadPlatform(); err != nil || c.Keys == nil || c.RealmsURL != "https://auth.dms.example/realms" {
+		t.Errorf("%q %v", c.RealmsURL, err)
+	}
+	for _, other := range []string{"DMS_SECRET", "DMS_FILES_SECRET", "DMS_DESTRUCTION_SECRET"} {
+		t.Setenv("DMS_PLATFORM_SECRET", os.Getenv(other))
+		if _, err := LoadPlatform(); err == nil || !strings.Contains(err.Error(), other) {
+			t.Errorf("the platform uses %s: %v", other, err)
 		}
 	}
 }

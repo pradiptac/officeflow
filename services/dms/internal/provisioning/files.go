@@ -14,7 +14,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
 	"github.com/pradiptac/officeflow/services/dms/internal/opencloud"
 )
@@ -75,8 +74,7 @@ func (s *Service) ConnectFiles(ctx context.Context, slug, endpoint string) error
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		return audit.Write(ctx, tx, audit.Event{Tenant: tenant, Actor: audit.Operator, Action: "files.connected",
-			ResourceType: "tenant", ResourceID: tenant.String(), Details: map[string]any{"endpoint": endpoint}})
+		return record(ctx, tx, tenant, "files.connected", map[string]any{"endpoint": endpoint})
 	})
 }
 

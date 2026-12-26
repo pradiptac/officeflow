@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
+	"github.com/pradiptac/officeflow/services/dms/internal/operators"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
 	"github.com/pradiptac/officeflow/services/dms/internal/provisioning"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
@@ -30,7 +31,13 @@ const usage = `usage:
   tenantctl reindex SLUG                   write its search index again, starting within a minute
   tenantctl reread SLUG                    try all files again whose text could not be read
   tenantctl confirm-destroyed SLUG FILE_ID  the content of this file is gone, although OpenCloud did not say so
-  tenantctl problems                       what needs the attention of an operator`
+  tenantctl problems                       what needs the attention of an operator
+
+The people who may use the website for the administration of the platform:
+  tenantctl operators                      list them
+  tenantctl operator-add EMAIL             add somebody, or send the invitation again
+  tenantctl operator-reset EMAIL           the password or the device is lost: both stop working, new invitation
+  tenantctl operator-remove EMAIL          lock somebody out at once`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -40,7 +47,8 @@ func main() {
 }
 
 func run(args []string) error {
-	want := map[string]int{"create": 3, "connect": 2, "list": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "check": 1, "reindex": 1, "reread": 1, "confirm-destroyed": 2}
+	want := map[string]int{"create": 3, "connect": 2, "list": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "check": 1, "reindex": 1, "reread": 1, "confirm-destroyed": 2,
+		"operators": 0, "operator-add": 1, "operator-reset": 1, "operator-remove": 1}
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -59,7 +67,7 @@ func run(args []string) error {
 	}
 	defer func() { _ = db.Close(context.WithoutCancel(ctx)) }()
 	s := provisioning.Service{DB: db, Keycloak: keycloak.NewAdmin(cfg.RealmsURL, cfg.KeycloakClient, cfg.KeycloakSecret),
-		Base: cfg.BaseURL, RealmsURL: cfg.RealmsURL, Keys: cfg.Keys, FileKeys: cfg.FileKeys, DestroyKeys: cfg.DestroyKeys, SMTP: cfg.SMTP}
+		Base: cfg.BaseURL, RealmsURL: cfg.RealmsURL, Keys: cfg.Keys, FileKeys: cfg.FileKeys, DestroyKeys: cfg.DestroyKeys, PlatformKeys: cfg.PlatformKeys, SMTP: cfg.SMTP}
 
 	switch args[0] {
 	case "create":
@@ -108,6 +116,27 @@ func run(args []string) error {
 		fmt.Println("Files to read again:", files)
 	case "confirm-destroyed":
 		return s.ConfirmDestroyed(ctx, args[1], args[2])
+	case "operator-add":
+		if err := s.AddOperator(ctx, args[1]); err != nil {
+			return err
+		}
+		fmt.Println("Ready:", tenancy.URL(cfg.BaseURL, operators.Name, "/"))
+	case "operator-reset":
+		return s.ResetOperator(ctx, args[1])
+	case "operator-remove":
+		return s.RemoveOperator(ctx, args[1])
+	case "operators":
+		people, err := s.Operators(ctx)
+		if err != nil {
+			return err
+		}
+		for _, p := range people {
+			state := "active"
+			if !p.Active {
+				state = "removed"
+			}
+			fmt.Printf("%-40s %-8s %s\n", p.Email, state, p.Name)
+		}
 	case "problems":
 		problems, err := s.Problems(ctx)
 		if err != nil {

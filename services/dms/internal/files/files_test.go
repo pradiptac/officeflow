@@ -674,6 +674,17 @@ func TestWaitsUntilTheFileIsReadable(t *testing.T) {
 }
 
 // A worker loses its claim, for example because its computer was asleep, and continues later.
+func TestUploadsOfASuspendedTenantAreNotLost(t *testing.T) {
+	s := start(t)
+	ada := s.tenant("acme")
+	id := ada.upload("a.txt", "sent just before the suspension")
+	s.db.Exec(t, `UPDATE tenants SET status = 'suspended'`)
+	s.run(s.worker(quick))
+	if got := s.db.Count(t, `SELECT count(*) FROM uploads WHERE id = $1 AND state = 'stored' AND file_id IS NOT NULL`, id); got != 1 {
+		t.Error("the upload was not stored")
+	}
+}
+
 func TestTwoWorkersNeverRegisterTheSameUpload(t *testing.T) {
 	s := start(t)
 	p := s.tenant("acme")

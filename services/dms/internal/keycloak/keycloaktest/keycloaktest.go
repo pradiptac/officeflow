@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -30,12 +31,22 @@ type Server struct {
 	Mails    []string // receiving accounts
 	Rights   []string // roles given to service accounts and clients
 	Profile  Object
-	Fail     string // requests whose path contains this fail
+	Steps    []Object // of the login; the same for all realms
+	Ended    []string // accounts whose logins were ended
+	Fail     string   // requests whose path contains this fail
 }
 
 // New starts a server for the time of the test.
 func New(t *testing.T) *Server {
-	k := &Server{Realms: map[string]Object{}, Clients: map[string]Object{}, Accounts: map[string][]Object{}}
+	k := &Server{Realms: map[string]Object{}, Clients: map[string]Object{}, Accounts: map[string][]Object{}, Steps: []Object{
+		{"displayName": "forms", "level": 0, "requirement": "ALTERNATIVE"},
+		{"displayName": "Username Password Form", "level": 1, "requirement": "REQUIRED", "providerId": "auth-username-password-form"},
+		{"displayName": "Browser - Conditional 2FA", "level": 1, "requirement": "CONDITIONAL"},
+		{"displayName": "Condition - user configured", "level": 2, "requirement": "REQUIRED", "providerId": "conditional-user-configured"},
+		{"displayName": "Condition - credential", "level": 2, "requirement": "REQUIRED", "providerId": "conditional-credential"},
+		{"displayName": "OTP Form", "level": 2, "requirement": "ALTERNATIVE", "providerId": "auth-otp-form"},
+		{"displayName": "WebAuthn Authenticator", "level": 2, "requirement": "DISABLED", "providerId": "webauthn-authenticator"},
+	}}
 	server := httptest.NewServer(k)
 	t.Cleanup(server.Close)
 	k.url = server.URL
@@ -121,9 +132,15 @@ func (k *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case parts[2] == "clients":
 		k.Clients[parts[1]+"/"+in["clientId"].(string)] = in
 		reply(204, nil)
-	case strings.HasSuffix(r.URL.Path, "/execute-actions-email"):
-		k.Mails = append(k.Mails, parts[3])
-		reply(204, nil)
+	case strings.HasSuffix(r.URL.Path, "/browser/executions"):
+		for i, step := range k.Steps {
+			if r.Method == "PUT" && step["displayName"] == in["displayName"] {
+				k.Steps[i] = in
+			}
+		}
+		reply(200, k.Steps)
+	case parts[2] == "users" && len(parts) > 3:
+		k.account(w, r, parts, in)
 	case r.Method == "POST":
 		in["id"] = rand.Text()
 		k.Accounts[parts[1]] = append(k.Accounts[parts[1]], in)
@@ -136,6 +153,36 @@ func (k *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		reply(200, found)
+	}
+}
+
+// account answers requests about one account.
+func (k *Server) account(w http.ResponseWriter, r *http.Request, parts []string, in Object) {
+	var what string
+	if len(parts) > 4 {
+		what = parts[4]
+	}
+	accounts := k.Accounts[parts[1]]
+	i := slices.IndexFunc(accounts, func(a Object) bool { return a["id"] == parts[3] })
+	if i < 0 {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	credentials, _ := accounts[i]["credentials"].([]Object)
+	switch {
+	case what == "execute-actions-email":
+		k.Mails = append(k.Mails, parts[3])
+	case what == "logout":
+		k.Ended = append(k.Ended, parts[3])
+	case what == "credentials" && r.Method == "DELETE":
+		accounts[i]["credentials"] = slices.DeleteFunc(credentials, func(c Object) bool { return c["id"] == parts[5] })
+	case what == "credentials":
+		_ = json.NewEncoder(w).Encode(credentials)
+	case r.Method == "PUT":
+		in["credentials"] = credentials
+		accounts[i] = in
+	default:
+		_ = json.NewEncoder(w).Encode(accounts[i])
 	}
 }
 

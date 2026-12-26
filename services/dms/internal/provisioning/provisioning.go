@@ -14,12 +14,13 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/pradiptac/officeflow/services/dms/internal/audit"
-	"github.com/pradiptac/officeflow/services/dms/internal/identity"
 	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
+	"github.com/pradiptac/officeflow/services/dms/internal/login"
 	"github.com/pradiptac/officeflow/services/dms/internal/organization"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
+	"github.com/pradiptac/officeflow/services/dms/internal/platformlog"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
+	"github.com/pradiptac/officeflow/services/dms/internal/tenants"
 )
 
 const invitationTime = 72 * time.Hour
@@ -33,8 +34,9 @@ type Service struct {
 	Keys      *secret.Keys
 	FileKeys  *secret.Keys // for the service account that works with files
 	// For the service account that can destroy files.
-	DestroyKeys *secret.Keys
-	SMTP        map[string]string
+	DestroyKeys  *secret.Keys
+	PlatformKeys *secret.Keys // for the login of operators
+	SMTP         map[string]string
 }
 
 // Create sets up a tenant with its realm and first administrator. After an
@@ -62,7 +64,8 @@ func (s *Service) Create(ctx context.Context, slug, name, email string) error {
 		if err := s.ensureAdministrator(ctx, tx, tenant, slug, email, account.ID); err != nil {
 			return err
 		}
-		return setStatus(ctx, tx, tenant, "active", "provisioning")
+		_, err := tenants.SetStatus(ctx, tx, tenant, platformlog.Command, "", "active", "provisioning")
+		return err
 	})
 	if err != nil {
 		return err
@@ -70,7 +73,7 @@ func (s *Service) Create(ctx context.Context, slug, name, email string) error {
 	if !account.NeedsPassword() {
 		return nil
 	}
-	return s.Keycloak.SendInvitation(ctx, slug, account.ID, identity.ClientID, tenancy.URL(s.Base, slug, "/"), invitationTime)
+	return s.Keycloak.SendInvitation(ctx, slug, account.ID, login.ClientID, tenancy.URL(s.Base, slug, "/"), invitationTime, false)
 }
 
 func (s *Service) ensureTenant(ctx context.Context, slug, name string) (id uuid.UUID, status string, err error) {
@@ -89,7 +92,7 @@ func (s *Service) ensureTenant(ctx context.Context, slug, name string) (id uuid.
 		if tag.RowsAffected() == 0 {
 			return nil
 		}
-		return audit.Write(ctx, tx, audit.Event{Tenant: id, Actor: audit.Operator, Action: "tenant.created", ResourceType: "tenant", ResourceID: id.String()})
+		return record(ctx, tx, id, "tenant.created", nil)
 	})
 	return id, status, err
 }
@@ -107,9 +110,9 @@ func (s *Service) ensureAdministrator(ctx context.Context, tx pgx.Tx, tenant uui
 	if err := organization.Link(ctx, tx, tenant, s.RealmsURL+"/"+slug, subject, user); err != nil {
 		return err
 	}
-	event := audit.Event{Tenant: tenant, Actor: audit.Operator, Action: "user.invited", ResourceType: "user", ResourceID: user.String()}
+	event := platformlog.Event{Actor: platformlog.Command, Tenant: tenant, Action: "user.invited", ResourceType: "user", ResourceID: user.String()}
 	if created {
-		if err := audit.Write(ctx, tx, event); err != nil {
+		if err := platformlog.Write(ctx, tx, event); err != nil {
 			return err
 		}
 	}
@@ -126,23 +129,12 @@ func (s *Service) ensureAdministrator(ctx context.Context, tx pgx.Tx, tenant uui
 	}
 	event.Action, event.ResourceType, event.ResourceID = "role.granted", "role", role.String()
 	event.Details = map[string]any{"user_id": user, "effect": "allow"}
-	return audit.Write(ctx, tx, event)
+	return platformlog.Write(ctx, tx, event)
 }
 
-// setStatus changes the status if the tenant has one of the given ones.
-func setStatus(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, to string, from ...string) error {
-	tag, err := tx.Exec(ctx, `UPDATE tenants SET status = $2, updated_at = now() WHERE id = $1 AND status = ANY($3)`, tenant, to, from)
-	if err != nil || tag.RowsAffected() == 0 {
-		return err
-	}
-	action := "tenant.activated"
-	if to == "suspended" {
-		action = "tenant.suspended"
-		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE tenant_id = $1`, tenant); err != nil {
-			return err
-		}
-	}
-	return audit.Write(ctx, tx, audit.Event{Tenant: tenant, Actor: audit.Operator, Action: action, ResourceType: "tenant", ResourceID: tenant.String()})
+// record notes that somebody has done this to a tenant with tenantctl.
+func record(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, action string, details map[string]any) error {
+	return platformlog.Write(ctx, tx, platformlog.Event{Actor: platformlog.Command, Tenant: tenant, Action: action, Details: details})
 }
 
 // Suspend locks everybody out at once. Data and realm stay.
@@ -169,7 +161,8 @@ func (s *Service) change(ctx context.Context, slug, to, from string) error {
 		if status != to && status != from {
 			return fmt.Errorf("tenant %s is %s", slug, status)
 		}
-		return setStatus(ctx, tx, id, to, from)
+		_, err = tenants.SetStatus(ctx, tx, id, platformlog.Command, "", to, from)
+		return err
 	})
 }
 
@@ -190,14 +183,23 @@ func (s *Service) List(ctx context.Context) ([]Tenant, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Tenant])
 }
 
-// Sync brings the realms of all tenants up to date, for example after a secret changed.
+// Sync brings all realms up to date, for example after a secret changed.
 func (s *Service) Sync(ctx context.Context) error {
-	tenants, err := s.List(ctx)
+	all, err := s.List(ctx)
 	if err != nil {
 		return err
 	}
 	var errs []error
-	for _, t := range tenants {
+	var operators bool
+	if err := s.DB.QueryRow(ctx, `SELECT EXISTS (SELECT FROM operators)`).Scan(&operators); err != nil {
+		return err
+	}
+	if operators {
+		if err := s.syncPlatformRealm(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("the platform: %w", err))
+		}
+	}
+	for _, t := range all {
 		if err := s.syncRealm(ctx, t.Slug, t.Name); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", t.Slug, err))
 		}
@@ -205,15 +207,20 @@ func (s *Service) Sync(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-func (s *Service) syncRealm(ctx context.Context, slug, name string) error {
+// realmSettings are the same for tenants and for the platform.
+func (s *Service) realmSettings(name string, idle, life time.Duration) map[string]any {
 	//nolint:gosec // a password policy, not a password
-	err := s.Keycloak.EnsureRealm(ctx, slug, map[string]any{
+	return map[string]any{
 		"enabled": true, "displayName": name, "sslRequired": "external",
 		"registrationAllowed": false, "resetPasswordAllowed": true, "loginWithEmailAllowed": true, "duplicateEmailsAllowed": false,
 		"bruteForceProtected": true, "passwordPolicy": "length(12) and notUsername(undefined) and notEmail(undefined)",
-		"accessTokenLifespan": 300, "ssoSessionIdleTimeout": 7200, "ssoSessionMaxLifespan": 43200,
+		"accessTokenLifespan": 300, "ssoSessionIdleTimeout": int(idle.Seconds()), "ssoSessionMaxLifespan": int(life.Seconds()),
 		"smtpServer": s.SMTP,
-	})
+	}
+}
+
+func (s *Service) syncRealm(ctx context.Context, slug, name string) error {
+	err := s.Keycloak.EnsureRealm(ctx, slug, s.realmSettings(name, 2*time.Hour, 12*time.Hour))
 	if err != nil {
 		return err
 	}
@@ -224,11 +231,10 @@ func (s *Service) syncRealm(ctx context.Context, slug, name string) error {
 	if err != nil {
 		return err
 	}
-	signed := map[string]string{"use.jwks.string": "true", "jwks.string": strings.TrimSpace(jwks), "use.jwks.url": "false", "token.endpoint.auth.signing.alg": "EdDSA"}
 	accounts, err := s.Keycloak.EnsureClient(ctx, slug, keycloak.AccountsClient, map[string]any{
 		"name": "DMS account management", "enabled": true, "protocol": "openid-connect", "publicClient": false,
 		"standardFlowEnabled": false, "implicitFlowEnabled": false, "directAccessGrantsEnabled": false, "serviceAccountsEnabled": true,
-		"fullScopeAllowed": false, "clientAuthenticatorType": "client-jwt", "attributes": signed,
+		"fullScopeAllowed": false, "clientAuthenticatorType": "client-jwt", "attributes": signature(jwks, nil),
 	})
 	if err != nil {
 		return err
@@ -236,27 +242,40 @@ func (s *Service) syncRealm(ctx context.Context, slug, name string) error {
 	if err := s.Keycloak.AllowAccounts(ctx, slug, accounts); err != nil {
 		return err
 	}
-	login := maps.Clone(signed)
-	login["pkce.code.challenge.method"] = "S256"
-	_, err = s.Keycloak.EnsureClient(ctx, slug, identity.ClientID, map[string]any{
-		"name": "DMS", "enabled": true, "protocol": "openid-connect", "publicClient": false,
-		"standardFlowEnabled": true, "implicitFlowEnabled": false, "directAccessGrantsEnabled": false, "serviceAccountsEnabled": false,
-		"fullScopeAllowed": false, "clientAuthenticatorType": "client-jwt", "attributes": login,
-		"redirectUris": []string{tenancy.URL(s.Base, slug, identity.CallbackPath), tenancy.URL(s.Base, slug, "/")},
-		"webOrigins":   []string{},
-	})
-	if err != nil {
+	if err := s.syncLogin(ctx, slug, s.Keys); err != nil {
 		return err
 	}
 	return s.syncFileAccounts(ctx, slug)
+}
+
+// syncLogin prepares the client with which the DMS lets people log in.
+func (s *Service) syncLogin(ctx context.Context, realm string, keys *secret.Keys) error {
+	jwks, err := keycloak.PublicJWKS(keys)
+	if err != nil {
+		return err
+	}
+	_, err = s.Keycloak.EnsureClient(ctx, realm, login.ClientID, map[string]any{
+		"name": "DMS", "enabled": true, "protocol": "openid-connect", "publicClient": false,
+		"standardFlowEnabled": true, "implicitFlowEnabled": false, "directAccessGrantsEnabled": false, "serviceAccountsEnabled": false,
+		"fullScopeAllowed": false, "clientAuthenticatorType": "client-jwt", "attributes": signature(jwks, map[string]string{"pkce.code.challenge.method": "S256"}),
+		"redirectUris": []string{tenancy.URL(s.Base, realm, login.CallbackPath), tenancy.URL(s.Base, realm, "/")},
+		"webOrigins":   []string{},
+	})
+	return err
+}
+
+// signature makes Keycloak accept only a client that signs with its own key.
+func signature(jwks string, more map[string]string) map[string]string {
+	a := map[string]string{"use.jwks.string": "true", "jwks.string": strings.TrimSpace(jwks), "use.jwks.url": "false", "token.endpoint.auth.signing.alg": "EdDSA"}
+	maps.Copy(a, more)
+	return a
 }
 
 // syncFileAccounts prepares the service accounts for OpenCloud (ADR-008, ADR-016, ADR-033).
 func (s *Service) syncFileAccounts(ctx context.Context, slug string) error {
 	signed := func(keys *secret.Keys) (map[string]any, error) {
 		jwks, err := keycloak.PublicJWKS(keys)
-		return map[string]any{"clientAuthenticatorType": "client-jwt", "attributes": map[string]string{
-			"use.jwks.string": "true", "jwks.string": strings.TrimSpace(jwks), "use.jwks.url": "false", "token.endpoint.auth.signing.alg": "EdDSA"}}, err
+		return map[string]any{"clientAuthenticatorType": "client-jwt", "attributes": signature(jwks, nil)}, err
 	}
 	daily, err := signed(s.FileKeys)
 	if err != nil {

@@ -254,9 +254,105 @@ func (a *Admin) EnsureAccount(ctx context.Context, realm, email string) (Account
 }
 
 // SendInvitation makes Keycloak send a link with which the person sets a password.
-func (a *Admin) SendInvitation(ctx context.Context, realm, account, clientID, redirect string, valid time.Duration) error {
+// With secondFactor, it also asks the person to set up an app for codes.
+func (a *Admin) SendInvitation(ctx context.Context, realm, account, clientID, redirect string, valid time.Duration, secondFactor bool) error {
+	actions := []string{setPassword, "VERIFY_EMAIL"}
+	if secondFactor {
+		actions = append(actions, setSecondFactor)
+	}
 	err := a.call(ctx, http.MethodPut, "/"+url.PathEscape(realm)+"/users/"+url.PathEscape(account)+"/execute-actions-email",
 		url.Values{"client_id": {clientID}, "redirect_uri": {redirect}, "lifespan": {fmt.Sprint(int(valid.Seconds()))}},
-		[]string{setPassword, "VERIFY_EMAIL"}, nil)
+		actions, nil)
 	return err
+}
+
+const setSecondFactor = "CONFIGURE_TOTP"
+
+// RequireSecondFactor changes the login of a realm so that nobody gets in without a code from
+// an app. Whoever has none must set it up at the first login.
+func (a *Admin) RequireSecondFactor(ctx context.Context, realm string) error {
+	path := "/" + url.PathEscape(realm) + "/authentication/flows/browser/executions"
+	var steps []map[string]any
+	if err := a.call(ctx, http.MethodGet, path, nil, nil, &steps); err != nil {
+		return err
+	}
+	// Below the step for a second factor, Keycloak asks for it only if the person has one.
+	want := map[string]string{"conditional-user-configured": "DISABLED", "conditional-credential": "DISABLED", "auth-otp-form": "REQUIRED"}
+	inside, done := false, 0
+	for _, step := range steps {
+		level, _ := step["level"].(float64)
+		provider, _ := step["providerId"].(string)
+		requirement := want[provider]
+		if level <= 1 {
+			inside = step["displayName"] == "Browser - Conditional 2FA"
+			requirement = "REQUIRED"
+		}
+		if !inside || requirement == "" {
+			continue
+		}
+		done++
+		if step["requirement"] == requirement {
+			continue
+		}
+		step["requirement"] = requirement
+		if err := a.call(ctx, http.MethodPut, path, nil, step, nil); err != nil {
+			return err
+		}
+	}
+	if done != len(want)+1 {
+		return errors.New("keycloak has other steps for its login than expected, so the second factor cannot be required")
+	}
+	return nil
+}
+
+// CloseAccountPages takes away the pages of Keycloak where people change their own login, so
+// that a stolen session cannot replace the second factor.
+func (a *Admin) CloseAccountPages(ctx context.Context, realm string) error {
+	for _, client := range []string{"account", "account-console"} {
+		if _, err := a.EnsureClient(ctx, realm, client, map[string]any{"enabled": false}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *Admin) account(ctx context.Context, realm, id string) (path string, account map[string]any, err error) {
+	path = "/" + url.PathEscape(realm) + "/users/" + url.PathEscape(id)
+	return path, account, a.call(ctx, http.MethodGet, path, nil, nil, &account)
+}
+
+// DisableAccount ends every login of a person and allows no new one.
+func (a *Admin) DisableAccount(ctx context.Context, realm, id string) error {
+	path, account, err := a.account(ctx, realm, id)
+	if err != nil {
+		return err
+	}
+	account["enabled"] = false
+	if err := a.call(ctx, http.MethodPut, path, nil, account, nil); err != nil {
+		return err
+	}
+	return a.call(ctx, http.MethodPost, path+"/logout", nil, nil, nil)
+}
+
+// ResetAccount takes away the password and the second factor of a person and ends every login.
+// Only the next invitation lets them in again.
+func (a *Admin) ResetAccount(ctx context.Context, realm, id string) error {
+	path, account, err := a.account(ctx, realm, id)
+	if err != nil {
+		return err
+	}
+	var credentials []struct{ ID string }
+	if err := a.call(ctx, http.MethodGet, path+"/credentials", nil, nil, &credentials); err != nil {
+		return err
+	}
+	for _, c := range credentials {
+		if err := a.call(ctx, http.MethodDelete, path+"/credentials/"+url.PathEscape(c.ID), nil, nil, nil); err != nil {
+			return err
+		}
+	}
+	account["enabled"], account["requiredActions"] = true, []string{setPassword}
+	if err := a.call(ctx, http.MethodPut, path, nil, account, nil); err != nil {
+		return err
+	}
+	return a.call(ctx, http.MethodPost, path+"/logout", nil, nil, nil)
 }

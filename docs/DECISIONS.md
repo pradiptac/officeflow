@@ -762,7 +762,7 @@ file without removing its content when its storage fails at the wrong moment (`d
   on the disks themselves.
 - Existing tenants must be connected again once, so that they get the new account.
 
-## ADR-034: Who sees the audit log, and exporting it — Proposed
+## ADR-034: Who sees the audit log, and exporting it — Accepted (owner, 2026-12-26)
 **Decision.**
 - *Permission.* The audit log needs the new permission `audit.view`, which counts only for the whole tenant.
   Administrators have it.
@@ -786,3 +786,31 @@ on the customer; this needs the legal review.
 - The application cannot change entries, but somebody with full access to the database still can. A chain of checksums or
   copies outside of the database belong to M11.
 - The export is a normal file. Whoever has it can change it; it proves nothing by itself.
+
+## ADR-035: The people who run the platform — Proposed
+**Decision.**
+- *Operators are not users of a tenant.* They have their own login, their own address (`platform.` before the base address),
+  their own program and their own website. The programs of the tenants cannot do their work, and theirs not that of tenants.
+- *They see organizations from outside*: name, address, state, limits, number and size of files. They cannot see users, documents,
+  titles or the audit log of a tenant. This is a limit of their role in the database, not only of the pages.
+- *There is no way to look into a tenant for support*, not even with permission. If this is wanted later, it needs a decision of its own:
+  limited in time, approved by the tenant, and visible to it.
+- *Two factors.* Without an app for codes nobody gets in. A lost password cannot be replaced by email; somebody
+  at the server has to start over with `tenantctl operator-reset`. A session ends after 30 minutes without use and always after eight hours.
+- *Operators are added, reset and removed only at the command line* of the server, `tenantctl operator-add`, not on the website. All of
+  them may do the same things for now.
+- *Everything they do is in a log of its own* that the application cannot change or delete. What `tenantctl` does is there too. What
+  concerns a tenant is also in its own audit log, but without the name of the operator, the reason and the old limits.
+- *Suspending a tenant* needs a reason. It locks everybody out at once and deletes nothing. What it stops and what goes on is in
+  `docs/milestones/M10-platform-administration.md`.
+- *Strangers do not learn that a tenant is suspended.* The page looks the same as for an address that nobody has.
+**Why.** An operator can harm every customer at once, so a stolen password must not be enough, and a mistake in the programs that
+everybody can reach must not open this door. Tenants must be able to trust that running the system is not the same as reading it.
+**Consequence.**
+- In production the address can be closed to the outside, for example open only from the network of the company. Nothing else needs it.
+- One more secret, `DMS_PLATFORM_SECRET`, and one more role in PostgreSQL, `dms_platform`. An existing server needs both before the
+  migration (`deployments/postgres/init.sh` can be repeated; `make dev` does it).
+- Whoever loses the phone needs somebody with access to the server.
+- Whoever has the server itself, the database or the keys can still read everything (threat 18 in `docs/SECURITY.md`).
+- `tenantctl` does not know who is sitting there. The log says "at the command line", without a name.
+- Keycloak pauses an account after many wrong passwords. Limits for somebody who tries many accounts belong to M11.

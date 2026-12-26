@@ -1,0 +1,262 @@
+openapi: 3.1.0
+info:
+  title: Corporate DMS, administration of the platform
+  version: 0.1.0
+  description: |
+    For the people who run the platform, not for tenants. A program of its own answers here,
+    under an address of its own: https://platform.dms.example. Under every other host name
+    all of this gives 404. A test compares this file with the code.
+servers:
+  - url: https://platform.dms.example
+security:
+  - session: []
+paths:
+  /api/v1/system/status:
+    get:
+      operationId: getSystemStatus
+      summary: Whether this program works
+      security: []
+      responses:
+        "200":
+          description: Current state, at most a few seconds old
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties: { status: { type: string, enum: [ok, degraded, unavailable] } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/auth/login:
+    get:
+      operationId: login
+      summary: Send the browser to the login page of the operators
+      security: []
+      parameters:
+        - { name: return_to, in: query, description: Path on this website to open after the login, schema: { type: string, default: / } }
+      responses:
+        "303": { description: "To Keycloak, or to /?sign_in=unavailable if it does not work" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/auth/callback:
+    get:
+      operationId: loginCallback
+      summary: Return address for Keycloak, not for direct use
+      security: []
+      parameters:
+        - { name: state, in: query, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+      responses:
+        "303": { description: "To the wanted page with a session cookie, or to /?sign_in=REASON: expired, no_account or unavailable" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: End the session here and in Keycloak
+      description: Works without a session too.
+      security: []
+      responses:
+        "303": { description: To the start page }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/me:
+    get:
+      operationId: getOperator
+      summary: Who is logged in
+      responses:
+        "200":
+          description: The operator
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, email, name]
+                properties:
+                  id: { type: string, format: uuid }
+                  email: { type: string }
+                  name: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/events:
+    get:
+      operationId: listPlatformEvents
+      summary: What operators have done, the newest entries first
+      parameters:
+        - { name: tenant, in: query, description: Only what concerns this tenant, schema: { type: string, format: uuid } }
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, next_cursor]
+                properties:
+                  events: { type: array, items: { $ref: "#/components/schemas/PlatformEvent" } }
+                  next_cursor: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/tenants:
+    get:
+      operationId: listTenants
+      summary: Tenants, in the order of their short names
+      parameters:
+        - { name: q, in: query, description: Part of the name or short name, schema: { type: string, maxLength: 200 } }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/TenantStatus" } }
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: One page. suspension is always null here
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tenants, next_cursor]
+                properties:
+                  tenants: { type: array, items: { $ref: "#/components/schemas/Tenant" } }
+                  next_cursor: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/tenants/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getTenant
+      summary: One tenant
+      responses:
+        "200": { $ref: "#/components/responses/Tenant" }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: setTenantLimits
+      summary: Change how much a tenant can store
+      description: |
+        A quota below what is stored already deletes nothing; it only stops further uploads.
+        409 NO_FILES if the tenant has no file storage yet.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quota_gb, max_file_mb]
+              additionalProperties: false
+              properties:
+                quota_gb: { type: integer, minimum: 0, maximum: 1048576 }
+                max_file_mb: { type: integer, minimum: 1, maximum: 1024 }
+      responses:
+        "200": { $ref: "#/components/responses/Tenant" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/tenants/{id}/suspend:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: suspendTenant
+      summary: Lock everybody out of a tenant at once
+      description: |
+        Nothing is deleted. 409 WRONG_STATUS if the tenant is not active. The tenant can read
+        in its own audit log that it was suspended, but not the reason and not by whom.
+      requestBody: { $ref: "#/components/requestBodies/Reason" }
+      responses:
+        "200": { $ref: "#/components/responses/Tenant" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/tenants/{id}/activate:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: activateTenant
+      summary: End a suspension
+      description: Everybody logs in again. 409 WRONG_STATUS if the tenant is not suspended.
+      requestBody: { $ref: "#/components/requestBodies/Reason" }
+      responses:
+        "200": { $ref: "#/components/responses/Tenant" }
+        default: { $ref: "#/components/responses/Error" }
+components:
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+    cursor: { name: cursor, in: query, description: next_cursor of the previous page, schema: { type: string } }
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-dms_session
+      description: Of an operator. Without the prefix on http://localhost
+  requestBodies:
+    Reason:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [reason]
+            additionalProperties: false
+            properties: { reason: { type: string, minLength: 1, maxLength: 1000 } }
+  responses:
+    Tenant:
+      description: The tenant as it is now
+      content: { application/json: { schema: { $ref: "#/components/schemas/Tenant" } } }
+    Error:
+      description: Any failure
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  schemas:
+    TenantStatus: { type: string, enum: [provisioning, active, suspended] }
+    Tenant:
+      type: object
+      required: [id, slug, name, status, created_at, quota_gb, max_file_mb, files, stored, address, suspension]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string, description: The first part of its address }
+        name: { type: string }
+        status: { $ref: "#/components/schemas/TenantStatus" }
+        created_at: { type: string, format: date-time }
+        quota_gb: { type: [integer, "null"], description: "null: it has no file storage yet" }
+        max_file_mb: { type: [integer, "null"] }
+        files: { type: integer }
+        stored: { type: integer, description: Bytes }
+        address: { type: string, format: uri }
+        suspension:
+          type: [object, "null"]
+          required: [since, by, reason]
+          properties:
+            since: { type: string, format: date-time }
+            by: { type: string, description: "Empty: somebody at the command line" }
+            reason: { type: string }
+    PlatformAction:
+      type: string
+      enum:
+        - operator.login
+        - operator.logout
+        - operator.session_ended
+        - operator.added
+        - operator.reset
+        - operator.removed
+        - tenant.created
+        - tenant.activated
+        - tenant.suspended
+        - user.invited
+        - role.granted
+        - files.connected
+        - files.limits_changed
+        - files.check_requested
+        - files.reread_requested
+        - file.destruction_confirmed
+        - search.reindex_requested
+    PlatformEvent:
+      type: object
+      required: [id, occurred_at, actor_kind, actor_name, action, tenant_id, tenant_name, about, outcome, details]
+      properties:
+        id: { type: string, format: uuid }
+        occurred_at: { type: string, format: date-time }
+        actor_kind: { type: string, enum: [operator, command, system], description: "command: tenantctl" }
+        actor_name: { type: string }
+        action: { $ref: "#/components/schemas/PlatformAction" }
+        tenant_id: { type: [string, "null"], format: uuid }
+        tenant_name: { type: string }
+        about: { type: string, description: Name of the operator that it concerns }
+        outcome: { type: string, enum: [success, denied] }
+        details: { type: object }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code: { type: string, description: Stable and machine-readable }
+            message: { type: string }
+            request_id: { type: string, format: uuid }

@@ -24,6 +24,17 @@ http://localhost:8080, http://*.localhost:8080 {
 	}
 }
 
+# In production this address should also be closed to everybody outside the operator's network.
+http://platform.localhost:8080 {
+	import headers
+	handle /api/* {
+		reverse_proxy platform:8080
+	}
+	handle {
+		reverse_proxy platform-web:3000
+	}
+}
+
 http://mail.localhost:8080 {
 	reverse_proxy mail:8025
 }

@@ -24,6 +24,7 @@ OpenCloud is compiled from source. Random passwords are written to `.env` and
 | http://demo.localhost:8080 | tenant "demo", to see that tenants are separate |
 | http://mail.localhost:8080 | all mail the system sends; the first login starts with the invitation there |
 | http://localhost:8080 | state of the system |
+| http://platform.localhost:8080 | administration of the platform, for operators; see below |
 | http://auth.localhost:8080 | Keycloak; user `admin`, password `KEYCLOAK_ADMIN_PASSWORD` in `.env` |
 
 Nothing else can be reached from outside the containers. To look into the database:
@@ -105,6 +106,12 @@ docker compose run --rm tenantctl check acme
 Certificates of destruction say when the last backup with the document ends if the worker knows for how many
 days backups are kept, for example `DMS_BACKUP_DAYS=90`. Otherwise they say that it is not known.
 
+The people who run the platform have their own website. This adds one; the invitation asks for a password and for an app with codes:
+
+```bash
+docker compose run --rm tenantctl operator-add olga@host.example
+```
+
 Tenants are managed with a tool; run it without arguments to see what it can do:
 
 ```bash
@@ -118,7 +125,7 @@ docker compose run --rm tenantctl
 
 | Path | Content |
 |---|---|
-| `services/dms` | Go API, worker, migrations, `api/openapi/openapi.yaml` |
+| `services/dms` | Go API, worker, administration, migrations, descriptions of the APIs in `api/openapi` |
 | `apps/web` | Next.js website |
 | `compose.yaml`, `deployments` | development stack and images |
 | `docs` | status, decisions, architecture, security, milestones |

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"testing"
 	"uuid"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
+	"github.com/pradiptac/officeflow/services/dms/internal/platformlog"
 	"github.com/pradiptac/officeflow/services/dms/migrations"
 )
 
@@ -60,20 +62,24 @@ func Migrated(t *testing.T) DB {
 	return d
 }
 
-// checkActions makes sure that people can look for everything that was written into the audit log.
+// checkActions makes sure that people can read everything that was written into the logs.
 func (d DB) checkActions(t *testing.T) {
-	rows, err := d.Owner.Query(`SELECT DISTINCT action FROM audit_logs`)
+	rows, err := d.Owner.Query(`SELECT DISTINCT action, true FROM audit_logs UNION SELECT action, false FROM platform_logs`)
 	if err != nil { // the test has changed the schema
 		return
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var action string
-		if err := rows.Scan(&action); err != nil {
+		var tenants bool
+		if err := rows.Scan(&action, &tenants); err != nil {
 			t.Error(err)
 		}
-		if audit.Actions(action) == nil {
+		if tenants && audit.Actions(action) == nil {
 			t.Errorf("audit.Groups does not know %q", action)
+		}
+		if !tenants && !slices.Contains(platformlog.Actions, action) {
+			t.Errorf("platformlog.Actions does not know %q", action)
 		}
 	}
 	if err := rows.Err(); err != nil {

@@ -337,6 +337,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`INSERT INTO file_pages (tenant_id, file_id) SELECT tenant_id, id FROM files WHERE tenant_id = $1 AND $2::uuid IS NOT NULL`,
 		`INSERT INTO file_page_views (tenant_id, viewer, file_id) SELECT tenant_id, $2, id FROM files WHERE tenant_id = $1`,
 		`INSERT INTO search_checks (tenant_id, format, due_at) SELECT tenant_id, 0, now() FROM users WHERE tenant_id = $1 AND id = $2`,
+		`INSERT INTO platform_logs (id, tenant_id, actor_kind, action, outcome, request_id) VALUES ($2, $1, 'command', 'tenant.created', 'success', '')`,
 	} {
 		d.Exec(t, insert, b.String(), user.String())
 	}
@@ -376,7 +377,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 			}
 		}
 	}
-	if err := rows.Err(); err != nil || tables < 51 {
+	if err := rows.Err(); err != nil || tables < 52 {
 		t.Fatalf("%d tables, %v", tables, err)
 	}
 	err = roles[0].InTenant(t.Context(), a, func(tx pgx.Tx) error {
@@ -497,6 +498,94 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			})
 			if err == nil {
 				t.Errorf("%s may: %s", role, stmt)
+			}
+		}
+	}
+}
+
+// The administration of the platform sees tenants from the outside and works on one at a time.
+func TestRoleOfThePlatform(t *testing.T) {
+	d := testdb.Migrated(t)
+	a, b := d.AddTenant(t, "tenant-a"), d.AddTenant(t, "tenant-b")
+	for _, id := range []string{a.String(), b.String()} {
+		d.Exec(t, `INSERT INTO users (id, tenant_id, email) VALUES ($1, $1, 'a@example.org')`, id)
+		d.Exec(t, `INSERT INTO sessions (id, tenant_id, user_id, token_hash, refresh_token, expires_at, next_check_at) VALUES ($1::uuid, $1::uuid, $1::uuid, sha256($1::text::bytea), 'x', now(), now())`, id)
+		d.Exec(t, `INSERT INTO file_platforms (id, tenant_id, endpoint, space_id) VALUES ($1::uuid, $1::uuid, 'http://files', $1::text)`, id)
+		d.Exec(t, `INSERT INTO files (id, tenant_id, platform_id, external_id, size, sha256, media_type) VALUES ($1::uuid, $1::uuid, $1::uuid, $1::text, 1, sha256('x'), 't')`, id)
+	}
+	d.Exec(t, `INSERT INTO operators (id, email, subject) VALUES ($1, 'o@example.org', 's')`, a.String())
+	d.Exec(t, `INSERT INTO platform_logs (id, actor_kind, action, outcome, request_id) VALUES ($1, 'command', 'tenant.created', 'success', '')`, a.String())
+	db := d.As(t, "dms_platform", 1)
+
+	// Every table: it can read only what is listed here.
+	may := map[string]bool{"tenants": true, "storage_usage": true, "operators": true, "operator_sessions": true, "platform_logs": true}
+	rows, err := d.Owner.Query(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var table string
+		if err := rows.Scan(&table); err != nil {
+			t.Fatal(err)
+		}
+		err := db.InTenant(t.Context(), a, func(tx pgx.Tx) error {
+			_, err := tx.Exec(t.Context(), `SELECT * FROM `+table)
+			return err
+		})
+		if (err == nil) != may[table] {
+			t.Errorf("reading %s: %v", table, err)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+
+	for stmt, want := range map[string]int64{ // rows, -1: not allowed
+		`UPDATE tenants SET status = 'suspended'`: 1, // only tenant A
+		`UPDATE file_platforms SET quota = 1`:     1,
+		`DELETE FROM sessions`:                    1,
+		`SELECT quota FROM file_platforms`:        2,
+		`UPDATE tenants SET name = 'x'`:           -1,
+		`UPDATE tenants SET slug = 'x'`:           -1,
+		`DELETE FROM tenants`:                     -1,
+		`INSERT INTO tenants (id, slug, name) VALUES (gen_random_uuid(), 'x', 'x')`:         -1,
+		`UPDATE file_platforms SET endpoint = 'http://evil'`:                                -1,
+		`SELECT endpoint FROM file_platforms`:                                               -1,
+		`SELECT token_hash FROM sessions`:                                                   -1,
+		`INSERT INTO sessions SELECT * FROM sessions`:                                       -1,
+		`SELECT count(*) FROM users`:                                                        -1,
+		`INSERT INTO operators (id, email, subject) VALUES (gen_random_uuid(), 'x@y', 'x')`: -1,
+		`UPDATE operators SET active = true`:                                                -1,
+		`UPDATE operators SET subject = 'x'`:                                                -1,
+		`DELETE FROM operators`:                                                             -1,
+		`UPDATE platform_logs SET action = 'x'`:                                             -1,
+		`DELETE FROM platform_logs`:                                                         -1,
+		`SELECT * FROM find_active_tenant('tenant-a')`:                                      -1,
+		`SELECT tenants_with_files()`:                                                       -1,
+		`INSERT INTO audit_logs (id, tenant_id, actor_kind, action, resource_type, resource_id, outcome, request_id) SELECT gen_random_uuid(), id, 'operator', 'tenant.activated', 'tenant', '', 'success', '' FROM tenants`:       -1, // also for tenant B
+		`INSERT INTO audit_logs (id, tenant_id, actor_kind, action, resource_type, resource_id, outcome, request_id) VALUES (gen_random_uuid(), current_tenant_id(), 'operator', 'tenant.activated', 'tenant', '', 'success', '')`: 1,
+	} {
+		got := int64(-1)
+		_ = db.InTenant(t.Context(), a, func(tx pgx.Tx) error {
+			if tag, err := tx.Exec(t.Context(), stmt); err == nil {
+				got = tag.RowsAffected()
+			}
+			return errors.New("undo")
+		})
+		if got != want {
+			t.Errorf("%s: %d, want %d", stmt, got, want)
+		}
+	}
+	// And the programs for tenants cannot reach the platform.
+	for _, role := range []string{"dms_app", "dms_worker"} {
+		for _, table := range []string{"operators", "operator_sessions", "platform_logs"} {
+			err := d.As(t, role, 1).InTenant(t.Context(), a, func(tx pgx.Tx) error {
+				_, err := tx.Exec(t.Context(), `SELECT FROM `+table)
+				return err
+			})
+			if err == nil {
+				t.Errorf("%s reads %s", role, table)
 			}
 		}
 	}

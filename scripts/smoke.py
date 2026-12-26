@@ -4,14 +4,14 @@
 Usage: make smoke      (needs a running stack: make dev)
 Exit code is the number of failed checks. Stopped services are started again.
 """
-import csv, hashlib, html, io, json, os, re, socket, subprocess, sys, time, uuid
+import csv, hashlib, hmac, html, io, json, os, re, socket, struct, subprocess, sys, time, uuid
 import urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE, HOST, AUTH = "http://127.0.0.1:8080", "localhost:8080", "auth.localhost:8080"
 MAIL = "mail.localhost:8080"
-SERVICES = {"api", "web", "proxy", "postgres", "valkey", "solr", "keycloak", "s3", "mail", "worker", "clamav", "reader"}
+SERVICES = {"api", "web", "proxy", "postgres", "valkey", "solr", "keycloak", "s3", "mail", "worker", "clamav", "reader", "platform", "platform-web"}
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 failed = 0
 
@@ -171,10 +171,14 @@ print("\n## Separation")
 probe = "const net=require('net');const s=net.connect({0},{1!r});s.setTimeout(2000);" \
         "s.on('connect',()=>{{console.log('open');process.exit()}});" \
         "for(const e of ['error','timeout'])s.on(e,()=>{{console.log('closed');process.exit()}})"
-reach = lambda host, port: compose("exec", "-T", "web", "node", "-e", probe.format(port, host)).strip()
+reach = lambda host, port, site="web": compose("exec", "-T", site, "node", "-e", probe.format(port, host)).strip()
 check(reach("api", 8080) == "open", "the website reaches the API")
 for host, port in (("postgres", 5432), ("opencloud-dev", 9200), ("s3", 7070), ("solr", 8983), ("clamav", 3310)):
     check(reach(host, port) == "closed", f"the website does not reach {host}")
+
+check(reach("platform", 8080, "platform-web") == "open", "the administration has its own website, which reaches its API")
+for site, host, port in (("web", "platform", 8080), ("platform-web", "api", 8080), ("platform-web", "postgres", 5432), ("platform-web", "keycloak", 8080)):
+    check(reach(host, port, site) == "closed", f"{site} does not reach {host}")
 
 print("\n## Sign-in and tenants")
 PASSWORD = "Smoke-" + hashlib.sha256(env["DMS_SECRET"].encode()).hexdigest()[:20]
@@ -241,6 +245,59 @@ tenantctl("suspend", "smoke-b")
 check(b.me("smoke-b")[0] == 404, "a suspended tenant is locked at once")
 tenantctl("activate", "smoke-b")
 check(b.me("smoke-b")[0] == 401, "after the suspension everybody logs in again")
+
+print("\n## Administration of the platform")
+OPERATOR = "olga@host.example"
+
+
+def code_of(secret, ahead=0):
+    """The six digits that an app shows for this secret. Each is accepted once, so the next login needs the following one."""
+    mac = hmac.new(secret.encode(), struct.pack(">Q", int(time.time() // 30) + ahead), hashlib.sha1).digest()
+    at = mac[-1] & 15
+    return f"{(struct.unpack('>I', mac[at:at + 4])[0] & 0x7FFFFFFF) % 10**6:06}"
+
+
+tenantctl("operator-add", OPERATOR)
+tenantctl("operator-reset", OPERATOR)  # an earlier run knows the second factor, this one does not
+invited = Browser().open(invitation(OPERATOR))
+proceed = re.search(r'<a[^>]*href="([^"]+)"', invited.body[invited.body.find("kc-info-message"):])
+invited.open(html.unescape(proceed.group(1)))
+factor = re.search(r'name="totpSecret" value="([^"]+)"', invited.body)
+check(factor is not None, "an operator needs an app for a second factor", invited.url)
+factor = factor.group(1)
+invited.submit(totp=code_of(factor), totpSecret=factor, userLabel="smoke")
+invited.submit(**{"password-new": PASSWORD, "password-confirm": PASSWORD})
+people["operator"] = olga = Browser().login("platform", OPERATOR, PASSWORD)
+check('name="otp"' in olga.body and olga.api("platform", "GET", "/platform/me")[0] == 401, "the password alone is not enough")
+olga.login("platform", OPERATOR, PASSWORD)
+olga.submit(otp=code_of(factor, 1))
+if 'name="firstName"' in olga.body:
+    olga.submit(firstName="Olga", lastName="Smoke", email=OPERATOR)
+code, me = olga.api("platform", "GET", "/platform/me")
+check((code, me.get("email"), me.get("name")) == (200, OPERATOR, "Olga Smoke"), "the operator signs in", (code, me))
+olga.open(f"http://platform.{HOST}/")
+check(olga.url.endswith("/platform/tenants") and "Company smoke-b" in olga.body, "and sees the organizations", olga.url)
+check(http("/realms/platform/account/", AUTH)[0] in (400, 403, 404), "Keycloak has no page where an operator could remove the second factor")
+check(olga.open(f"http://platform.{HOST}/documents").code == 404 and http("/platform", f"smoke-a.{HOST}")[0] == 404 and http("/platform/tenants")[0] == 404,
+      "neither website has the pages of the other")
+check(Browser().login("platform", "admin@smoke-a.example", PASSWORD).url.startswith(f"http://{AUTH}/realms/platform/"), "an administrator of a tenant cannot log in there")
+thief.cookies[f"platform.{HOST}"] = dict(a.cookies[f"smoke-a.{HOST}"])
+thief.cookies[f"smoke-a.{HOST}"] = dict(olga.cookies[f"platform.{HOST}"])
+check(thief.api("platform", "GET", "/platform/tenants")[0] == 401 and thief.me("smoke-a")[0] == 401, "the sessions are worthless at the other place")
+check(a.api("smoke-a", "GET", "/platform/tenants")[0] == 404 and olga.api("platform", "GET", "/documents")[0] == 404, "neither program has the API of the other")
+b.login("smoke-b", "admin@smoke-b.example", PASSWORD)
+found_b = next((t for t in olga.api("platform", "GET", "/platform/tenants?q=smoke-b")[1]["tenants"]), {})
+of_b = f"/platform/tenants/{found_b.get('id')}"
+check(b.me("smoke-b")[0] == 200 and olga.api("platform", "POST", of_b + "/suspend", {"reason": "Smoke test"})[0] == 200 and b.me("smoke-b")[0] == 404,
+      "an operator suspends a tenant, and everybody is out at once")
+check(http("/api/v1/auth/login", f"smoke-b.{HOST}")[0] == 404 and "not in use at the moment" in http("/", f"smoke-b.{HOST}")[1] and "suspended" not in http("/", f"smoke-b.{HOST}")[1].lower(),
+      "the website does not tell strangers that it is suspended")
+check(olga.api("platform", "GET", of_b)[1]["suspension"]["reason"] == "Smoke test" and olga.api("platform", "POST", of_b + "/activate", {"reason": "Done"})[0] == 200, "the operator ends it")
+b.login("smoke-b", "admin@smoke-b.example", PASSWORD)
+seen = json.dumps(b.api("smoke-b", "GET", "/audit-events?limit=20")[1])
+check("tenant.suspended" in seen and "Smoke test" not in seen and OPERATOR not in seen and "Olga" not in seen, "the tenant sees the suspension, but not the reason or by whom", seen[:400])
+tenantctl("operator-remove", OPERATOR)
+check(olga.api("platform", "GET", "/platform/me")[0] == 401, "a removed operator is out at once")
 
 print("\n## Files")
 keys = {f"tenant-{f.stem}": f.read_text().strip().partition("=")[2] for f in sorted((ROOT / ".tenants").glob("*.env"))}
@@ -790,8 +847,8 @@ for tenant in ("smoke-a", "smoke-b"):
     tenantctl("suspend", tenant)
 
 print("\n## Logs")
-logs = compose("logs", "--no-log-prefix", "api", "worker", "web", "migrate", "solr")
-secrets = [*env.values(), *keys.values(), PASSWORD, *(v for p in (*people.values(), thief, visitor) for jar in p.cookies.values() for v in jar.values()), token]
+logs = compose("logs", "--no-log-prefix", "api", "worker", "web", "migrate", "solr", "platform", "platform-web")
+secrets = [*env.values(), *keys.values(), PASSWORD, factor, *(v for p in (*people.values(), thief, visitor) for jar in p.cookies.values() for v in jar.values()), token]
 check(not [s for s in secrets if s in logs], "no password or session appears in the logs of our services")
 check(MARK not in logs and secret not in logs, "no file name and nothing that was searched does either")
 

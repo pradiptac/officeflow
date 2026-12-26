@@ -93,6 +93,9 @@ export default async function Home({ searchParams }: Props) {
     <main className={styles.page}>
       <h1 className={styles.product}>Corporate DMS</h1>
       <Status status={session.state === "failed" && status === "ok" ? "unavailable" : status} />
+      {session.state === "no-tenant" && (
+        <p className={styles.detail}>Is this the address of your organization? It is not in use at the moment. Your administrator can tell you more.</p>
+      )}
     </main>
   );
 }

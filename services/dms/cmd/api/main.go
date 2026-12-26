@@ -40,7 +40,6 @@ import (
 const (
 	checkInterval = 3 * time.Second
 	checkTimeout  = 2 * time.Second
-	drainTimeout  = 20 * time.Second
 )
 
 func main() {
@@ -94,39 +93,9 @@ func run() error {
 	docs := slices.Concat(documents.New(db, uploads, pictures).Routes(), templates.New(db).Routes(), tags.New(db).Routes(), workflows.New(db).Routes(), notifications.New(db).Routes(), retention.New(db).Routes(), destruction.New(db).Routes(), auditlog.New(db, auditlog.Most, auditlog.PerRound).Routes(),
 		search.New(db, index, cfg.Keys, log).Routes(), links.New(db, uploads, pictures, cfg.BaseURL, cfg.FileKeys).Routes())
 	users := identity.New(db, tenancy.NewDirectory(db, cfg.BaseURL), cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
-	public := newServer(cfg.ListenAddr, httpapi.NewHandler(log, users.Guard, routes(monitor, users, org, uploads, docs)))
-	internal := newServer(cfg.InternalAddr, health.Handler(monitor))
-	failed := make(chan error, 2)
-	for _, s := range []*http.Server{public, internal} {
-		go func() {
-			if err := s.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-				failed <- fmt.Errorf("listen on %s: %w", s.Addr, err)
-			}
-		}()
-	}
-	log.Info("started", "address", cfg.ListenAddr)
-
-	select {
-	case err = <-failed:
-	case <-ctx.Done():
-		log.Info("stopping")
-	}
-	// Finish running requests, even though ctx has ended.
-	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainTimeout)
-	defer cancel()
-	return errors.Join(err, public.Shutdown(drain), internal.Shutdown(drain))
-}
-
-func newServer(addr string, h http.Handler) *http.Server {
-	return &http.Server{
-		Addr:              addr,
-		Handler:           h,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		MaxHeaderBytes:    64 << 10,
-	}
+	return httpapi.Serve(ctx, log,
+		httpapi.NewServer(cfg.ListenAddr, httpapi.NewHandler(log, users.Guard, routes(monitor, users, org, uploads, docs))),
+		httpapi.NewServer(cfg.InternalAddr, health.Handler(monitor)))
 }
 
 // routes must match api/openapi/openapi.yaml; a test compares them.

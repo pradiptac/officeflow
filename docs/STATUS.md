@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** none; M10, administration of the platform, is next
+**Current milestone:** M10, administration of the platform (`docs/milestones/M10-platform-administration.md`): part A is done, parts B and C follow
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
@@ -154,11 +154,20 @@ M9, retention, archive and legal hold (`docs/milestones/M09-retention.md`)
   tests fail otherwise.
 - Entries about deleted roles, groups, departments and tags now say their names, and those about roles that were taken away say from whom.
 
+## Done in M10, part A
+- Administration of the platform for operators (ADR-035): own program `cmd/platform`, own website process (`DMS_SITE=platform`), own login
+  with a second factor, own role in the database. `api/openapi/platform.yaml` describes its API.
+- Pages: organizations, one organization with limits, suspending and activating with a reason, log.
+- `tenantctl operator-add`, `operator-reset`, `operator-remove` and `operators`. Everything `tenantctl` changes is in the log of the platform.
+- **Servers from before need the role `dms_platform` before the migration** (`deployments/postgres/init.sh`; in development `make dev` does it),
+  and `DMS_PLATFORM_SECRET` for the program and for `tenantctl`.
+- The login with Keycloak is shared by both programs: `internal/login`.
+
 ## Blockers
 - The backup lifetime (ADR-010) must be chosen before production use. The certificates need it as `DMS_BACKUP_DAYS`.
 
 ## Next smallest task
-After approval of ADR-034: M10, administration of the platform, beginning with a plan of its parts.
+After approval of ADR-035: M10, part B, creating organizations on the website.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

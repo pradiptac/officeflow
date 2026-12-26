@@ -1,6 +1,6 @@
 # Security and threat model
 
-State: M7, part B. **Proven** means tested in `poc/`, **built** means part of the product and tested in CI. **Planned** means designed, not
+State: M10, part A. **Proven** means tested in `poc/`, **built** means part of the product and tested in CI. **Planned** means designed, not
 built; the milestone that must deliver and test it is given. A planned control
 protects nothing yet.
 
@@ -45,7 +45,7 @@ production.
 | 15 | **Worker taken over** | separate database role and credentials per worker; the processing worker gets one file, not storage access | database role built in M3: it reads no names, addresses, sessions or audit log. Since M6 it reads who is in which group, department and role, to find the next person of a workflow, and since part D which documents are shared with whom. It gets an email address only from a database function, one for each email that is due. Since M8 it also gets the sealed codes for visitors of links in this way, and nothing else about links. It sees who has written a comment and when, but not the text. Since M7 it reads the names of people and tags for the search index, and it can read and write the texts of files; the API cannot. The worker does hold the key to the files of every tenant. The program that opens the files, the reader, is built in M7: it gets one file at a time, without names. If it is taken over, it can see the files that are read afterwards. Since M8 the worker itself draws the pages of PDF files and pictures. PDFium runs there in a closed box of WebAssembly, and pictures are read by the libraries of Go. PDFium must be updated regularly by hand, because `make vulnerabilities` does not see it |
 | 16 | **Service credentials stolen** | secret manager; rotation; daily account without rights to create spaces | rights proven; settings can come from secret files; secret manager and rotation planned, M11 |
 | 17 | **Audit log changed** or incomplete | written in the same transaction as the action; application role can only insert; hash chain later | built, M2; search and export since M9, without contents that the reader may not know (ADR-034); hash chain planned, M11 |
-| 18 | **Operator misuse** | named accounts with MFA; support access to a tenant is time-limited, approved and visible to it | planned, M10 |
+| 18 | **Operator misuse** | named accounts with MFA, own program, address and database role without contents of tenants; every action in a log, and in that of the tenant; no access for support | built, M10 (ADR-035): tested with sessions of both sides, and with the role in the database. It does not stop somebody who has the server, the database or the keys: encryption with separate keys and alerts, M11 |
 | 19 | **Backup stolen or unusable** | encryption with separate keys; isolated copy; regular restore tests | restore proven; the rest planned, M11 |
 | 20 | **Vulnerable or hostile dependency** | pinned versions and image digests; vulnerability and licence scan in CI; SBOM per release | pins and scans built; SBOM per release planned, M11 |
 | 21 | **Overload** by one tenant | rate limits and quotas per tenant; bounded workers; file platform separate per tenant | workers shared fairly, built in M3; quotas, built in M3; rate limits M11 |

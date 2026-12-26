@@ -22,8 +22,13 @@ const tabs: { href: string; label: string; needs?: string | string[] }[] = [
   { href: "/settings", label: "Settings", needs: "settings.manage" },
 ];
 
-/** The register: the open tab belongs to the sheet below it. */
+/** The tabs that somebody may open. The API checks every request itself. */
 export function Tabs({ permissions }: { permissions: string[] }) {
+  return <TabRow tabs={tabs.filter((tab) => !tab.needs || [tab.needs].flat().some((p) => permissions.includes(p)))} />;
+}
+
+/** The register: the open tab belongs to the sheet below it. */
+export function TabRow({ tabs }: { tabs: { href: string; label: string }[] }) {
   const path = usePathname();
   const nav = useRef<HTMLElement>(null);
 
@@ -35,9 +40,6 @@ export function Tabs({ permissions }: { permissions: string[] }) {
   return (
     <nav ref={nav} aria-label="Main" className={styles.tabs}>
       {tabs.map((tab) => {
-        if (tab.needs && ![tab.needs].flat().some((p) => permissions.includes(p))) {
-          return null;
-        }
         const open = path === tab.href || (tab.href !== "/" && path.startsWith(`${tab.href}/`));
         return <Link key={tab.href} href={tab.href} className={styles.tab} aria-current={open ? "page" : undefined}>{tab.label}</Link>;
       })}

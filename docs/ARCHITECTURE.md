@@ -1,6 +1,6 @@
 # Architecture
 
-State: M9, part B. What is built is listed in `docs/STATUS.md`.
+State: M10, part A. What is built is listed in `docs/STATUS.md`.
 Reasons for each choice are in `docs/DECISIONS.md`; threats are in `docs/SECURITY.md`.
 
 ## Overview
@@ -10,7 +10,9 @@ flowchart TB
   user([Users and administrators]) -->|HTTPS| proxy[Reverse proxy]
   proxy --> web[Next.js frontend]
   proxy --> api[DMS API, Go]
-  proxy --> kc[Keycloak<br/>one realm per tenant]
+  proxy --> kc[Keycloak<br/>one realm per tenant,<br/>one for operators]
+  operator([Operators]) -->|HTTPS, own address| proxy
+  proxy --> platform[Administration of the platform<br/>own website and program]
 
   subgraph dms[DMS, shared by all tenants]
     api --> pg[(PostgreSQL)]
@@ -24,6 +26,7 @@ flowchart TB
     workers --> reader[Reader<br/>Tika and Tesseract]
   end
 
+  platform -->|names, state and limits only| pg
   api --> adapter[OpenCloud adapter]
   workers --> adapter
   adapter -->|service account| oca[OpenCloud, tenant A]
@@ -52,6 +55,8 @@ are on private networks.
 | Process | Task |
 |---|---|
 | `api` | login, sessions, authorization, all business rules, file streaming |
+| `platform` | the same for operators: organizations, limits, suspension, log. Reaches PostgreSQL and Keycloak only |
+| `web` | the website; runs a second time as `platform-web`, with the pages for operators only |
 | `worker` | malware scan, storing files, removing leftovers, daily comparison with OpenCloud, timers of workflows, emails, text of files, pictures of pages, search index |
 | `reader` | Apache Tika with Tesseract: gets one file from the worker and answers with its text |
 | `dms-worker-integrations` | planned: tenant provisioning, connections to other systems |
@@ -217,6 +222,15 @@ sequenceDiagram
 - The pictures are in the staging bucket under `pages/TENANT/FILE/`. They are a cache: if one is missing, the
   whole file is drawn again.
 - Whether a person has the download is one condition in SQL, `access.Scope.WhereDownload`, next to the one for seeing.
+
+## Administration of the platform
+
+- `cmd/platform` answers only under the host name `platform.BASE` (ADR-035). `internal/operators` has the login and the log,
+  `internal/tenants` what can be done with a tenant. `tenantctl` uses the same functions, so both follow the same rules.
+- `internal/login` is the login with Keycloak for tenants and operators. Each program has its own key and its own cookies.
+- The role `dms_platform` sees the rows of all tenants in few tables and columns. It can change a tenant only after the
+  transaction has named it (`postgres.InPlatform`, `InTenant`), so that a forgotten condition cannot reach all of them.
+- `platformlog.Write` writes into the log of the platform and, if a tenant is concerned, into its audit log too, in one transaction.
 
 ## Failure behaviour
 

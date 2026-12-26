@@ -104,6 +104,29 @@ func LoadWorker() (Worker, error) {
 	return c, errors.Join(r.errs...)
 }
 
+// Platform holds the settings of the administration of the platform.
+type Platform struct {
+	ListenAddr   string // reached through the reverse proxy
+	InternalAddr string // health endpoints, never published
+	LogLevel     slog.Level
+	DatabaseURL  string // must use the role dms_platform
+	Login               // with keys of its own
+}
+
+// LoadPlatform reads the settings of the administration of the platform.
+func LoadPlatform() (Platform, error) {
+	var r reader
+	c := Platform{
+		ListenAddr:   r.optional("DMS_LISTEN_ADDR", ":8080"),
+		InternalAddr: r.optional("DMS_INTERNAL_ADDR", ":8081"),
+		LogLevel:     r.logLevel(),
+		DatabaseURL:  r.url("DMS_PLATFORM_DATABASE_URL", "postgres", "postgresql"),
+		Login:        r.addresses(),
+	}
+	c.Keys = r.platformKeys()
+	return c, errors.Join(r.errs...)
+}
+
 // Mail is how to reach the mail server.
 type Mail struct {
 	Host, Port, From string
@@ -140,6 +163,7 @@ type Tenantctl struct {
 	DatabaseURL    string // the schema owner
 	FileKeys       *secret.Keys
 	DestroyKeys    *secret.Keys
+	PlatformKeys   *secret.Keys // for the login of operators
 	KeycloakClient string
 	KeycloakSecret string
 	SMTP           map[string]string // in the format of Keycloak
@@ -153,6 +177,7 @@ func LoadTenantctl() (Tenantctl, error) {
 		DatabaseURL:    r.url("DMS_MIGRATION_DATABASE_URL", "postgres", "postgresql"),
 		FileKeys:       r.fileKeys(),
 		DestroyKeys:    r.destroyKeys(),
+		PlatformKeys:   r.platformKeys(),
 		KeycloakClient: r.required("DMS_KEYCLOAK_CLIENT"),
 		KeycloakSecret: r.required("DMS_KEYCLOAK_SECRET"),
 	}
@@ -175,7 +200,13 @@ func (r *reader) required(name string) string {
 }
 
 func (r *reader) login() Login {
-	return Login{BaseURL: r.baseURL(), RealmsURL: strings.TrimRight(r.url("DMS_REALMS_URL", "http", "https"), "/"), Keys: r.keys("DMS_SECRET")}
+	l := r.addresses()
+	l.Keys = r.keys("DMS_SECRET")
+	return l
+}
+
+func (r *reader) addresses() Login {
+	return Login{BaseURL: r.baseURL(), RealmsURL: strings.TrimRight(r.url("DMS_REALMS_URL", "http", "https"), "/")}
 }
 
 func (r *reader) baseURL() *url.URL {
@@ -212,13 +243,22 @@ func (r *reader) fileKeys() *secret.Keys {
 // destroyKeys refuses the secrets that the API has: whoever takes it over must not be able to
 // destroy files.
 func (r *reader) destroyKeys() *secret.Keys {
-	v := r.value("DMS_DESTRUCTION_SECRET")
-	for _, other := range []string{"DMS_FILES_SECRET", "DMS_SECRET"} {
+	return r.keysOfTheirOwn("DMS_DESTRUCTION_SECRET", "DMS_FILES_SECRET", "DMS_SECRET")
+}
+
+// platformKeys refuses all other secrets: no other program may be able to act for operators.
+func (r *reader) platformKeys() *secret.Keys {
+	return r.keysOfTheirOwn("DMS_PLATFORM_SECRET", "DMS_FILES_SECRET", "DMS_SECRET", "DMS_DESTRUCTION_SECRET")
+}
+
+func (r *reader) keysOfTheirOwn(name string, others ...string) *secret.Keys {
+	v := r.value(name)
+	for _, other := range others {
 		if v != "" && v == r.value(other) {
-			r.fail("DMS_DESTRUCTION_SECRET and %s must be different", other)
+			r.fail("%s and %s must be different", name, other)
 		}
 	}
-	return r.keys("DMS_DESTRUCTION_SECRET")
+	return r.keys(name)
 }
 
 func (r *reader) files() Files {
