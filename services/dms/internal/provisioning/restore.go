@@ -20,8 +20,12 @@ func (s *Service) AfterRestore(ctx context.Context, destroyed []destruction.Dest
 		if _, err := tx.Exec(ctx, `DELETE FROM operator_sessions`); err != nil {
 			return err
 		}
-		// Compare all files with OpenCloud, as every day.
-		_, err := tx.Exec(ctx, `UPDATE file_platforms SET check_due_at = now()`)
+		// The programs of the old server will not give signs of life again.
+		if _, err := tx.Exec(ctx, `DELETE FROM platform_programs`); err != nil {
+			return err
+		}
+		// Files can only be compared when everything runs again; CheckAll is for that moment.
+		_, err := tx.Exec(ctx, `UPDATE file_platforms SET check_due_at = now() + interval '1 hour', check_lease = NULL, check_lease_until = NULL`)
 		return err
 	}); err != nil {
 		return 0, err

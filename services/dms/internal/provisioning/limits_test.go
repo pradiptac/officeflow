@@ -195,6 +195,8 @@ func TestAfterRestore(t *testing.T) {
 	db.AddTenant(t, "other")
 	db.Exec(t, `INSERT INTO users (id, tenant_id, email) VALUES ($1, $1, 'a@example.org')`, id)
 	db.Exec(t, `INSERT INTO sessions (id, tenant_id, user_id, token_hash, refresh_token, expires_at, next_check_at) VALUES ($1::uuid, $1::uuid, $1::uuid, sha256('x'), 'x', now() + interval '1 hour', now())`, id)
+	db.Exec(t, `INSERT INTO file_platforms (id, tenant_id, endpoint, space_id) VALUES ($1, $1, 'http://files', 's')`, id)
+	db.Exec(t, `INSERT INTO platform_programs (program, instance, status, services) VALUES ('api', 'old', 'ok', '{}')`)
 	for range 2 {
 		if n, err := s.AfterRestore(t.Context(), nil); err != nil || n != 0 {
 			t.Fatal(n, err)
@@ -203,10 +205,20 @@ func TestAfterRestore(t *testing.T) {
 	if n := db.Count(t, `SELECT count(*) FROM sessions`); n != 0 {
 		t.Error("somebody is still signed in")
 	}
+	if n := db.Count(t, `SELECT count(*) FROM platform_programs`); n != 0 {
+		t.Error("the programs of the old server are still shown")
+	}
 	if n := db.Count(t, `SELECT count(*) FROM search_checks WHERE format = 0 AND due_at <= now()`); n != 2 {
 		t.Errorf("%d indexes will be written", n)
 	}
 	if n := db.Count(t, `SELECT count(*) FROM platform_logs WHERE action = 'backup.restored'`); n != 2 {
 		t.Errorf("%d entries", n)
+	}
+	// Nothing can be compared before OpenCloud runs again.
+	if n := db.Count(t, `SELECT count(*) FROM file_platforms WHERE check_due_at > now()`); n != 1 {
+		t.Error("the files are compared too early")
+	}
+	if n, err := s.CheckAll(t.Context()); err != nil || n != 1 || db.Count(t, `SELECT count(*) FROM file_platforms WHERE check_due_at <= now()`) != 1 {
+		t.Error(n, err)
 	}
 }

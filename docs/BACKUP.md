@@ -66,7 +66,8 @@ Everything is as it was when the backup began. What happened later is lost, so:
    them. The worker sends reminders that are due once more.
 3. If somebody has broken into the old server, change all passwords in `.env` and the tenants' S3 keys before you open the new one, and
    make new keys for the backups with a new bucket.
-4. Look at the page "Health" and at `tenantctl problems`. The worker compares all files with OpenCloud at once.
+4. The worker now compares all files with OpenCloud. Look at the page "Health" and at `tenantctl problems` when it has finished;
+   until then the page may say that the last check was not complete. `tenantctl check-all` starts it again.
 5. Remove `recovery.env` from the server, and check that the backups go on.
 
 ### On another computer, as a test or for one organization

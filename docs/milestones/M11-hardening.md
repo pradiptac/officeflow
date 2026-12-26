@@ -28,6 +28,7 @@
 | After the chosen number of days nothing is left of a destroyed file | `TestOldBackupsAreRemoved` |
 | What was destroyed after the backup is destroyed again, with its certificate, also under a hold that had ended | `TestDestroyAgainAfterRestore`, `make drill` |
 | Nobody but the owner of the database can use this way around the checks | `TestDestroyAgainAfterRestore`, `TestRoleForBackups` |
+| After a restore all files are where the database says; this is compared only when everything runs again | `TestAfterRestore`, `make drill` |
 | Sessions from before a restore are worthless | `TestAfterRestore`, `make drill` |
 | A restore never writes over anything | `TestBackupAndRestore`, `make drill` |
 | The role for backups reads all tables and can change none | `TestRoleForBackups` |

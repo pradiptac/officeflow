@@ -89,6 +89,7 @@ restore)
   program "$recovery" -- run --rm -T reader destroyed | docker compose run --rm -T tenantctl after-restore
   docker compose up --wait --wait-timeout 300
   scripts/files.sh start
+  docker compose run --rm -T tenantctl check-all
   echo "Everything runs again as it was at $id (UTC). What is to be done now: docs/BACKUP.md"
   ;;
 *) sed -n '2,9p' "$0"; exit 1 ;;

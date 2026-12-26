@@ -86,7 +86,10 @@ with tempfile.TemporaryDirectory() as away:  # a place outside of the server
     begun = time.time()
     first = json.loads(backup("run").stdout.splitlines()[-1])
     print(f"      {first['files']} files, {first['bytes']} bytes, {time.time() - begun:.0f} seconds")
-    check(first["tenants"] == 3 and first["new_files"] == first["files"] >= 4, "the first backup has everything", first)
+    # Other tests may have left more organizations, and files that they have damaged on purpose.
+    check(str(first["tenants"]) == sql("SELECT count(*) FROM file_platforms") and first["new_files"] == first["files"] >= 4, "the first backup has everything", first)
+    findings = lambda: set(sql("SELECT id FROM storage_findings").split())
+    known = findings()
     session = json.loads(json.dumps(who.cookies))
 
     run("docker", "start", FILES)
@@ -134,8 +137,10 @@ with tempfile.TemporaryDirectory() as away:  # a place outside of the server
     check(sql(f"SELECT q.reason || a.display_name FROM destruction_requests q JOIN users a ON a.id = q.approved_by WHERE q.id = '{request}'") == "DrillSecond Person", "its certificate is complete, with a person who joined after the backup")
     check(until(lambda: stored(waiting)) and content(stored(waiting)) == f"It waited during the backup {MARK}".encode(), "the upload that waited during the backup is stored")
     check(until(lambda: found(f"walrus{MARK}")) and not found(f"penguin{MARK}"), "the search works, and does not find what is destroyed")
-    checked = f"SELECT count(*) FROM file_platforms f JOIN tenants t ON t.id = f.tenant_id WHERE t.slug = '{TENANT}' AND f.check_due_at > now()"
-    check(until(lambda: sql(checked) == "1") and sql("SELECT count(*) FROM storage_findings") == "0", "all files are where the database says", sql("SELECT * FROM storage_findings"))
+    unchecked = lambda: sql(f"""SELECT t.slug FROM file_platforms p JOIN tenants t ON t.id = p.tenant_id WHERE NOT EXISTS (
+        SELECT FROM storage_checks c WHERE c.tenant_id = p.tenant_id AND c.error = '' AND (c.compared > 0 OR t.slug <> '{TENANT}') AND c.started_at > to_timestamp({begun}))""")
+    check(until(lambda: unchecked() == ""), "all files of all organizations are compared", unchecked())
+    check(findings() <= known, "and they are where the database says", sql("SELECT * FROM storage_findings"))
     new = until(lambda u=upload(b"after the disaster", "new.txt"): stored(u))
     check(new and content(new) == b"after the disaster", "new documents can be added")
     third = json.loads(backup("run").stdout.splitlines()[-1])

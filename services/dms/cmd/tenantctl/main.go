@@ -35,12 +35,13 @@ const usage = `usage:
   tenantctl subscribe SLUG PLAN LAST_DAY   give it a plan until a day such as 2027-03-31; "-": no plan, no end
   tenantctl usage MONTH                    what everybody has used on each day of a month such as 2026-12, as CSV
   tenantctl check SLUG                     compare its files with OpenCloud within a minute
+  tenantctl check-all                      the same for all, as soon as everything runs after a restore
   tenantctl reindex SLUG                   write its search index again, starting within a minute
   tenantctl reread SLUG                    try all files again whose text could not be read
   tenantctl confirm-destroyed SLUG FILE_ID  the content of this file is gone, although OpenCloud did not say so
   tenantctl problems                       what needs the attention of an operator
   tenantctl after-restore < LIST           after a backup was restored: end all sessions, destroy again what was
-                                           destroyed since then, compare all files, write all search indexes; can be repeated
+                                           destroyed since then, write all search indexes; can be repeated
 
 The people who may use the website for the administration of the platform:
   tenantctl operators                      list them
@@ -56,7 +57,7 @@ func main() {
 }
 
 func run(args []string) error {
-	want := map[string]int{"create": 3, "connect": 2, "list": 0, "waiting": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "plans": 0, "subscribe": 3, "usage": 1, "check": 1, "reindex": 1, "reread": 1, "confirm-destroyed": 2, "after-restore": 0,
+	want := map[string]int{"create": 3, "connect": 2, "list": 0, "waiting": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "plans": 0, "subscribe": 3, "usage": 1, "check": 1, "check-all": 0, "reindex": 1, "reread": 1, "confirm-destroyed": 2, "after-restore": 0,
 		"operators": 0, "operator-add": 1, "operator-reset": 1, "operator-remove": 1}
 	if len(args) == 0 {
 		return errors.New(usage)
@@ -151,6 +152,12 @@ func run(args []string) error {
 		return err
 	case "check":
 		return s.CheckNow(ctx, args[1])
+	case "check-all":
+		n, err := s.CheckAll(ctx)
+		if err != nil {
+			return err
+		}
+		fmt.Println("Organizations whose files are compared:", n)
 	case "reindex":
 		return s.Reindex(ctx, args[1])
 	case "reread":

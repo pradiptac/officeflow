@@ -106,6 +106,24 @@ func (s *Service) CheckNow(ctx context.Context, slug string) error {
 	})
 }
 
+// CheckAll does the same for all tenants with files, and returns how many there are.
+func (s *Service) CheckAll(ctx context.Context) (int, error) {
+	var slugs []string
+	rows, err := s.DB.Query(ctx, `SELECT t.slug FROM file_platforms p JOIN tenants t ON t.id = p.tenant_id ORDER BY t.slug`)
+	if err == nil {
+		slugs, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	}
+	if err != nil {
+		return 0, err
+	}
+	for _, slug := range slugs {
+		if err := s.CheckNow(ctx, slug); err != nil {
+			return 0, err
+		}
+	}
+	return len(slugs), nil
+}
+
 // Reindex lets the worker write the search index of a tenant again within a minute.
 // People can go on searching meanwhile.
 func (s *Service) Reindex(ctx context.Context, slug string) error {
