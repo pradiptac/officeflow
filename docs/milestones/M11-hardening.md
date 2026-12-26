@@ -96,7 +96,7 @@ The new design of the website (ADR-040) was made between part B and part C, beca
 ## Known limits of part A
 - Nothing starts the backups in development. In production cron does it (part E).
 - One organization alone cannot be restored over the running one.
-- The program was tested with a small S3 server, not with a real provider (part E) and not with large amounts (part D).
+- The program was tested with a small S3 server, not with a real provider (part E) and not with large amounts (`docs/LOAD.md`).
 
 ## Criteria for part D
 | Criterion | Evidence |
