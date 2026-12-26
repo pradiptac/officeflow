@@ -6,7 +6,7 @@ const fold = (page: Page, text: string) => page.locator("summary").filter({ hasT
 
 test("retention rules, the archive and legal holds", async ({ browser }) => {
   test.setTimeout(150_000);
-  const [adaMail, bobMail] = [`ada-${run}@smoke-a.example`, `bob-${run}@smoke-a.example`];
+  const [adaMail, bobMail] = [`rita-${run}@smoke-a.example`, `ravi-${run}@smoke-a.example`];
   const [finance, rule, title, lawsuit] = [`Finance ${run}`, `Invoices ${run}`, `${run} bill`, `Acme against Miller ${run}`];
   await prepare(tenant, adaMail);
   const ada = await accept(browser, tenant, adaMail, "Ada");

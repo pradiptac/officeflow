@@ -3,7 +3,9 @@ import { randomBytes } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, type Browser, type Locator, type Page } from "@playwright/test";
 
-export const run = Date.now(); // new people and names each time, so the test can be repeated
+// New people and names each time, so the tests can be repeated. Several files can get the same
+// number, so each needs its own people.
+export const run = Date.now();
 const password = `Test-${randomBytes(12).toString("hex")}`; // used only for people of this run
 
 export const address = (tenant: string) => `http://${tenant}.localhost:8080`;
