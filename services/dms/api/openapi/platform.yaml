@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS, administration of the platform
-  version: 0.3.0
+  version: 0.4.0
   description: |
     For the people who run the platform, not for tenants. A program of its own answers here,
     under an address of its own: https://platform.dms.example. Under every other host name
@@ -325,7 +325,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [active, suspended, provisioning, stored, quota_gb, people, notices, notices_total, problems, programs_down]
+                required: [active, suspended, provisioning, stored, quota_gb, people, notices, notices_total, problems, programs_down, backups_late]
                 properties:
                   active: { type: integer }
                   suspended: { type: integer }
@@ -347,6 +347,7 @@ paths:
                   notices_total: { type: integer }
                   problems: { type: integer, description: See health }
                   programs_down: { type: integer }
+                  backups_late: { type: boolean, description: See backups in health }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/platform/usage/days:
     get:
@@ -435,7 +436,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [programs, problems, problems_total]
+                required: [programs, problems, problems_total, backups]
                 properties:
                   programs:
                     type: array
@@ -461,6 +462,17 @@ paths:
                         count: { type: integer }
                         since: { type: string, format: date-time }
                   problems_total: { type: integer }
+                  backups:
+                    type: object
+                    required: [begun_at, ended_at, files, bytes, late, noted_at, note_late]
+                    properties:
+                      begun_at: { type: [string, "null"], format: date-time, description: Of the last complete backup. It has everything until then }
+                      ended_at: { type: [string, "null"], format: date-time }
+                      files: { type: integer }
+                      bytes: { type: integer }
+                      late: { type: boolean, description: There is none that is less than about a day old }
+                      noted_at: { type: [string, "null"], format: date-time, description: When the list of destroyed documents was stored last outside of the server }
+                      note_late: { type: boolean, description: That is more than about an hour ago }
         default: { $ref: "#/components/responses/Error" }
 components:
   parameters:
@@ -620,6 +632,7 @@ components:
         - plan.created
         - plan.changed
         - usage.exported
+        - backup.restored
     PlatformEvent:
       type: object
       required: [id, occurred_at, actor_kind, actor_name, action, tenant_id, tenant_name, about, outcome, details]

@@ -757,7 +757,7 @@ file without removing its content when its storage fails at the wrong moment (`d
 - The only role in OpenCloud that may destroy single files, "Can manage", may also change who has access to the space. The
   worker has more power there than before; the API does not.
 - Backups are not changed. After a restore, later destructions must be repeated (ADR-010), and their certificates are missing
-  if they are younger than the backup. The logs of the worker name them. Making this easy belongs to M12.
+  if they are younger than the backup. The logs of the worker name them. ADR-038 makes this easy.
 - PostgreSQL and Solr remove deleted text from their files on disk only when they tidy up. Nothing is overwritten
   on the disks themselves.
 - Existing tenants must be connected again once, so that they get the new account.
@@ -839,7 +839,7 @@ outside. And setting up touches three systems that can fail one by one, so it mu
 - The email address of the first administrator stays in the order, so that the invitation can be sent again. Operators can read it.
 - An organization cannot be deleted yet. An order with a typing error in the short name can only be stopped.
 
-## ADR-037: Plans, limits for people, and measuring the use — Proposed
+## ADR-037: Plans, limits for people, and measuring the use — Accepted (owner, 2026-12-26)
 **Decision.**
 - *A plan is a name with three limits*: storage, largest file, most people. Only what the system really enforces is part of a plan.
 - *An organization follows its plan.* A change of the plan counts at once for everybody who follows it; the page says how many that are.
@@ -860,3 +860,32 @@ for invoices, and changes more often than this one.
 - Usage before this version is unknown. The numbers of a day are never corrected afterwards, and are kept without an end.
 - Plans cannot switch functions on or off. If that is wanted, it is an addition to the plan.
 - An organization sees the name of its plan and its limits in its own log, but not the customer number or the last day.
+
+## ADR-038: Backups — Proposed
+**Decision.**
+- *One backup is everything*: both databases, the OpenCloud of every organization, all files, uploads that are not stored yet, and the
+  passwords. Only the search index, the cache and pictures of pages are left out, because they can be made again.
+- *The order is that of ADR-010*: databases, metadata, files. People can go on working. If a part fails, there is no new backup, and
+  nothing old is removed.
+- *Unchanged files are stored once.* So several backups a day are cheap. All of the last two days are kept, before that the first of each day.
+- *After 90 days nothing is left of a backup.* This is the setting `DMS_BACKUP_DAYS`; without it no backup is made, because it stands on
+  certificates of destruction. 90 days are proposed: long enough to notice a slow mistake, short enough for the duty to delete.
+- *The server can write backups but not read them.* They are encrypted for a key that is kept outside. A signature shows that a backup was
+  made by this platform, and any change to it is noticed.
+- *The bucket is at another place, with another account*, and the provider protects it against deletion.
+- *What was destroyed does not come back.* A list of destroyed documents is stored every 15 minutes. After a restore they are destroyed
+  again without asking anybody, and the certificate is made again.
+- *A restore never writes over anything*, and only restores everything together.
+- *It is tested by doing it*: `make drill` deletes everything and restores it, on every change in CI.
+**Why.** A program of our own, because the usual ones need a full copy of all files on the server first, or a password on the server that
+can also read old backups. The encryption is the library `age`, with keys that should also resist quantum computers. The dumps are made by the
+tools of PostgreSQL.
+**Consequence.**
+- Whoever loses the file with the keys loses all backups. It must be kept in two places.
+- What happened after the last backup is lost: at most 6 hours, if it is made four times a day.
+- Rights that were taken away after the backup are back after a restore, and people must check them (`docs/BACKUP.md`).
+- A document that was destroyed after the last list comes back. The logs of the worker name it, if they still exist.
+- The names of buckets, the number and sizes of files and the short names of organizations can be seen in the store without the key.
+- The program can read everything while it runs: a role that reads all tables, and the S3 keys. It accepts no requests, and it is started only for this.
+- The first backup, and `check all`, move all bytes over the network. This is measured with large amounts in part D of M11.
+- Starting it regularly is the work of the server (cron); this is part of the production setup, part E of M11.

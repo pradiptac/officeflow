@@ -208,3 +208,43 @@ func TestInsecureAddressOnlyOnLocalhost(t *testing.T) {
 		t.Errorf("short secret: %v", err)
 	}
 }
+
+func TestLoadBackup(t *testing.T) {
+	for name, value := range map[string]string{
+		"DMS_BACKUP_URL": "https://s3.example/backups", "DMS_BACKUP_ACCESS_KEY": "backup", "DMS_BACKUP_SECRET_KEY": "secret", "DMS_BACKUP_RECIPIENT": "age1pq1x", "DMS_BACKUP_SIGNING_KEY": "key",
+		"DMS_BACKUP_DAYS": "90", "DMS_BACKUP_DATABASE_URL": "postgres://dms_backup@db/dms", "DMS_S3_URL": "https://files.example/", "DMS_STAGING_SECRET_KEY": "staging", "DMS_BASE_URL": "https://dms.example",
+	} {
+		t.Setenv(name, value)
+	}
+	if c, err := LoadBackup(); err != nil || c.Days != 90 || c.Protected != 0 || c.S3URL != "https://files.example" {
+		t.Error(c.Days, c.Protected, c.S3URL, err)
+	}
+	t.Run("protected", func(t *testing.T) {
+		t.Setenv("DMS_BACKUP_PROTECTED_DAYS", "30")
+		if c, err := LoadBackup(); err != nil || c.Days != 90 || c.Protected != 30 {
+			t.Error(c.Days, c.Protected, err)
+		}
+	})
+	for name, value := range map[string]string{
+		"DMS_BACKUP_DAYS": "", "DMS_BACKUP_PROTECTED_DAYS": "88", "DMS_BACKUP_URL": "http://s3.example/backups", "DMS_S3_URL": "http://files.example", "DMS_BACKUP_SIGNING_KEY": "", "DMS_BACKUP_RECIPIENT": "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, value)
+			if _, err := LoadBackup(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%q: %v", value, err)
+			}
+		})
+	}
+	// Restoring needs the key from outside.
+	if _, err := LoadRestore(); err == nil || !strings.Contains(err.Error(), "DMS_BACKUP_IDENTITY") {
+		t.Error(err)
+	}
+	t.Setenv("DMS_BACKUP_IDENTITY", "AGE-SECRET-KEY-PQ-1X")
+	if c, err := LoadRestore(); err != nil || c.Identity == "" {
+		t.Error(err)
+	}
+	t.Setenv("DMS_BACKUP_SIGNING_KEY", "")
+	if _, err := LoadRestore(); err == nil || !strings.Contains(err.Error(), "DMS_BACKUP_VERIFY") {
+		t.Error(err)
+	}
+}

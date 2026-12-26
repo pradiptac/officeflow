@@ -4,6 +4,7 @@
 #   files.sh staging                     create the bucket where uploads wait; can be repeated
 #   files.sh add SLUG NAME ADMIN_EMAIL   create the tenant with its files; can be repeated
 #   files.sh pending                     start the storage of tenants ordered on the website
+#   files.sh prepare                     make empty buckets and volumes for all, for a restore
 #   files.sh start | stop | delete       all of them
 set -eu
 cd "$(dirname "$0")/.."
@@ -47,11 +48,19 @@ add)
 pending)
   for tenant in $(docker compose run --rm -T tenantctl waiting); do storage "$tenant"; done
   ;;
+prepare)
+  "$0" staging
+  for file in "$keys"/*.env; do
+    [ -e "$file" ] || continue
+    bucket "tenant-$(basename "$file" .env)" "$(sed -n 's/^S3_SECRET_KEY=//p' "$file")"
+  done
+  all create
+  ;;
 start) all up --detach --wait --wait-timeout 120 ;;
 stop) all down ;;
 delete)
   all down --volumes
   rm -rf "$keys"
   ;;
-*) sed -n '2,7p' "$0"; exit 1 ;;
+*) sed -n '2,8p' "$0"; exit 1 ;;
 esac

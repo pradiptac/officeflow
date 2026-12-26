@@ -188,3 +188,25 @@ func TestConfirmDestroyed(t *testing.T) {
 		t.Errorf("%d audit entries", n)
 	}
 }
+
+func TestAfterRestore(t *testing.T) {
+	db, _, s := setup(t)
+	id := db.AddTenant(t, "acme").String()
+	db.AddTenant(t, "other")
+	db.Exec(t, `INSERT INTO users (id, tenant_id, email) VALUES ($1, $1, 'a@example.org')`, id)
+	db.Exec(t, `INSERT INTO sessions (id, tenant_id, user_id, token_hash, refresh_token, expires_at, next_check_at) VALUES ($1::uuid, $1::uuid, $1::uuid, sha256('x'), 'x', now() + interval '1 hour', now())`, id)
+	for range 2 {
+		if n, err := s.AfterRestore(t.Context(), nil); err != nil || n != 0 {
+			t.Fatal(n, err)
+		}
+	}
+	if n := db.Count(t, `SELECT count(*) FROM sessions`); n != 0 {
+		t.Error("somebody is still signed in")
+	}
+	if n := db.Count(t, `SELECT count(*) FROM search_checks WHERE format = 0 AND due_at <= now()`); n != 2 {
+		t.Errorf("%d indexes will be written", n)
+	}
+	if n := db.Count(t, `SELECT count(*) FROM platform_logs WHERE action = 'backup.restored'`); n != 2 {
+		t.Errorf("%d entries", n)
+	}
+}

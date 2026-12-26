@@ -11,3 +11,5 @@ __pycache__/
 next-env.d.ts
 *.tsbuildinfo
 .build/
+# The keys for restoring a backup belong elsewhere, but nobody should commit them by mistake
+recovery*.env

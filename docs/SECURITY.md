@@ -46,7 +46,7 @@ production.
 | 16 | **Service credentials stolen** | secret manager; rotation; daily account without rights to create spaces | rights proven; settings can come from secret files; secret manager and rotation planned, M11 |
 | 17 | **Audit log changed** or incomplete | written in the same transaction as the action; application role can only insert; hash chain later | built, M2; search and export since M9, without contents that the reader may not know (ADR-034); hash chain planned, M11 |
 | 18 | **Operator misuse** | named accounts with MFA, own program, address and database role without contents of tenants; every action in a log, and in that of the tenant; no access for support | built, M10 (ADR-035): tested with sessions of both sides, and with the role in the database. Creating organizations (ADR-036) is done by a program that accepts no requests; the website and its role in the database can put a person only into an organization that was never open, tested with a manipulated order. The program holds the most powerful passwords, like `tenantctl`. This does not stop somebody who has the server, the database or the keys: encryption with separate keys and alerts, M11 |
-| 19 | **Backup stolen or unusable** | encryption with separate keys; isolated copy; regular restore tests | restore proven; the rest planned, M11 |
+| 19 | **Backup stolen or unusable** | encryption for a key that is not on the server; signature; another place and account; protection against deletion by the provider; restore on every change in CI | built, M11 part A (ADR-038): tested with changed, exchanged and missing parts, and by deleting and restoring everything. The place, the protection by the provider and keeping the key safe are up to the operator (`docs/BACKUP.md`). The program for backups can read everything while it runs |
 | 20 | **Vulnerable or hostile dependency** | pinned versions and image digests; vulnerability and licence scan in CI; SBOM per release | pins and scans built; SBOM per release planned, M11 |
 | 21 | **Overload** by one tenant | rate limits and quotas per tenant; bounded workers; file platform separate per tenant | workers shared fairly, built in M3; quotas, built in M3; rate limits M11 |
 | 22 | Server fetches an **internal address** (SSRF) through import or connectors | allowlist, no private addresses, no redirects to them | planned, with the first connector |
@@ -64,7 +64,7 @@ production.
    privately, because they cannot be fixed without changing the pinned source.
 
 5. **The text of documents is in PostgreSQL, Solr and their backups** (ADR-027), not only in the file storage.
-   All three need the same protection. Destruction removes the text from the first two; backups run out.
+   All three need the same protection. Destruction removes the text from the first two; backups run out, and a restore repeats the destruction (ADR-038).
 
 ## Rules for every feature
 - Validate and authorize in the backend. Deny overrides allow.

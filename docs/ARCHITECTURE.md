@@ -60,6 +60,7 @@ are on private networks.
 | `api` | login, sessions, authorization, all business rules, file streaming |
 | `platform` | the same for operators: organizations, plans, limits, use, suspension, health, log. Reaches PostgreSQL and Keycloak only |
 | `provisioner` | sets up organizations that operators have ordered. Accepts no requests |
+| `backup` | makes a backup, or restores one, and ends. Started by the server, accepts no requests (ADR-038) |
 | `web` | the website; runs a second time as `platform-web`, with the pages for operators only |
 | `worker` | malware scan, storing files, removing leftovers, daily comparison with OpenCloud, timers of workflows, emails, text of files, pictures of pages, search index |
 | `reader` | Apache Tika with Tesseract: gets one file from the worker and answers with its text |
@@ -266,7 +267,8 @@ sequenceDiagram
 | Valkey down | slower; rate limits fail closed for login and public links | planned |
 | OpenCloud or its storage down during destruction | the document is gone from the DMS, the certificate waits and the file is tried again, or an operator is asked | tested, `TestDestructionDuringFailures` |
 | Keycloak, OpenCloud or the mail server down while an organization is set up | it stays closed, the operator sees why, and the step is tried again | tested, `TestSetupStepByStep` |
-| Restore from backup | reconcile files, then repeat later destructions (ADR-010) | restore proven, `poc/tenant-lifecycle` |
+| Everything is lost | restore from backup, destroy again what was destroyed later, compare all files (ADR-038, `docs/BACKUP.md`) | tested, `make drill` |
+| A backup fails | the old ones stay, and the page “Health” warns after a day | tested, `TestFailedBackupChangesNothing`, `TestHealth` |
 
 ## Repository boundaries
 
@@ -275,10 +277,9 @@ sequenceDiagram
 | `services/dms/` | Go API, workers, migrations, OpenAPI |
 | `apps/web/` | Next.js frontend |
 | `compose.yaml` | development stack |
-| `deployments/` | images, including the OpenCloud build without its web UI, service settings, and the file platform of one tenant (`opencloud/compose.yaml`) |
-| `ops/` | backup, monitoring, runbooks |
+| `deployments/` | images, including the OpenCloud build without its web UI, service settings, the file platform of one tenant (`opencloud/compose.yaml`) and backups (`backup/compose.yaml`) |
 | `poc/` | M0 proofs; never used in production |
-| `scripts/` | checks such as the licence policy |
+| `scripts/` | development stack, backups, system test, restore drill, licence policy |
 
 The OpenCloud source is not in this repository. The image build fetches the pinned
 commit (ADR-001, ADR-012). If a patch is ever needed, it goes into

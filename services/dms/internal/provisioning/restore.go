@@ -1,0 +1,51 @@
+package provisioning
+
+import (
+	"context"
+	"uuid"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/destruction"
+)
+
+// AfterRestore brings a platform in order that was restored from a backup, before anybody can
+// use it (ADR-038). It returns how many documents it has destroyed again. It can be repeated.
+func (s *Service) AfterRestore(ctx context.Context, destroyed []destruction.Destroyed) (again int, err error) {
+	// Sessions that were ended after the backup must not come back.
+	if err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM sessions`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM operator_sessions`); err != nil {
+			return err
+		}
+		// Compare all files with OpenCloud, as every day.
+		_, err := tx.Exec(ctx, `UPDATE file_platforms SET check_due_at = now()`)
+		return err
+	}); err != nil {
+		return 0, err
+	}
+	for _, d := range destroyed {
+		there, err := destruction.Repeat(ctx, s.DB, d)
+		if err != nil {
+			return again, err
+		}
+		if there {
+			again++
+		}
+	}
+	// The index is empty now, although the database says that everything is in it.
+	tenants, err := s.List(ctx)
+	if err != nil {
+		return again, err
+	}
+	for _, t := range tenants {
+		if err := s.Reindex(ctx, t.Slug); err != nil {
+			return again, err
+		}
+	}
+	return again, pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		return s.record(ctx, tx, uuid.UUID{}, "backup.restored", map[string]any{"destroyed_again": again})
+	})
+}

@@ -31,7 +31,7 @@ export type UsedMonth = { tenant_id: string; slug: string; name: string; plans: 
 export type Notice = { tenant_id: string; tenant_name: string; kind: string; ends_on: string | null };
 export type Overview = {
   active: number; suspended: number; provisioning: number; stored: number; quota_gb: number; people: number;
-  notices: Notice[]; notices_total: number; problems: number; programs_down: number;
+  notices: Notice[]; notices_total: number; problems: number; programs_down: number; backups_late: boolean;
 };
 
 export type Step = "login" | "storage" | "administrator" | "invitation";
@@ -39,7 +39,8 @@ export type Setup = { todo: Step[]; stopped: boolean; problem: string; attempts:
 
 export type Program = { name: string; instance: string; status: "ok" | "degraded" | "unavailable" | "silent"; services: Record<string, boolean>; seen_at: string | null };
 export type Trouble = { tenant_id: string; tenant_name: string; kind: string; count: number; since: string };
-export type Health = { programs: Program[]; problems: Trouble[]; problems_total: number };
+export type Backups = { begun_at: string | null; ended_at: string | null; files: number; bytes: number; late: boolean; noted_at: string | null; note_late: boolean };
+export type Health = { programs: Program[]; problems: Trouble[]; problems_total: number; backups: Backups };
 
 export type PlatformEvent = {
   id: string;
@@ -86,6 +87,7 @@ export const actions: Record<string, string> = {
   "plan.created": "added a plan",
   "plan.changed": "changed a plan",
   "usage.exported": "exported the use of a month",
+  "backup.restored": "restored the platform from a backup",
 };
 
 export function actor(e: Pick<PlatformEvent, "actor_kind" | "actor_name">): string {

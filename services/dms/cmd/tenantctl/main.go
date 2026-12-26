@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/destruction"
 	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
 	"github.com/pradiptac/officeflow/services/dms/internal/operators"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
@@ -37,6 +39,8 @@ const usage = `usage:
   tenantctl reread SLUG                    try all files again whose text could not be read
   tenantctl confirm-destroyed SLUG FILE_ID  the content of this file is gone, although OpenCloud did not say so
   tenantctl problems                       what needs the attention of an operator
+  tenantctl after-restore < LIST           after a backup was restored: end all sessions, destroy again what was
+                                           destroyed since then, compare all files, write all search indexes; can be repeated
 
 The people who may use the website for the administration of the platform:
   tenantctl operators                      list them
@@ -52,7 +56,7 @@ func main() {
 }
 
 func run(args []string) error {
-	want := map[string]int{"create": 3, "connect": 2, "list": 0, "waiting": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "plans": 0, "subscribe": 3, "usage": 1, "check": 1, "reindex": 1, "reread": 1, "confirm-destroyed": 2,
+	want := map[string]int{"create": 3, "connect": 2, "list": 0, "waiting": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "plans": 0, "subscribe": 3, "usage": 1, "check": 1, "reindex": 1, "reread": 1, "confirm-destroyed": 2, "after-restore": 0,
 		"operators": 0, "operator-add": 1, "operator-reset": 1, "operator-remove": 1}
 	if len(args) == 0 {
 		return errors.New(usage)
@@ -157,6 +161,16 @@ func run(args []string) error {
 		fmt.Println("Files to read again:", files)
 	case "confirm-destroyed":
 		return s.ConfirmDestroyed(ctx, args[1], args[2])
+	case "after-restore":
+		var list []destruction.Destroyed
+		if err := json.NewDecoder(os.Stdin).Decode(&list); err != nil {
+			return fmt.Errorf("the list of destroyed documents is not valid: %w", err)
+		}
+		again, err := s.AfterRestore(ctx, list)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Documents destroyed again: %d of %d that were destroyed lately.\n", again, len(list))
 	case "operator-add":
 		if err := s.AddOperator(ctx, args[1]); err != nil {
 			return err

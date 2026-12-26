@@ -32,3 +32,12 @@ func Up(ctx context.Context, db *sql.DB) (int, error) {
 	done, err := p.Up(ctx)
 	return len(done), err
 }
+
+// Newest returns the version of the schema that this program knows.
+func Newest() (int64, error) {
+	names, err := files.ReadDir(".") // sorted
+	if err != nil {
+		return 0, err
+	}
+	return goose.NumericComponent(names[len(names)-1].Name())
+}

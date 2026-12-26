@@ -10,7 +10,7 @@ OUT := .build
 IN_REPO := docker run --rm -v "$(CURDIR):/repo:ro" -w /repo
 WITH_DOCKER := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
 
-.PHONY: help dev storage tenants stop reset smoke contract e2e check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
+.PHONY: help dev storage tenants stop reset smoke contract e2e drill check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
 	vulnerabilities vulnerabilities-api vulnerabilities-web secrets scan-images licences
 
 help: ## Show this list
@@ -58,6 +58,9 @@ smoke: ## Test the running stack, including failures
 e2e: ## Test the pages of the running stack in a real browser; needs Chrome or CHROMIUM_PATH
 	cd apps/web && pnpm exec playwright test --trace off
 
+drill: ## Delete all development data, after a question, and restore it from a backup
+	scripts/drill.py
+
 check: lint test vulnerabilities secrets ## Everything that needs no running stack
 
 install-web:
@@ -85,6 +88,7 @@ lint-web:
 lint-files:
 	@scripts/dev-env.sh
 	docker compose config --quiet
+	docker compose --env-file .env -f deployments/backup/compose.yaml config --quiet
 	$(IN_REPO) $(HADOLINT) hadolint deployments/docker/dms.Dockerfile deployments/docker/web.Dockerfile deployments/docker/opencloud.Dockerfile deployments/docker/reader.Dockerfile
 
 vulnerabilities: vulnerabilities-api vulnerabilities-web ## Known vulnerabilities in our dependencies
@@ -101,7 +105,7 @@ secrets: ## Secrets in the Git history
 # The libraries inside OpenCloud are tracked privately (docs/SECURITY.md), so only
 # its system packages are checked here.
 scan-images: ## Known vulnerabilities in our images; needs built images
-	@for image in dms:dev dms-web:dev dms-reader:dev "--pkg-types os dms-opencloud:9.1.2"; do \
+	@for image in dms:dev dms-backup:dev dms-web:dev dms-reader:dev "--pkg-types os dms-opencloud:9.1.2"; do \
 	  $(WITH_DOCKER) -v dms-trivy:/root/.cache/trivy $(TRIVY_ARGS) $(TRIVY) image --scanners vuln \
 	    --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress $$image || exit 1; done
 

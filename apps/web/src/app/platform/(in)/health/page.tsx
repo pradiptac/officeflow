@@ -4,21 +4,42 @@ import { LocalDate } from "@/components/local-date";
 import styles from "@/components/ui.module.css";
 import { load } from "@/lib/api";
 import { programs, programStates, trouble, unreachable, type Health, type Program } from "@/lib/platform";
+import { size } from "@/lib/storage";
 
 export const metadata: Metadata = { title: "Health" };
 
 export default async function HealthPage() {
-  const { programs: running, problems, problems_total } = await load<Health>("/platform/health");
+  const { programs: running, problems, problems_total, backups } = await load<Health>("/platform/health");
   const down = running.filter((p) => p.status !== "ok").length;
   return (
     <>
       <h1>Health</h1>
-      <p className={styles.intro}>{down === 0 && problems_total === 0 ? "Everything works." : "Something needs your attention."}</p>
+      <p className={styles.intro}>{down === 0 && problems_total === 0 && !backups.late && !backups.note_late ? "Everything works." : "Something needs your attention."}</p>
 
       <section className={styles.section}>
         <h2>Programs</h2>
         <ul className={styles.list}>
           {running.map((p) => <Row key={`${p.name} ${p.instance}`} program={p} />)}
+        </ul>
+      </section>
+
+      <section className={styles.section}>
+        <h2>Backups</h2>
+        <ul className={styles.list}>
+          <li className={styles.row}>
+            <span className={styles.what}>
+              <strong>Last backup</strong> everything, at another place
+              <small>{backups.begun_at ? <><LocalDate value={backups.begun_at} time />, {backups.files.toLocaleString("en")} files, {size(backups.bytes)}</> : "There has never been one."}</small>
+            </span>
+            <span className={styles.mark} data-tone={backups.late ? "bad" : undefined}>{!backups.begun_at ? "Missing" : backups.late ? "Too old" : "Fresh"}</span>
+          </li>
+          <li className={styles.row}>
+            <span className={styles.what}>
+              <strong>List of destroyed documents</strong> so that they do not come back with a backup
+              <small>{backups.noted_at ? <>Stored <LocalDate value={backups.noted_at} time /></> : "It was never stored."}</small>
+            </span>
+            <span className={styles.mark} data-tone={backups.note_late ? "bad" : undefined}>{!backups.noted_at ? "Missing" : backups.note_late ? "Too old" : "Fresh"}</span>
+          </li>
         </ul>
       </section>
 

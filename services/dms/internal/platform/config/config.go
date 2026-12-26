@@ -217,6 +217,84 @@ func LoadProvisioner() (Provisioner, error) {
 	return c, errors.Join(r.errs...)
 }
 
+// BackupStore is where backups are, and how to read them.
+type BackupStore struct {
+	URL, AccessKey, SecretKey string // the address ends with the name of a bucket
+	Signing                   string // empty where backups are only read
+	Verify                    string // empty where Signing is known
+}
+
+// Backup holds the settings of the program that makes backups.
+type Backup struct {
+	BackupStore
+	Recipient   string
+	Days        int    // how long a backup is kept
+	Protected   int    // of these, how long the store keeps what was deleted
+	DatabaseURL string // must use the role dms_backup
+	S3URL       string // the service with the buckets of all tenants
+	StagingKey  string
+}
+
+// LoadBackup reads the settings for making backups.
+func LoadBackup() (Backup, error) {
+	var r reader
+	c := Backup{
+		BackupStore: r.backupStore(),
+		Recipient:   r.required("DMS_BACKUP_RECIPIENT"),
+		DatabaseURL: r.url("DMS_BACKUP_DATABASE_URL", "postgres", "postgresql"),
+		S3URL:       strings.TrimRight(r.url("DMS_S3_URL", "http", "https"), "/"),
+		StagingKey:  r.required("DMS_STAGING_SECRET_KEY"),
+	}
+	c.Signing = r.required("DMS_BACKUP_SIGNING_KEY")
+	// How long backups are kept is a decision of the operator, so there is no silent default.
+	if r.required("DMS_BACKUP_DAYS") != "" {
+		c.Days = r.number("DMS_BACKUP_DAYS", 0, 3650)
+	}
+	if r.value("DMS_BACKUP_PROTECTED_DAYS") != "" {
+		c.Protected = r.number("DMS_BACKUP_PROTECTED_DAYS", 0, 3650)
+	}
+	if c.Days > 0 && c.Days-c.Protected < 3 {
+		r.fail("DMS_BACKUP_DAYS must be at least 3 more than DMS_BACKUP_PROTECTED_DAYS")
+	}
+	if strings.HasPrefix(r.url("DMS_BASE_URL", "http", "https"), "https:") && (strings.HasPrefix(c.URL, "http:") || strings.HasPrefix(c.S3URL, "http:")) {
+		r.fail("DMS_BACKUP_URL and DMS_S3_URL must use https")
+	}
+	return c, errors.Join(r.errs...)
+}
+
+// LoadBackupStore reads what is needed to look at backups.
+func LoadBackupStore() (BackupStore, error) {
+	var r reader
+	c := r.backupStore()
+	if c.Signing == "" && c.Verify == "" {
+		r.fail("DMS_BACKUP_VERIFY is required")
+	}
+	return c, errors.Join(r.errs...)
+}
+
+// Restore holds the settings for restoring a backup.
+type Restore struct {
+	BackupStore
+	Identity    string // the key that is kept outside of the server
+	DatabaseURL string // the superuser
+	S3URL       string
+}
+
+// LoadRestore reads the settings for restoring a backup.
+func LoadRestore() (Restore, error) {
+	store, err := LoadBackupStore()
+	r := reader{}
+	if err != nil {
+		r.errs = append(r.errs, err)
+	}
+	return Restore{store, r.required("DMS_BACKUP_IDENTITY"), r.value("DMS_RESTORE_DATABASE_URL"), strings.TrimRight(r.value("DMS_S3_URL"), "/")}, errors.Join(r.errs...)
+}
+
+func (r *reader) backupStore() BackupStore {
+	return BackupStore{URL: r.url("DMS_BACKUP_URL", "http", "https"), AccessKey: r.required("DMS_BACKUP_ACCESS_KEY"), SecretKey: r.required("DMS_BACKUP_SECRET_KEY"),
+		Signing: r.value("DMS_BACKUP_SIGNING_KEY"), Verify: r.value("DMS_BACKUP_VERIFY")}
+}
+
 type reader struct{ errs []error }
 
 func (r *reader) required(name string) string {

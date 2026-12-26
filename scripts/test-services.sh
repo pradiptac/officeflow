@@ -10,7 +10,7 @@ trap 'docker rm -f -v $db $solr >/dev/null' EXIT
 trap 'exit 130' INT TERM
 db=$(docker run -d -p 127.0.0.1::5432 --tmpfs /var/lib/postgresql/data \
   -e POSTGRES_PASSWORD="$password" -e DMS_OWNER_PASSWORD="$password" \
-  -e DMS_APP_PASSWORD="$password" -e DMS_WORKER_PASSWORD="$password" -e DMS_PLATFORM_PASSWORD="$password" -e KEYCLOAK_DB_PASSWORD="$password" \
+  -e DMS_APP_PASSWORD="$password" -e DMS_WORKER_PASSWORD="$password" -e DMS_PLATFORM_PASSWORD="$password" -e DMS_BACKUP_PASSWORD="$password" -e KEYCLOAK_DB_PASSWORD="$password" \
   -v "$root/deployments/postgres/init.sh:/docker-entrypoint-initdb.d/10-dms.sh:ro" "$(image postgres)" -c fsync=off -c max_connections=400)
 solr=$(docker run -d -p 127.0.0.1::8983 --read-only --tmpfs /tmp --tmpfs /var/solr:uid=8983,gid=8983 \
   -e SOLR_HEAP=512m -e SOLR_SEARCH_PASSWORD="$password" -e SOLR_INDEX_PASSWORD="$password" --entrypoint /start.sh \

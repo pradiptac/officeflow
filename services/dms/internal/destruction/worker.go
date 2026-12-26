@@ -101,7 +101,7 @@ func (w *Worker) begin(ctx context.Context, d postgres.Destruction) error {
 			return audit.Write(ctx, tx, audit.Event{Tenant: d.Tenant, Actor: audit.System, Action: "document.destruction_refused", ResourceType: "document", ResourceID: d.Document.String(),
 				Denied: true, Details: map[string]any{"request_id": d.Request, "reason": *answer}})
 		}
-		return w.note(ctx, tx, d, "document.destruction_begun")
+		return note(ctx, tx, d, "document.destruction_begun")
 	}); err != nil {
 		return err
 	}
@@ -127,21 +127,25 @@ func (w *Worker) finish(ctx context.Context, d postgres.Destruction) error {
 			return err
 		}
 		w.log.InfoContext(ctx, "document destroyed", "tenant_id", d.Tenant, "document_id", d.Document, "request_id", d.Request)
-		return w.note(ctx, tx, d, "document.destroyed")
+		return note(ctx, tx, d, "document.destroyed")
 	})
 }
 
 // note repeats the certificate in the audit log.
-func (w *Worker) note(ctx context.Context, tx pgx.Tx, d postgres.Destruction, action string) error {
+func note(ctx context.Context, tx pgx.Tx, d postgres.Destruction, action string) error {
 	var number string
 	var versions json.RawMessage
 	var by, approved uuid.UUID
-	if err := tx.QueryRow(ctx, `SELECT i.number, i.versions, q.requested_by, q.approved_by FROM destruction_items i JOIN destruction_requests q ON q.tenant_id = i.tenant_id AND q.id = i.request_id
-		WHERE i.tenant_id = $1 AND i.request_id = $2 AND i.document_id = $3`, d.Tenant, d.Request, d.Document).Scan(&number, &versions, &by, &approved); err != nil {
+	var repeated bool
+	if err := tx.QueryRow(ctx, `SELECT i.number, i.versions, i.repeated, q.requested_by, q.approved_by FROM destruction_items i JOIN destruction_requests q ON q.tenant_id = i.tenant_id AND q.id = i.request_id
+		WHERE i.tenant_id = $1 AND i.request_id = $2 AND i.document_id = $3`, d.Tenant, d.Request, d.Document).Scan(&number, &versions, &repeated, &by, &approved); err != nil {
 		return err
 	}
-	return audit.Write(ctx, tx, audit.Event{Tenant: d.Tenant, Actor: audit.System, Action: action, ResourceType: "document", ResourceID: d.Document.String(),
-		Details: map[string]any{"request_id": d.Request, "number": number, "versions": versions, "requested_by": by, "approved_by": approved}})
+	details := map[string]any{"request_id": d.Request, "number": number, "versions": versions, "requested_by": by, "approved_by": approved}
+	if repeated {
+		details["repeated"] = true
+	}
+	return audit.Write(ctx, tx, audit.Event{Tenant: d.Tenant, Actor: audit.System, Action: action, ResourceType: "document", ResourceID: d.Document.String(), Details: details})
 }
 
 // Remind tells people that periods end within 30 days: the owners, and those who look after

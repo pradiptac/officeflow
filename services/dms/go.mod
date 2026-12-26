@@ -3,6 +3,7 @@ module github.com/pradiptac/officeflow/services/dms
 go 1.27.5
 
 require (
+	filippo.io/age v1.4.0
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/gabriel-vasile/mimetype v1.4.17
 	github.com/go-jose/go-jose/v4 v4.1.9
@@ -14,9 +15,11 @@ require (
 	github.com/valkey-io/valkey-go v1.0.81
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/image v0.49.0
+	golang.org/x/sync v0.25.0
 )
 
 require (
+	filippo.io/hpke v0.4.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
@@ -38,7 +41,6 @@ require (
 	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
-	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	gopkg.in/ini.v1 v1.67.3 // indirect

@@ -133,4 +133,25 @@ func TestHealth(t *testing.T) {
 	if p := problems[1].(map[string]any); p["tenant_id"] != acme || p["kind"] != "text_failed" || p["count"] != 3.0 {
 		t.Errorf("the older problem: %v", p)
 	}
+
+	// Backups: none, fresh ones, old ones.
+	for _, c := range []struct {
+		change, want string
+		late         bool
+	}{
+		{`SELECT 1`, "true true 0", true},
+		{`INSERT INTO destruction_notes (noted_at) VALUES (now())`, "true false 0", true},
+		{`INSERT INTO backups (id, begun_at, ended_at, files, bytes, new_bytes) VALUES ('20260101T000000Z', now() - interval '3 days', now() - interval '3 days', 1, 1, 1), ('20260102T000000Z', now() - interval '26 hours', now() - interval '25 hours', 7, 70, 1)`, "false false 7", false},
+		{`UPDATE destruction_notes SET noted_at = now() - interval '2 hours'`, "false true 7", true},
+		{`UPDATE backups SET begun_at = begun_at - interval '2 hours'`, "true true 7", true},
+	} {
+		s.db.Exec(t, c.change)
+		b2 := b.want(200, "GET", "/health", "")["backups"].(map[string]any)
+		if got := fmt.Sprint(b2["late"], b2["note_late"], b2["files"]); got != c.want || (b2["begun_at"] == nil) != (b2["files"] == 0.0) {
+			t.Errorf("%s: %v", c.change, b2)
+		}
+		if got := b.want(200, "GET", "/overview", "")["backups_late"]; got != c.late {
+			t.Errorf("%s: overview says %v", c.change, got)
+		}
+	}
 }

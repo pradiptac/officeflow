@@ -192,6 +192,7 @@ func (s *Service) overview(w http.ResponseWriter, r *http.Request) error {
 		NoticesTotal int64    `json:"notices_total"`
 		Problems     int64    `json:"problems"` // see the page about health
 		ProgramsDown int64    `json:"programs_down"`
+		BackupsLate  bool     `json:"backups_late"` // the backup, or the list of destroyed documents
 	}{}
 	err := s.db.InPlatform(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `
@@ -218,6 +219,11 @@ func (s *Service) overview(w http.ResponseWriter, r *http.Request) error {
 				out.ProgramsDown++
 			}
 		}
+		if err != nil {
+			return err
+		}
+		backups, err := lastBackup(ctx, tx)
+		out.BackupsLate = backups.Late || backups.NoteLate
 		return err
 	})
 	if err != nil {

@@ -233,6 +233,7 @@ func (s *Service) health(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	var programs []Program
 	problems, total := []Problem{}, 0
+	var backups Backups
 	err := s.db.InPlatform(ctx, func(tx pgx.Tx) error {
 		var err error
 		if programs, err = running(ctx, tx); err != nil {
@@ -245,12 +246,35 @@ func (s *Service) health(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		problems, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Problem])
+		if problems, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Problem]); err != nil {
+			return err
+		}
+		backups, err = lastBackup(ctx, tx)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"programs": programs, "problems": problems, "problems_total": total})
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"programs": programs, "problems": problems, "problems_total": total, "backups": backups})
 	return nil
+}
+
+// Backups says how old the copies outside of this server are (ADR-038).
+type Backups struct {
+	BegunAt  *time.Time `json:"begun_at"` // the last complete one has everything until then; nil: there is none
+	EndedAt  *time.Time `json:"ended_at"`
+	Files    int64      `json:"files"`
+	Bytes    int64      `json:"bytes"`
+	Late     bool       `json:"late"`      // it is older than a day
+	NotedAt  *time.Time `json:"noted_at"`  // when the list of destroyed documents was stored
+	NoteLate bool       `json:"note_late"` // that is more than an hour ago
+}
+
+// lastBackup allows some time beyond the day and the hour, because a backup takes a while.
+func lastBackup(ctx context.Context, tx pgx.Tx) (b Backups, err error) {
+	err = tx.QueryRow(ctx, `
+		SELECT b.begun_at, b.ended_at, coalesce(b.files, 0), coalesce(b.bytes, 0), coalesce(b.begun_at < now() - interval '27 hours', true), n.noted_at, coalesce(n.noted_at < now() - interval '70 minutes', true)
+		FROM (SELECT) one LEFT JOIN (SELECT * FROM backups ORDER BY begun_at DESC LIMIT 1) b ON true LEFT JOIN destruction_notes n ON true`).
+		Scan(&b.BegunAt, &b.EndedAt, &b.Files, &b.Bytes, &b.Late, &b.NotedAt, &b.NoteLate)
+	return b, err
 }

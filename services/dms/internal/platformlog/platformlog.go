@@ -40,7 +40,7 @@ var Actions = []string{
 	"operator.login", "operator.logout", "operator.session_ended", "operator.added", "operator.reset", "operator.removed",
 	"tenant.created", "tenant.activated", "tenant.suspended", "tenant.renamed", "tenant.setup_continued", "tenant.setup_stopped", "tenant.invitation_repeated", "tenant.subscription_changed", "user.invited", "role.granted",
 	"files.connected", "files.limits_changed", "files.check_requested", "files.reread_requested", "file.destruction_confirmed", "search.reindex_requested",
-	"plan.created", "plan.changed", "usage.exported",
+	"plan.created", "plan.changed", "usage.exported", "backup.restored",
 }
 
 // Event is one entry. It must not contain secrets or anything out of the documents of a tenant.

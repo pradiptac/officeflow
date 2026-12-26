@@ -209,6 +209,7 @@ services:
       DMS_APP_PASSWORD: ${DMS_APP_PASSWORD:?}
       DMS_WORKER_PASSWORD: ${DMS_WORKER_PASSWORD:?}
       DMS_PLATFORM_PASSWORD: ${DMS_PLATFORM_PASSWORD:?run make dev}
+      DMS_BACKUP_PASSWORD: ${DMS_BACKUP_PASSWORD:?run make dev}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
     networks: [data]
     volumes:
@@ -277,6 +278,12 @@ services:
   opencloud-image:
     image: dms-opencloud:9.1.2
     build: { context: deployments/opencloud, dockerfile: ../docker/opencloud.Dockerfile }
+    profiles: [images]
+
+  # Only builds the image: deployments/backup/compose.yaml
+  backup-image:
+    image: dms-backup:dev
+    build: { context: services/dms, dockerfile: ../../deployments/docker/dms.Dockerfile, target: backup }
     profiles: [images]
 
 networks:

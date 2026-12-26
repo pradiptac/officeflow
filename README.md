@@ -121,6 +121,8 @@ docker compose run --rm tenantctl check acme
 Certificates of destruction say when the last backup with the document ends if the worker knows for how many
 days backups are kept, for example `DMS_BACKUP_DAYS=90`. Otherwise they say that it is not known.
 
+Backups and how to restore them: `docs/BACKUP.md`. `make drill` proves that it works: it deletes the whole development stack and restores it.
+
 The people who run the platform have their own website. This adds one; the invitation asks for a password and for an app with codes:
 
 ```bash

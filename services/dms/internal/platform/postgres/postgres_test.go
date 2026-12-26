@@ -528,7 +528,8 @@ func TestRoleOfThePlatform(t *testing.T) {
 
 	// Every table: it can read only what is listed here.
 	may := map[string]bool{"tenants": true, "storage_usage": true, "operators": true, "operator_sessions": true, "platform_logs": true,
-		"tenant_setups": true, "platform_problems": true, "platform_programs": true, "plans": true, "tenant_subscriptions": true, "tenant_usage_daily": true}
+		"tenant_setups": true, "platform_problems": true, "platform_programs": true, "plans": true, "tenant_subscriptions": true, "tenant_usage_daily": true,
+		"backups": true, "destruction_notes": true}
 	rows, err := d.Owner.Query(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`)
 	if err != nil {
 		t.Fatal(err)

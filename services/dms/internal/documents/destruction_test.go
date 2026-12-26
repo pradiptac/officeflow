@@ -238,6 +238,87 @@ func TestDestroyedDocumentsLeaveOnlyTheCertificate(t *testing.T) {
 	}
 }
 
+// A backup was restored that is older than the destruction. The document is back, perhaps under
+// a hold and without a trace of the request, and must go again.
+func TestDestroyAgainAfterRestore(t *testing.T) {
+	s := start(t)
+	a, b := s.tenant("acme"), s.tenant("other")
+	asks, approves := a.keepers()
+	rule := a.admin.rule("One year", years(1))
+	gone, _ := a.admin.document("Gone", nil, "internal")
+	a.admin.want("204", "PUT", "/documents/"+gone+"/retention-policy", obj{"policy_id": rule})
+	s.over(gone)
+	request := asks.ask("201", gone)
+	approves.want("200", "POST", "/destruction-requests/"+request+"/approve", nil)
+	s.due()
+	s.destroyAll(nil)
+
+	reads, err := pgx.Connect(t.Context(), s.db.URL("dms_backup"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reads.Close(context.WithoutCancel(t.Context())) }()
+	list, err := destruction.Recent(t.Context(), reads, 1)
+	if err != nil || len(list) != 1 || list[0].Document.String() != gone || list[0].Requester != "Asks" || list[0].Approver != "Approves" {
+		t.Fatal(list, err)
+	}
+
+	owner, err := pgx.Connect(t.Context(), s.db.URL("dms_owner"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = owner.Close(context.WithoutCancel(t.Context())) }()
+	if there, err := destruction.Repeat(t.Context(), owner, list[0]); err != nil || there {
+		t.Error("destroyed although it was not there:", there, err)
+	}
+	back, number := a.admin.document("Back", nil, "internal")
+	stays, _ := a.admin.document("Stays", nil, "internal")
+	a.admin.hold("Case", back)
+	a.admin.want("204", "PUT", "/documents/"+stays+"/retention-policy", obj{"policy_id": rule})
+	s.over(stays)
+	file := s.fileOf(back, 1)
+	d := list[0]
+	d.Document, d.Request, d.Number, d.Title, d.RequestedBy = uuid.MustParse(back), uuid.NewV7(), number, "Back", uuid.NewV7() // who asked joined after the backup
+	wrong := d
+	wrong.Tenant = b.id
+	if there, err := destruction.Repeat(t.Context(), owner, wrong); err != nil || there {
+		t.Error("another tenant has it:", there, err)
+	}
+	for _, want := range []bool{true, false} {
+		if there, err := destruction.Repeat(t.Context(), owner, d); err != nil || there != want {
+			t.Error(there, err)
+		}
+	}
+	a.admin.want("404", "GET", "/documents/"+back, nil)
+	s.destroyAll(nil)
+	c := asks.want("200", "GET", "/destruction-requests/"+d.Request.String(), nil)
+	if i := c["items"].([]any)[0].(obj); i["state"] != "destroyed" || i["number"] != number || c["requested_by"].(obj)["name"] != "Asks" || c["approved_by"].(obj)["name"] != "Approves" {
+		t.Errorf("certificate: %v", c)
+	}
+	if n := s.db.Count(t, `SELECT count(*) FROM files WHERE id = $1`, file); n != 0 {
+		t.Error("the file is still there")
+	}
+	if n := s.db.Count(t, `SELECT count(*) FROM audit_logs WHERE action IN ('document.destruction_begun', 'document.destroyed') AND (details->>'repeated')::boolean`); n != 2 {
+		t.Errorf("%d audit entries", n)
+	}
+	// Nothing else can go this way: nobody but the owner of the schema can mark it.
+	err = s.db.App(t, 1).InTenant(t.Context(), a.id, func(tx pgx.Tx) error {
+		_, err := tx.Exec(t.Context(), `UPDATE destruction_items SET repeated = true`)
+		return err
+	})
+	if err == nil {
+		t.Error("the API can mark a destruction as repeated")
+	}
+	again := asks.ask("201", stays)
+	approves.want("200", "POST", "/destruction-requests/"+again+"/approve", nil)
+	a.admin.hold("Case 2", stays)
+	s.due()
+	s.destroyAll(nil)
+	if got := asks.items(again); got != "Stays kept LEGAL_HOLD" {
+		t.Error(got)
+	}
+}
+
 func TestWhoMayDestroy(t *testing.T) {
 	s := start(t)
 	a := s.tenant("acme")

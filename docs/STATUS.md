@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** M10, administration of the platform (`docs/milestones/M10-platform-administration.md`): all three parts are done; M11, hardening and production release, follows
+**Current milestone:** M11, hardening and production release (`docs/milestones/M11-hardening.md`), in five parts: A, backup and restore, is done; B, monitoring and alerts, follows
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
@@ -9,7 +9,8 @@ M5, templates and tags (`docs/milestones/M05-templates-and-tags.md`);
 M6, workflows (`docs/milestones/M06-workflows.md`);
 M7, search, OCR and processing (`docs/milestones/M07-search.md`);
 M8, sharing, external links and comments (`docs/milestones/M08-sharing.md`);
-M9, retention, archive and legal hold (`docs/milestones/M09-retention.md`)
+M9, retention, archive and legal hold (`docs/milestones/M09-retention.md`);
+M10, administration of the platform (`docs/milestones/M10-platform-administration.md`)
 **Last updated:** 2026-12-26
 
 ## Done in M1
@@ -180,11 +181,19 @@ M9, retention, archive and legal hold (`docs/milestones/M09-retention.md`)
 - A new kind of notice must be added in `tenants.NoticeKinds`, `platform.yaml` and `apps/web/src/lib/platform.ts`; tests fail otherwise.
 - `PATCH /platform/tenants/{id}` now only changes the name; limits have their own address, `PUT /platform/tenants/{id}/limits`.
 
+## Done in M11, part A
+- Backups of everything, encrypted, in another bucket, with a fixed lifetime, and restoring them (ADR-038): `scripts/backup.sh`, program
+  `cmd/backup`, package `internal/backup`, image `dms-backup`. How to use it: `docs/BACKUP.md`.
+- `make drill` deletes the development stack and restores it; it also runs in CI. What it shares with `make smoke` is in `scripts/stack.py`.
+- `tenantctl after-restore` ends sessions, destroys again what was destroyed after the backup, and has files and search checked.
+- The pages "Health" and "Overview" say when there is no fresh backup. In development there is none, so they always do.
+- **Servers from before need the role `dms_backup` before the migration** (`deployments/postgres/init.sh`; in development `make dev` does it).
+
 ## Blockers
-- The backup lifetime (ADR-010) must be chosen before production use. The certificates need it as `DMS_BACKUP_DAYS`.
+- The owner must choose the backup lifetime (90 days are proposed in ADR-038) and confirm the goals in `docs/BACKUP.md` before production use.
 
 ## Next smallest task
-After approval of ADR-037: M11, hardening and production release. It begins with a plan that divides it into parts.
+After approval of ADR-038: M11 part B, monitoring and alerts.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

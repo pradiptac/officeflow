@@ -159,6 +159,7 @@ test("an operator suspends an organization, lets it in again, and creates anothe
   await expect(row(page, "renamed an organization")).toContainText(`Name: New ${run} → Renamed ${run}`);
   await openTab(page, "Health");
   await expect(page.getByRole("listitem").filter({ hasText: "prepares new organizations" })).toContainText("Works");
+  await expect(page.getByRole("listitem").filter({ hasText: "Last backup" })).toContainText(/Missing|Too old|Fresh/);
 
   await openTab(page, "Log");
   await expect(row(page, "suspended an organization").first()).toContainText(`Company ${tenant}`);
