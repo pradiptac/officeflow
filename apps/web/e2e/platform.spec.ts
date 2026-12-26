@@ -96,8 +96,10 @@ test("an operator suspends an organization, lets it in again, and creates anothe
   await page.getByLabel("Email address of the first administrator").fill(mia);
   await page.getByRole("button", { name: "Correct address" }).click();
   await expect(row(page, "went on with setting up").first()).toContainText("another address");
-  command("scripts/files.sh", "pending");
+  // Before there is a storage: afterwards the next try may be faster than this click.
   await page.getByRole("button", { name: "Try again now" }).click();
+  await expect(row(page, "went on with setting up")).toHaveCount(2);
+  command("scripts/files.sh", "pending");
   await expect(page.getByRole("heading", { name: "First administrator" })).toBeVisible({ timeout: 60_000 });
   await expect(page.locator("#used")).toHaveText("0 bytes of 4 GB");
   await expect(page.getByRole("button", { name: "Send invitation again" })).toBeVisible({ timeout: 20_000 });
