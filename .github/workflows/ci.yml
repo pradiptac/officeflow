@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: ["**"] # a tag is a version: release.yml
   workflow_dispatch:
   schedule:
     - cron: "23 4 * * 1" # new vulnerabilities appear without a change on our side
@@ -61,6 +62,18 @@ jobs:
       - run: scripts/upgrade.py opencloud "$PREVIOUS" 9.1.2 --yes
       - if: failure()
         run: docker compose ps --all; docker compose logs --tail 40; for c in $(docker ps -aq --filter name=dms-files-); do docker logs --tail 40 $c; done
+
+  # A real server as in docs/PRODUCTION.md: HTTPS, images from a registry, timers, update, reboot, restore.
+  production:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: scripts/passwords.sh && docker compose --profile images build
+      - run: sudo -E env DMS_RESTART_DOCKER="systemctl restart docker" scripts/production-test.py --yes
+      - if: failure()
+        run: sudo journalctl --no-pager --lines 60 --unit 'dms*'; docker ps --all; for c in $(docker ps -aq); do docker logs --tail 25 "$c"; done
 
   # A clean clone, started with the same command a developer uses.
   stack:

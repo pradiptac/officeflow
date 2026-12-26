@@ -3,9 +3,9 @@
 | Acceptance criterion | State | Evidence |
 |---|---|---|
 | Agreed load targets are met | Met on 4 cores and 16 GB; the goal must be confirmed by the owner (ADR-046) | `make load`, `docs/LOAD.md` |
-| Critical and high security issues are resolved | Parts C and E; the penetration test must be done by somebody outside | |
+| Critical and high security issues are resolved | None is known in our code; the penetration test must be done by somebody outside | CI, `docs/PENETRATION_TEST.md` |
 | Tested restore within the agreed time and loss | Restore done in part A; the goals must be confirmed by the owner | `make drill`, `docs/BACKUP.md` |
-| The release checklist is signed off | Part E, by the owner | |
+| The release checklist is signed off | The list is there; the owner signs it off | `scripts/production.sh check`, `docs/PRODUCTION.md` |
 
 The new design of the website (ADR-040) was made between part B and part C, because the owner asked for it.
 
@@ -16,7 +16,7 @@ The new design of the website (ADR-040) was made between part B and part C, beca
 | B | Monitoring: numbers about load, queues, errors, storage; dashboards; emails to operators about problems (ADR-039) | Done |
 | C | Protection against misuse: limits for requests, audit log that shows changes, copy of it outside, list of parts for each release, changing passwords, daily virus signatures, encrypted connections between the services, paper for the penetration test (ADR-041 to ADR-045) | Done |
 | D | Load tests with many organizations and documents; changing versions and going back, also of OpenCloud (ADR-046, ADR-047) | Done |
-| E | Production setup: certificates, images from a registry, passwords in files, real S3 provider, checklist, last documents | |
+| E | Production setup: certificates, images from a registry, passwords in files, timers, checklist, last documents (ADR-048) | Built; a real server is still missing |
 
 ## Criteria for part A
 | Criterion | Evidence |
@@ -81,22 +81,22 @@ The new design of the website (ADR-040) was made between part B and part C, beca
 ## Known limits of part C
 - The penetration test itself must be ordered by the owner.
 - Certificates between the programs are not renewed by themselves.
-- Browsers reach the development stack without encryption. HTTPS for them comes with the production setup (part E).
+- Browsers reach the development stack without encryption. A real server has HTTPS (ADR-048).
 - Getting new signatures for ClamAV is shown by the log of each CI run, but no test fails without them, because that depends on a server of ClamAV.
 - The limits were chosen without real traffic (part D).
 - The list of parts of the website has what its image contains. Libraries that are built into its scripts are in `apps/web/pnpm-lock.yaml`.
 
 ## Known limits of part B
 - The limits for alerts were chosen without real traffic.
-- A dead server or database is only noticed by a watcher outside, which the owner must set up (part E).
+- A dead server or database is only noticed by a watcher outside, which the owner must set up.
 - Emails are the only way: no text messages, no choice for single operators.
 - Prometheus and Grafana are not part of the images that CI scans. Whoever uses them must update them regularly.
 - The charts have no numbers of PostgreSQL, Solr, Keycloak and OpenCloud themselves, only how they answer to the DMS.
 
 ## Known limits of part A
-- Nothing starts the backups in development. In production cron does it (part E).
+- Nothing starts the backups in development. In production systemd does it (ADR-048).
 - One organization alone cannot be restored over the running one.
-- The program was tested with a small S3 server, not with a real provider (part E) and not with large amounts (`docs/LOAD.md`).
+- The program was tested with a small S3 server, not with a real provider and not with large amounts (`docs/LOAD.md`).
 
 ## Criteria for part D
 | Criterion | Evidence |
@@ -109,3 +109,20 @@ The new design of the website (ADR-040) was made between part B and part C, beca
 | The same for OpenCloud, for one organization alone | `scripts/upgrade.py opencloud`, in CI |
 
 Not tested: 100 OpenClouds at once, backups of a million documents, days under load.
+
+## Criteria for part E
+| Criterion | Evidence |
+|---|---|
+| A server can be set up with nothing but the guide, a tag and the images from a registry | `scripts/production-test.py`, in CI |
+| One certificate for all names comes and is renewed by itself; a wrong one changes nothing; before it ends operators are told | the same, `TestCertificatesEnd` |
+| Browsers use only HTTPS; cookies are never sent without it | the same |
+| Emails go through a mail server with a login and a certificate of the company | the same |
+| Nobody can pretend to come from another address | the same |
+| Backups and other repeated work run by themselves, also after a reboot | the same |
+| An update and the way back keep everything and need one command | the same |
+| A lost server is restored with its certificate | the same |
+| Development commands and tests cannot destroy a real server | the same |
+| What is not right on a server is found | the same: `scripts/production.sh check` |
+| A version is only made if CI is green | `.github/workflows/release.yml`, not used yet |
+
+Not tested: a real domain, provider for DNS, mail and S3, and the workflow for versions, because they need accounts of the owner.

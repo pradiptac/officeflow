@@ -643,7 +643,7 @@ components:
             admin_email: { type: string, description: As it was entered for the first administrator }
     WarningKind:
       type: string
-      enum: [program_silent, program_degraded, many_errors, slow, disk_full, backup_late, list_late, log_changed, log_late, certificates_ending, failed_logins, refused_links]
+      enum: [program_silent, program_degraded, many_errors, slow, disk_full, backup_late, list_late, log_changed, log_late, certificates_ending, website_certificate_ending, failed_logins, refused_links]
     Queue:
       type: string
       enum: [uploads, texts, pages, search, emails, timers, destruction, setups, tasks, tasks_overdue]

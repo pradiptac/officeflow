@@ -8,13 +8,17 @@ Why it works like this: ADR-047. This page is for the people who run the servers
 3. Keep the images of the version that runs now.
 
 ## Update the DMS
-Get the new version and start it. In development `make dev` does both. The database is changed first, then the programs start again.
+On a real server this does everything, with a backup first. In development `make dev` does it with the code that is there. The database is changed first, then the programs start again.
+
+```bash
+scripts/production.sh update 1.0.1
+```
 
 - People stay signed in. The pages are away for about a minute.
 - Files that were on their way are stored afterwards.
 
 ## Go back
-Start the previous version again, with **the database as it is now**. Nothing is lost, not even what people did in between. This works for one version back,
+Start the previous version again, with the same command and its number, with **the database as it is now**. Nothing is lost, not even what people did in between. This works for one version back,
 because every change of the database must also suit the version before.
 
 Never change the database back by hand. If the database itself is damaged, restore the backup (`docs/BACKUP.md`). Then everything since the backup is lost.

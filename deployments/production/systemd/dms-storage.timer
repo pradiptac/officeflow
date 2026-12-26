@@ -1,0 +1,10 @@
+[Unit]
+Description=DMS: storage of new organizations, every minute
+
+[Timer]
+OnCalendar=*:*:00
+RandomizedDelaySec=0
+Persistent=true
+
+[Install]
+WantedBy=timers.target

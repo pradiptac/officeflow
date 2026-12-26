@@ -1,6 +1,5 @@
 #!/bin/sh
-# The file platforms of the tenants in the development stack: one OpenCloud, one bucket
-# and one S3 key for each. In production the deployment tool does this work.
+# The file platforms of the tenants: one OpenCloud, one bucket and one S3 key for each.
 #   files.sh staging                     create the bucket where uploads wait; can be repeated
 #   files.sh add SLUG NAME ADMIN_EMAIL   create the tenant with its files; can be repeated
 #   files.sh pending                     start the storage of tenants ordered on the website
@@ -13,9 +12,16 @@ set -eu
 cd "$(dirname "$0")/.."
 keys=.tenants # one file per tenant with its S3 key, never committed
 
+setting() { sed -n "s/^$1=//p" .env; }
+
+setup="-f deployments/opencloud/compose.yaml"
+[ ! -e .env ] || [ -z "$(setting DMS_DOMAIN)" ] || setup="$setup -f deployments/production/opencloud.yaml"
+image="$([ ! -e .env ] || setting DMS_IMAGES)dms-opencloud"
+
 platform() { # tenant, compose arguments
   tenant=$1; shift
-  TENANT=$tenant docker compose -p "dms-files-$tenant" --env-file "$keys/$tenant.env" -f deployments/opencloud/compose.yaml "$@"
+  # shellcheck disable=SC2086 # several arguments
+  TENANT=$tenant docker compose -p "dms-files-$tenant" --env-file .env --env-file "$keys/$tenant.env" $setup "$@"
 }
 
 all() {
@@ -41,7 +47,7 @@ bucket() { # name, key: a bucket with a user of its own, who can use no other bu
 copies() { # tenant, command: runs it where the data of its OpenCloud and the copy of it are
   tenant=$1; shift
   docker run --rm --network none --user 0 --entrypoint "" -v "dms-files-${tenant}_config:/config" -v "dms-files-${tenant}_data:/data" \
-    -v "dms-files-${tenant}_config-before:/config-before" -v "dms-files-${tenant}_data-before:/data-before" dms-opencloud:9.1.2 "$@"
+    -v "dms-files-${tenant}_config-before:/config-before" -v "dms-files-${tenant}_data-before:/data-before" "$image:9.1.2" "$@"
 }
 
 certificate() { docker compose run --rm -T certificates /certify "opencloud-$1=1000"; } # tenant
@@ -55,7 +61,7 @@ storage() { # tenant: a key, a bucket and an OpenCloud
 }
 
 case "${1:-}" in
-staging) bucket staging "$(sed -n 's/^STAGING_SECRET_KEY=//p' .env)" ;;
+staging) bucket staging "$(setting STAGING_SECRET_KEY)" ;;
 add)
   docker compose run --rm -T tenantctl create "$2" "$3" "$4"
   storage "$2"
@@ -89,7 +95,7 @@ opencloud) # Uploads wait meanwhile, and are stored afterwards.
   version=$3
   [ "$version" != copy ] || version=$(copies "$2" cat /data-before/.version)
   [ -n "$version" ] || { echo "There is no copy." >&2; exit 1; }
-  [ "$version" = pinned ] || docker image inspect "dms-opencloud:$version" > /dev/null
+  [ "$version" = pinned ] || docker image inspect "$image:$version" > /dev/null
   platform "$2" stop
   if [ "$3" = copy ]; then
     copies "$2" sh -euc 'for v in config data; do find /$v -mindepth 1 -delete; cp -a /$v-before/. /$v/; done; rm -f /data/.version'

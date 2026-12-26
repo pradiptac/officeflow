@@ -249,6 +249,8 @@ export const warnings: Record<string, ((w: Warning) => string) | null> = {
   log_changed: () => "Somebody has changed a log afterwards. What to do now: “When the logs do not fit” in docs/SECURITY.md.",
   log_late: () => "New entries of the logs are not protected against changes at the moment.",
   certificates_ending: (w) => `The connections between the programs end on ${w.facts.ends_on ? day(w.facts.ends_on) : "a day soon"}. Before that somebody must run “scripts/secrets.sh certificates”.`,
+  website_certificate_ending: (w) =>
+    `The certificate of the website ends on ${w.facts.ends_on ? day(w.facts.ends_on) : "a day soon"}. Then browsers warn everybody. It should have been renewed already: see “HTTPS” in docs/PRODUCTION.md.`,
   failed_logins: (w) => `Many logins fail: ${number(w.facts.count)} in five minutes. Perhaps somebody tries out passwords.`,
   refused_links: (w) => `Many requests with wrong links, passwords or codes: ${number(w.facts.count)} in five minutes. Perhaps somebody tries them out.`,
 };

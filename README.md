@@ -126,6 +126,8 @@ Emails about problems, charts and what to do: `docs/MONITORING.md`. `make monito
 
 How many people and documents it carries, and what a server needs: `docs/LOAD.md`.
 
+Setting up a real server: `docs/PRODUCTION.md`. Making a version: `docs/RELEASE.md`.
+
 Changing versions, also of OpenCloud, and going back: `docs/UPDATE.md`.
 
 Backups and how to restore them: `docs/BACKUP.md`. `make drill` proves that it works: it deletes the whole development stack and restores it.

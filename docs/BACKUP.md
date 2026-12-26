@@ -24,20 +24,14 @@ What is copied, why and how safe it is: ADR-038. This page is for the people who
 
    **Take `recovery.env` away from the server** and keep it in two safe places, for example a password manager and a printed copy in a
    safe. With it everybody can read all backups. Without it nobody can, not even we.
-4. Let the server do this by itself, for example with cron. Several backups a day cost little, because files are stored only once:
-
-   ```
-   5 */6 * * *   cd /srv/dms && scripts/backup.sh run
-   */15 * * * *  cd /srv/dms && scripts/backup.sh note
-   ```
-
-   The second line stores the list of destroyed documents, and copies of the seals of the logs under `audit/` (ADR-042). If the provider
+4. Let the server do this by itself: `scripts/production.sh timers`. It makes a backup every six hours, which costs little, because files are stored only once. Every 15 minutes it
+   stores the list of destroyed documents, and copies of the seals of the logs under `audit/` (ADR-042). If the provider
    can remove old objects by itself, `audit/` must be left out. A document that was destroyed after the last list comes back with a restore.
 
 ## Look after it
 - The page "Health" for operators says when the last backup was made, and warns after 27 hours; for the list after 70 minutes.
 - `scripts/backup.sh list` shows all backups, `scripts/backup.sh check` looks whether anything is missing. `check all` reads everything
-  and compares it; do this every month.
+  and compares it; the server does this every month (`systemctl status dms-compare`).
 - Restore a backup on another computer **every three months** and after every large change. A backup that was never restored is only a hope.
 - If a backup fails, old ones are not removed. So after a long failure backups are older than `DMS_BACKUP_DAYS` says.
 
@@ -48,15 +42,16 @@ On a computer with Docker and **the same or a newer version** of this repository
 scripts/backup.sh restore /path/to/recovery.env
 ```
 
-This takes the newest backup. An ID from `scripts/backup.sh list` as a second word takes another one; without `.env` this command shows them:
+This takes the newest backup. An ID as a second word takes another one. This shows them:
 
 ```bash
-docker compose --env-file /path/to/recovery.env -f deployments/backup/compose.yaml run --rm reader list
+scripts/backup.sh list /path/to/recovery.env
 ```
 
-The images must be there already: from the image registry, or in development from an earlier `make dev`. The script brings back the
+The images come from the registry; in development they must be there from an earlier `make dev`. The script brings back the
 passwords, databases, OpenClouds and files, destroys again what was destroyed after the backup, and starts everything. It ends all
-sessions and has the search index written again. If it stops in the middle, delete what it made (`make reset`, then `.env`) and begin again.
+sessions and has the search index written again. If it stops in the middle, delete what it made (`make reset`, then `.env`, `.env.dns`, `.tenants` and `.https`) and begin again.
+On a real server the images belong to the tag of the repository that you get (`git clone --branch v1.0.0 …`), and nothing else has to be there. Afterwards: `scripts/production.sh timers`.
 It never writes over something that exists.
 
 ### Afterwards
@@ -72,7 +67,7 @@ Everything is as it was when the backup began. What happened later is lost, so:
 5. Remove `recovery.env` from the server, and check that the backups go on.
 
 ### On another computer, as a test or for one organization
-- Do not set up the two cron lines there: the copy knows the account of the backups and would write to the same place.
+- Do not set up the timers there (`scripts/production.sh timers`), and take the certificate with you only if nobody can reach the copy under the real name: the copy knows the account of the backups and would write to the same place.
 - Keep it away from the real mail server; its worker would send reminders to real people.
 - One organization alone cannot be restored over the running one. Restore everything at another place, and take the documents that
   are needed from there. Afterwards delete the copy with its volumes: it holds the documents of everybody.

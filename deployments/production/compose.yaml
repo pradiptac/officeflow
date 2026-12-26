@@ -1,0 +1,51 @@
+# What is different on a real server (ADR-048, docs/PRODUCTION.md). .env names this file in COMPOSE_FILE, so all scripts use it.
+x-authorities: &authorities ./.https/authorities:/authorities:ro
+
+x-trust: &trust
+  SSL_CERT_DIR: /certificates/ca:/authorities # the second one: an authority of the company, if there is one
+
+services:
+  proxy:
+    command: [caddy, run, --config, /etc/caddy/production.Caddyfile, --adapter, caddyfile]
+    environment:
+      DMS_DOMAIN: ${DMS_DOMAIN:?}
+      DMS_TRUSTED_PROXIES: ${DMS_TRUSTED_PROXIES:-127.0.0.1/32}
+      DMS_OPERATOR_NETWORKS: ${DMS_OPERATOR_NETWORKS:-0.0.0.0/0 ::/0}
+    ports: !override ["80:80", "443:443", "127.0.0.1:8081:8081"]
+    networks: !override
+      edge:
+      frontend:
+      platform:
+      login: { aliases: ["auth.${DMS_DOMAIN}"] } # OpenCloud must find the issuer under its public name
+    volumes:
+      - ./.https/private:/https:ro
+
+  api: { build: !reset null }
+  web: { build: !reset null }
+  reader: { build: !reset null }
+  opencloud-image: { build: !reset null }
+  backup-image: { build: !reset null }
+
+  platform:
+    environment: { <<: *trust, DMS_WEBSITE_CERTIFICATE: /website }
+    volumes:
+      - *authorities
+      - ./.https/public:/website:ro
+
+  worker:
+    environment:
+      <<: *trust
+      DMS_SIGNATURES_DAYS: ${DMS_SIGNATURES_DAYS:-3}
+    volumes: [*authorities]
+
+  keycloak:
+    environment: { KC_TRUSTSTORE_PATHS: "/certificates/ca/ca.pem,/authorities" }
+    volumes: [*authorities]
+
+  mail: !reset null # DMS_SMTP_HOST is a real one
+
+networks:
+  # With IPv6, because otherwise all visitors who use it would seem to be one.
+  edge: { enable_ipv6: "${DMS_IPV6:-true}" }
+  # The way to the mail server, for worker, platform and Keycloak. Nobody can reach them from outside through it.
+  mail: { internal: false }

@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions: { contents: write, packages: write, checks: read } # for the draft of the release, the images and the result of CI
+    env: { GH_TOKEN: "${{ github.token }}", VERSION: "${{ github.ref_name }}", REGISTRY: "ghcr.io/${{ github.repository }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: CI must be green for this commit
+        run: |
+          results=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
+            --jq '.check_runs[] | select(.name | IN("api", "web", "repository", "upgrade", "production", "stack")) | "\(.name) \(.conclusion)"' | sort -u)
+          echo "$results"
+          [ "$(echo "$results" | grep -c ' success$')" = 6 ] && ! echo "$results" | grep -qv ' success$'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: services/dms/go.mod, cache: false } # nothing from other runs gets into a version
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: { package_json_file: apps/web/package.json }
+      - run: scripts/passwords.sh && docker compose --profile images build --pull
+      - run: make install-web scan-images licences sbom
+      - run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - run: scripts/release.sh "${VERSION#v}" "$(echo "$REGISTRY" | tr '[:upper:]' '[:lower:]')"
+      - name: Draft of the release
+        run: |
+          for f in .build/sbom/*.cdx.json; do cp "$f" ".build/release/sbom-$(basename "$f")"; done
+          cp .build/licences.csv .build/release/
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$VERSION" --generate-notes .build/release/*

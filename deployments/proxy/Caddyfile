@@ -1,82 +1,24 @@
-# Development only: plain HTTP for browsers on this computer. Production needs HTTPS there. To the
-# programs behind it everything is encrypted already (ADR-043).
+# Development only: plain HTTP for browsers on this computer; production.Caddyfile is for a real server.
+# To the programs behind it everything is encrypted already (ADR-043).
 {
 	admin off
 	auto_https off
 }
 
-(headers) {
-	header {
-		X-Content-Type-Options nosniff
-		X-Frame-Options DENY
-		Referrer-Policy strict-origin-when-cross-origin
-		-Server
-	}
-}
-
-(encrypted) {
-	# To encrypted addresses Caddy sends their own name, but our programs decide by that of the visitor.
-	header_up Host {hostport}
-	transport http {
-		tls_trust_pool file /certificates/ca/ca.pem
-	}
-}
+import sites
 
 http://localhost:8080, http://*.localhost:8080 {
-	import headers
-	handle /api/* {
-		reverse_proxy https://api:8443 {
-			import encrypted
-		}
-	}
-	handle {
-		reverse_proxy https://web:3443 {
-			import encrypted
-		}
-	}
+	import organizations
 }
 
-# In production this address should also be closed to everybody outside the operator's network.
 http://platform.localhost:8080 {
-	import headers
-	handle /api/* {
-		reverse_proxy https://platform:8443 {
-			import encrypted
-		}
-	}
-	handle {
-		reverse_proxy https://platform-web:3443 {
-			import encrypted
-		}
-	}
+	import platform
+}
+
+http://auth.localhost:8080 {
+	import signing_in
 }
 
 http://mail.localhost:8080 {
 	reverse_proxy mail:8025
-}
-
-# Where people sign in. Only what the pages for signing in need; the administration of Keycloak
-# and its realm "master" have an address of their own. Keycloak sets its own security headers.
-http://auth.localhost:8080 {
-	@administration path /realms/master /realms/master/*
-	handle @administration {
-		respond 404
-	}
-	@signing_in path /realms/* /resources/*
-	handle @signing_in {
-		reverse_proxy https://keycloak:8443 {
-			import encrypted
-		}
-	}
-	handle {
-		respond 404
-	}
-}
-
-# The administration of Keycloak: http://localhost:8081. It must never be public; from elsewhere it is reached
-# through SSH, as in docs/SECURITY.md.
-http://localhost:8081 {
-	reverse_proxy https://keycloak:8443 {
-		import encrypted
-	}
 }

@@ -1,0 +1,73 @@
+# What both Caddyfiles have in common.
+(headers) {
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+
+(encrypted) {
+	# To encrypted addresses Caddy sends their own name, but our programs decide by that of the visitor.
+	header_up Host {hostport}
+	# Only one address: that of the visitor. Our programs and Keycloak count failed logins by it.
+	header_up X-Forwarded-For {client_ip}
+	transport http {
+		tls_trust_pool file /certificates/ca/ca.pem
+	}
+}
+
+(organizations) {
+	import headers
+	handle /api/* {
+		reverse_proxy https://api:8443 {
+			import encrypted
+		}
+	}
+	handle {
+		reverse_proxy https://web:3443 {
+			import encrypted
+		}
+	}
+}
+
+(platform) {
+	import headers
+	handle /api/* {
+		reverse_proxy https://platform:8443 {
+			import encrypted
+		}
+	}
+	handle {
+		reverse_proxy https://platform-web:3443 {
+			import encrypted
+		}
+	}
+}
+
+# Where people sign in. Only what the pages for signing in need; the administration of Keycloak
+# and its realm "master" have an address of their own. Keycloak sets its own security headers.
+(signing_in) {
+	@administration path /realms/master /realms/master/*
+	handle @administration {
+		respond 404
+	}
+	@signing_in path /realms/* /resources/*
+	handle @signing_in {
+		reverse_proxy https://keycloak:8443 {
+			import encrypted
+		}
+	}
+	handle {
+		respond 404
+	}
+}
+
+# The administration of Keycloak: http://localhost:8081. It must never be public; from elsewhere it is reached
+# through SSH, as in docs/SECURITY.md.
+http://localhost:8081 {
+	reverse_proxy https://keycloak:8443 {
+		import encrypted
+	}
+}

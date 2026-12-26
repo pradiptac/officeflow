@@ -2,8 +2,8 @@
 # tenant, next to the stack in compose.yaml.
 services:
   opencloud:
-    image: dms-opencloud:${OPENCLOUD_VERSION:-9.1.2} # built with the main stack; scripts/files.sh opencloud changes it for one tenant
-    pull_policy: never
+    image: ${DMS_IMAGES:-}dms-opencloud:${OPENCLOUD_VERSION:-9.1.2} # built with the main stack; scripts/files.sh opencloud changes it for one tenant
+    pull_policy: ${DMS_PULL:-never}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -19,7 +19,7 @@ services:
       PROXY_OIDC_INSECURE: "false" # but Keycloak's is checked, when its address has https
       OC_LOG_LEVEL: error
       OC_EXCLUDE_RUN_SERVICES: web,idp,search,thumbnails,sse,ocm,ocs,webfinger,app-provider,app-registry,auth-app,activitylog,userlog,clientlog,eventhistory
-      OC_OIDC_ISSUER: http://auth.localhost:8080/realms/${TENANT}
+      OC_OIDC_ISSUER: ${DMS_AUTH_URL:-http://auth.localhost:8080}/realms/${TENANT}
       PROXY_OIDC_ACCESS_TOKEN_VERIFY_METHOD: jwt
       PROXY_OIDC_SKIP_USER_INFO: "true"
       PROXY_OIDC_AUDIENCES: opencloud-${TENANT}

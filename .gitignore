@@ -1,5 +1,6 @@
 .env
 /.tenants/
+/.https/
 .env.*
 !.env.example
 /upstream/

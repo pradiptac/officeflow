@@ -1,0 +1,10 @@
+[Unit]
+Description=DMS: backup
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@FOLDER@
+ExecStart=@FOLDER@/scripts/backup.sh run

@@ -64,7 +64,7 @@ func run() error {
 	if cfg.LoginEvents != "" {
 		logins = keycloak.NewFailures(cfg.LoginEvents)
 	}
-	watcher, customers := alerts.NewWatcher(db, cfg.Mail.Server(cfg.BaseURL), cfg.BaseURL, logins, cfg.Certificates, log), tenants.New(db, cfg.BaseURL)
+	watcher, customers := alerts.NewWatcher(db, cfg.Mail.Server(cfg.BaseURL), cfg.BaseURL, logins, alerts.Certificates{Programs: cfg.Certificates, Website: cfg.Website}, log), tenants.New(db, cfg.BaseURL)
 	monitor := health.NewMonitor(log, checkTimeout,
 		health.Check{Name: "postgres", Required: true, Run: db.Ping},
 		health.Check{Name: "alerts", Run: watcher.Check},

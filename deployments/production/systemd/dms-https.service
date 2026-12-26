@@ -1,0 +1,10 @@
+[Unit]
+Description=DMS: renew the certificate of the website if it is time
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@FOLDER@
+ExecStart=@FOLDER@/scripts/production.sh https

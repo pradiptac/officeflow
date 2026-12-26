@@ -1,0 +1,54 @@
+# A real server (ADR-048). The certificate for the domain and all names below it comes from scripts/production.sh https.
+{
+	admin unix//config/admin.sock
+	auto_https off
+	servers {
+		protocols h1 h2
+		# If somebody else's proxy is in front of this one. Without it nobody is believed.
+		trusted_proxies static {$DMS_TRUSTED_PROXIES:127.0.0.1/32}
+		trusted_proxies_strict
+		client_ip_headers X-Forwarded-For
+	}
+}
+
+import sites
+
+(https) {
+	tls /https/certificate.pem /https/key.pem
+	header Strict-Transport-Security max-age=31536000
+}
+
+https://{$DMS_DOMAIN}, https://*.{$DMS_DOMAIN} {
+	import https
+	import organizations
+}
+
+https://platform.{$DMS_DOMAIN} {
+	import https
+	# The watcher outside must be able to ask whether everything runs.
+	@strangers {
+		not client_ip {$DMS_OPERATOR_NETWORKS:0.0.0.0/0 ::/0}
+		not path /api/v1/system/status
+	}
+	handle @strangers {
+		respond 404
+	}
+	handle {
+		import platform
+	}
+}
+
+https://auth.{$DMS_DOMAIN} {
+	import https
+	import signing_in
+}
+
+http://{$DMS_DOMAIN}, http://*.{$DMS_DOMAIN} {
+	redir https://{host}{uri} permanent
+}
+
+# For the health check of this container only.
+http://localhost:8080 {
+	bind 127.0.0.1
+	import organizations
+}

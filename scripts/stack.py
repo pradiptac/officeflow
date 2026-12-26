@@ -1,11 +1,12 @@
 """What smoke.py and drill.py share: a browser without pictures, and access to the running development stack."""
-import html, json, re, subprocess, time
+import html, json, os, re, subprocess, time
 import urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE, HOST, AUTH = "http://127.0.0.1:8080", "localhost:8080", "auth.localhost:8080"
 MAIL = "mail.localhost:8080"
+WEB = "http"  # production-test.py uses https
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 failed = 0
 
@@ -38,7 +39,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class Browser:
     """Follows redirects and forms between our website and Keycloak, with cookies per host."""
-    at = BASE  # where the proxy is
+    at = BASE  # where the proxy is; None: the names lead there
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
 
     def __init__(self):
@@ -49,7 +50,7 @@ class Browser:
             url = urllib.parse.urljoin(self.url, url)
             u = urllib.parse.urlsplit(url)
             jar = self.cookies.setdefault(u.netloc, {})
-            req = urllib.request.Request(self.at + (u.path or "/") + ("?" + u.query if u.query else ""),
+            req = urllib.request.Request((self.at or f"{u.scheme}://{u.netloc}") + (u.path or "/") + ("?" + u.query if u.query else ""),
                                          data=None if data is None else data if isinstance(data, bytes) else (data if isinstance(data, str) else urllib.parse.urlencode(data)).encode(), method=method,
                                          headers={"Host": u.netloc, "Cookie": "; ".join(f"{k}={v}" for k, v in jar.items()), **dict(headers)})
             try:
@@ -75,13 +76,13 @@ class Browser:
         return self.open(html.unescape(form.group(1)), fields) if form else self
 
     def login(self, tenant, email, password):
-        self.open(f"http://{tenant}.{HOST}/api/v1/auth/login")
-        if self.url.startswith(f"http://{AUTH}/"):  # otherwise Keycloak still knows this browser
+        self.open(f"{WEB}://{tenant}.{HOST}/api/v1/auth/login")
+        if self.url.startswith(f"{WEB}://{AUTH}/"):  # otherwise Keycloak still knows this browser
             self.submit(username=email, password=password)
         return self
 
     def api(self, tenant, method, path, data=None, headers={}):
-        self.open(f"http://{tenant}.{HOST}/api/v1{path}", data if data is None or isinstance(data, bytes) else json.dumps(data),
+        self.open(f"{WEB}://{tenant}.{HOST}/api/v1{path}", data if data is None or isinstance(data, bytes) else json.dumps(data),
                   {"Content-Type": "application/json", **headers}, method)
         return self.code, json.loads(self.body or "{}")
 
@@ -108,7 +109,7 @@ def invitation(email):
         found = json.loads(http("/api/v1/search?query=" + urllib.parse.quote(f'to:"{email}"'), MAIL)[1])["messages"]
         if found:
             text = json.loads(http(f"/api/v1/message/{found[0]['ID']}", MAIL)[1])["Text"]
-            return re.search(r"http://\S+", text).group(0)
+            return re.search(r"https?://\S+", text).group(0)
         time.sleep(0.25)
     return None
 
@@ -125,10 +126,12 @@ def wait(want, seconds=25):
     return got
 
 
-env = dict(line.split("=", 1) for line in (ROOT / ".env").read_text().splitlines() if "=" in line)
+env = dict(line.split("=", 1) for line in (ROOT / ".env").read_text().splitlines() if "=" in line and line[0] != "#")
+if "DMS_DOMAIN" in env and "DMS_REHEARSAL" not in os.environ:
+    raise SystemExit("This is a real server. Tests make documents and people, and some delete everything.")
 
 sql = lambda q: compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "dms", "-Atc", q).strip()
-PASSWORD = "Smoke-" + env["TEST_PASSWORD"][:20]
+PASSWORD = "Smoke-" + env.get("TEST_PASSWORD", env["DMS_METRICS_TOKEN"])[:20]
 
 
 def enter(tenant, email):
@@ -144,7 +147,7 @@ def enter(tenant, email):
         b.login(tenant, email, PASSWORD)
     if 'name="firstName"' in b.body:  # Keycloak asks once
         b.submit(firstName="Ada", lastName="Smoke", email="somebody@else.example")
-        check(b.url.startswith(f"http://{AUTH}/"), "nobody can take another email address", b.url)
+        check(b.url.startswith(f"{WEB}://{AUTH}/"), "nobody can take another email address", b.url)
         b.submit(firstName="Ada", lastName="Smoke", email=email)
     code, me = b.me(tenant)
     check(code == 200 and me["user"]["email"] == email and me["user"]["name"] == "Ada Smoke" and me["tenant"]["slug"] == tenant,

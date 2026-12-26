@@ -3,8 +3,8 @@
 name: dms-backup
 
 x-program: &program
-  image: dms-backup:dev # built with the main stack
-  pull_policy: never
+  image: ${DMS_IMAGES:-}dms-backup:${DMS_VERSION:-dev} # built with the main stack
+  pull_policy: ${DMS_PULL:-never}
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
@@ -68,7 +68,7 @@ services:
 
   certificates:
     <<: *program
-    image: dms:dev
+    image: ${DMS_IMAGES:-}dms:${DMS_VERSION:-dev}
     profiles: [store]
     user: "0:0"
     cap_add: [CHOWN]

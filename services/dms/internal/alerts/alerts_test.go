@@ -28,7 +28,7 @@ type system struct {
 	db   testdb.DB
 	mail *mailtest.Server
 	*Watcher
-	certificates string
+	certificates Certificates
 }
 
 // start is a platform on which everything works, with two operators and one who has left.
@@ -397,25 +397,30 @@ func TestLogs(t *testing.T) {
 
 func TestCertificatesEnd(t *testing.T) {
 	s := start(t)
-	s.certificates = t.TempDir()
+	folder := t.TempDir()
+	s.certificates = Certificates{folder, folder}
 	w := s.watcher()
-	if _, found := w.ending(t.Context()); found {
+	if len(w.ending(t.Context())) > 0 {
 		t.Error("a folder without certificates is no reason to warn everybody every day")
 	}
-	a := encrypt.Authority{Private: t.TempDir(), Shared: s.certificates, Owner: func(string, int) error { return nil }}
+	a := encrypt.Authority{Private: t.TempDir(), Shared: folder, Owner: func(string, int) error { return nil }}
 	if err := errors.Join(a.Open(false), a.Ensure(encrypt.Program{Name: "solr"})); err != nil {
 		t.Fatal(err)
 	}
-	w.certificates = filepath.Join(s.certificates, encrypt.Issued)
-	if _, found := w.ending(t.Context()); found {
+	w.certificates = Certificates{filepath.Join(folder, encrypt.Issued), filepath.Join(folder, encrypt.Issued)}
+	if len(w.ending(t.Context())) > 0 {
 		t.Error("a new certificate does not end soon")
 	}
-	defer func(before time.Duration) { certificatesEnd = before }(certificatesEnd)
+	defer func(programs, website time.Duration) { certificatesEnd, websiteEnds = programs, website }(certificatesEnd, websiteEnds)
 	certificatesEnd = encrypt.Validity + time.Hour
+	if found := w.ending(t.Context()); len(found) != 1 || found[0].kind != "certificates_ending" {
+		t.Error("the one of the website has a limit of its own", found)
+	}
+	websiteEnds = certificatesEnd
 	if err := w.Look(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if n := s.db.Count(t, `SELECT count(*) FROM platform_alerts WHERE kind = 'certificates_ending' AND facts->>'ends_on' = to_char(now() + interval '397 days', 'YYYY-MM-DD')`); n != 1 {
+	if n := s.db.Count(t, `SELECT count(*) FROM platform_alerts WHERE kind IN ('certificates_ending', 'website_certificate_ending') AND facts->>'ends_on' = to_char(now() + interval '397 days', 'YYYY-MM-DD')`); n != 2 {
 		t.Error("no warning")
 	}
 }

@@ -11,22 +11,17 @@ MONITORING := docker compose --env-file .env -f deployments/monitoring/compose.y
 IN_REPO := docker run --rm -v "$(CURDIR):/repo:ro" -w /repo
 WITH_DOCKER := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
 
-.PHONY: help dev storage tenants stop reset smoke contract e2e drill upgrade rotation monitoring monitoring-stop test-monitoring load check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
+.PHONY: help dev storage tenants stop reset smoke contract e2e drill upgrade production-test rotation monitoring monitoring-stop test-monitoring load check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
 	vulnerabilities vulnerabilities-api vulnerabilities-web secrets scan-images licences sbom
 
 help: ## Show this list
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-18s %s\n", $$1, $$2}'
 
 dev: ## Build and start everything with the tenants dev and demo
-	@scripts/dev-env.sh
+	@! grep -qs '^DMS_DOMAIN=' .env || { echo "This is a real server: see docs/PRODUCTION.md."; exit 1; }
+	@scripts/passwords.sh
 	docker compose --profile images build
-	docker compose up --wait postgres
-	docker compose exec -T postgres sh /docker-entrypoint-initdb.d/10-dms.sh
-	docker compose up --remove-orphans --wait --wait-timeout 300
-	docker compose run --rm -T tenantctl sync
-	scripts/files.sh staging
-	scripts/files.sh start
-	scripts/files.sh pending
+	scripts/start.sh
 	scripts/files.sh add dev "Development" admin@dev.example
 	scripts/files.sh add demo "Demo Company" admin@demo.example
 	@echo "Mail with the links to set a password: http://mail.localhost:8080"
@@ -41,8 +36,9 @@ stop: monitoring-stop ## Stop everything, keep the data
 	scripts/files.sh stop
 	docker compose down
 
-reset: ## Stop everything and delete all development data, after a question
-	@printf 'This deletes all development data. Type "delete" to continue: '; read answer; [ "$$answer" = delete ]
+reset: ## Stop everything and delete all data, after a question
+	@word=$$(sed -n 's/^DMS_DOMAIN=//p' .env 2>/dev/null); \
+	printf 'This deletes all data. Type "%s" to continue: ' "$${word:-delete}"; read answer; [ "$$answer" = "$${word:-delete}" ]
 	$(MONITORING) down --volumes
 	scripts/files.sh delete
 	docker compose down --volumes
@@ -69,11 +65,14 @@ upgrade: ## Delete all development data, after a question, and rehearse an updat
 	scripts/upgrade.py dms
 	scripts/upgrade.py opencloud 9.1.1 9.1.2
 
+production-test: ## Delete all development data, and rehearse a real server with HTTPS, an update and a restore; needs root
+	scripts/production-test.py --yes
+
 rotation: ## Change all passwords, keys and certificates of the running stack, and test that nothing breaks
 	scripts/rotation.py
 
 monitoring: ## Start charts about the running stack for operators
-	@scripts/dev-env.sh
+	@scripts/passwords.sh
 	$(MONITORING) up --wait
 	@echo "http://localhost:3300, user admin, password GRAFANA_ADMIN_PASSWORD in .env"
 
@@ -113,8 +112,9 @@ lint-web:
 	cd apps/web && pnpm lint
 
 lint-files:
-	@scripts/dev-env.sh
+	@scripts/passwords.sh
 	docker compose config --quiet
+	DMS_DOMAIN=dms.example DMS_SMTP_HOST=mail.example docker compose -f compose.yaml -f deployments/production/compose.yaml config --quiet
 	docker compose --env-file .env -f deployments/backup/compose.yaml config --quiet
 	docker compose --env-file .env -f deployments/monitoring/compose.yaml --profile charts config --quiet
 	$(IN_REPO) $(HADOLINT) hadolint deployments/docker/dms.Dockerfile deployments/docker/web.Dockerfile deployments/docker/opencloud.Dockerfile deployments/docker/reader.Dockerfile

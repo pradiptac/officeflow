@@ -104,5 +104,6 @@ it("names days, months and limits", () => {
 it("says which secrets were changed, and when certificates end", () => {
   expect(facts({ details: { what: "keys" } })).toEqual(["All keys; the old ones still count for a while"]);
   expect(facts({ details: { what: "something new" } })).toEqual(["something new"]);
+  expect(warnings.website_certificate_ending?.({ kind: "website_certificate_ending", program: "", facts: { ends_on: "2027-03-31" }, since: "" })).toContain("website ends on 31 Mar 2027.");
   expect(warnings.certificates_ending?.({ kind: "certificates_ending", program: "", facts: { ends_on: "2027-03-31" }, since: "" })).toContain("end on 31 Mar 2027.");
 });

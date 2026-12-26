@@ -1025,7 +1025,7 @@ is at port 8081, which is open only on the server itself. From elsewhere it is r
 - The realm `master` has this address too, otherwise its login page would lead to the public one. `tenantctl sync` sets it (`DMS_KEYCLOAK_ADMIN_URL`).
 - Operators need access to the server for it. In daily work nobody does: organizations and operators are made with our own pages and `tenantctl`.
 
-## ADR-046: What the DMS must carry — Proposed
+## ADR-046: What the DMS must carry — Accepted (owner, 2026-12-26)
 **Decision.** One server with 4 cores carries 100 organizations, 1 million documents and 300 people who work at the same time, each with a new page about every 10 seconds.
 95 of 100 pages are there within 1 second, 99 within 3 seconds, and nothing fails. `docs/LOAD.md` has the results and says what a larger installation needs.
 - *Measured with invented data*, made directly in the database, because a million real uploads would take days. `scripts/load.py` can repeat it at any time.
@@ -1039,7 +1039,7 @@ is at port 8081, which is open only on the server itself. From elsewhere it is r
 - The website runs in 2 processes (`DMS_WEB_PROCESSES`, `apps/web/start.mjs`).
 - The S3 service gets `init`. Its health check left a dead process behind every 5 seconds, until after some days no new one could have started.
 
-## ADR-047: Changing versions and going back — Proposed
+## ADR-047: Changing versions and going back — Accepted (owner, 2026-12-26)
 **Decision.** Every version of the DMS works with the database of the next one. So going back means starting the previous programs again, and nothing is lost.
 - *Changes of the database only add.* What the previous version still uses is removed one version later. If that is impossible, the version says so in
   `docs/STATUS.md`, and going back then needs the backup.
@@ -1053,3 +1053,24 @@ is at port 8081, which is open only on the server itself. From elsewhere it is r
 - Changes that remove something from the database need two versions.
 - OpenCloud 9.3.0 (the free "rolling" line) reads our data and passes all checks, and going back to 9.1.2 works. So the date in April 2027, when the production line needs
   a subscription, does not lock us in. The pin stays at 9.1.2 (ADR-001).
+
+## ADR-048: A real server — Proposed
+**Decision.** Production is the same stack as in development, on one server with Docker Compose, with `deployments/production/compose.yaml` on top. `scripts/production.sh` does
+the work, `docs/PRODUCTION.md` is the guide.
+- *HTTPS*: one certificate for the domain and all names below it. It comes from Let's Encrypt over the DNS of the domain (the program lego), or somebody brings it. Caddy could get one for each
+  name without DNS, but then the names of all customers are in public lists.
+- *Images* are built by GitHub when a version is tagged, only if CI is green, checked again and stored in the registry of GitHub, with lists of all parts in the release. The server gets scripts
+  from the tag and images from the registry. Nothing is built on it.
+- *Passwords stay in files* that only root can read: `.env`, `.env.dns`, `.tenants`, `.https`. They are in the backup, which is encrypted for a key that is not on the server. A secret manager would need
+  a password of its own on the same server, so it protects from little here; with several servers this must be decided again.
+- *Documents stay on the disks of the server*, behind the S3 service of the stack. Only the backups go to a provider. With storage at a provider, each organization would need its own bucket and account
+  there, which every provider makes in another way, and every page of a document would cross the internet. OpenCloud needs only an address and a key, so it can be done later.
+- *Work that is repeated* is started by systemd: backups, certificate, storage for new organizations, the start after a reboot.
+- *The administration* can be closed to strangers with `DMS_OPERATOR_NETWORKS`. Keycloak's own administration is only on the server itself.
+- *Only the proxy says who a visitor is.* Another proxy in front is only believed if it is named in `DMS_TRUSTED_PROXIES`.
+- *Tests refuse to run on a real server*, and deleting everything needs the name of the domain.
+**Why.** ADR-046: one server carries the goal, and one person can understand it. The setup that is tested on every change is the one that runs.
+**Consequence.**
+- If the server is dead, everybody waits for the restore. Two servers at once would need another way for PostgreSQL, storage and OpenCloud.
+- Worker, platform and Keycloak can reach the internet, because the mail server is there. Before, only the proxy and freshclam could. The programs that open files of strangers still cannot.
+- `scripts/production-test.py` rehearses all of the guide in CI: certificate from a test authority, mail server with a password, timers, update and back, reboot, restore on an empty server.

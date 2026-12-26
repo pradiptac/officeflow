@@ -148,6 +148,7 @@ type Platform struct {
 	Limits       limit.Rates
 	LoginEvents  string // where Keycloak counts logins; empty: nobody watches failed ones
 	Certificates string // folder with those of all programs; empty: nobody watches when they end
+	Website      string // folder with the certificate for browsers; empty: nobody watches when it ends
 	TLS          *tls.Config
 }
 
@@ -167,7 +168,7 @@ func LoadPlatform() (Platform, error) {
 	if r.value("DMS_KEYCLOAK_METRICS_URL") != "" {
 		c.LoginEvents = r.url("DMS_KEYCLOAK_METRICS_URL", "http", "https")
 	}
-	c.Certificates = r.value("DMS_CERTIFICATES")
+	c.Certificates, c.Website = r.value("DMS_CERTIFICATES"), r.value("DMS_WEBSITE_CERTIFICATE")
 	c.TLS = r.certificate(c.ListenAddr, c.Metrics)
 	return c, errors.Join(r.errs...)
 }

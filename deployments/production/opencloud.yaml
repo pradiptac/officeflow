@@ -1,0 +1,6 @@
+# Added to deployments/opencloud/compose.yaml on a real server: OpenCloud asks Keycloak at its public address, whose
+# certificate can be from an authority of the company.
+services:
+  opencloud:
+    environment: { SSL_CERT_DIR: "/certificates/ca:/authorities" }
+    volumes: ["../../.https/authorities:/authorities:ro"]

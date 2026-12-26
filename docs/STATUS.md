@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** M11, hardening and production release (`docs/milestones/M11-hardening.md`), in five parts: A, backup and restore, B, monitoring and alerts, C, protection against misuse, and D, load tests and changing versions, are done; E, the production setup, is next
+**Current milestone:** M11, hardening and production release (`docs/milestones/M11-hardening.md`), in five parts: A, backup and restore, B, monitoring and alerts, C, protection against misuse, and D, load tests and changing versions, are done; E, the production setup, is built and waits for the owner: the list “Before the first customer” in `docs/PRODUCTION.md`
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
@@ -188,7 +188,7 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 - `tenantctl after-restore` ends sessions, destroys again what was destroyed after the backup, and has files and search checked.
 - The pages "Health" and "Overview" say when there is no fresh backup. In development there is none, so they always do.
 - **Servers from before need the role `dms_backup` before the migration** (`deployments/postgres/init.sh`; in development `make dev` does it).
-- The backup lifetime is 90 days. The server needs `DMS_BACKUP_DAYS=90` (part E).
+- The backup lifetime is 90 days. `scripts/production.sh setup` writes `DMS_BACKUP_DAYS=90`.
 
 ## Done in M11, part B
 - Emails to operators about everything that is wrong (ADR-039): `internal/alerts`, run by `cmd/platform`. **It needs `DMS_SMTP_…` now**, like the worker.
@@ -229,11 +229,20 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 - Changing versions and going back (ADR-047): `scripts/upgrade.py`, `scripts/files.sh opencloud`, job `upgrade` in CI; how to do it: `docs/UPDATE.md`.
 - **From now on every migration must suit the previous version of the programs too.** When there are releases, their tags (`v…`) are what CI updates from.
 
+## Done in M11, part E
+- A real server (ADR-048): `scripts/production.sh`, `deployments/production`, guide in `docs/PRODUCTION.md`. `.env` has the settings, and names the additional Compose file.
+- `scripts/production-test.py` (`make production-test`, job `production` in CI) rehearses the guide with an invented domain.
+- Versions: `docs/RELEASE.md`, `.github/workflows/release.yml`, `scripts/release.sh`. **No version was made yet.** The first one is the first run of that workflow.
+- `scripts/start.sh` is what `make dev` and a real server have in common. `scripts/dev-env.sh` is now `scripts/passwords.sh`.
+- The proxy: `deployments/proxy/sites` has what development and production have in common. It sends only one address in `X-Forwarded-For`.
+- A warning ten days before the certificate of the website ends: `website_certificate_ending`.
+- Tests and `make dev` refuse to run where `.env` has `DMS_DOMAIN`.
+
 ## Blockers
-- The owner must confirm the goals in `docs/BACKUP.md` and set up a watcher outside (`docs/MONITORING.md`) before production use.
+- For production the owner is needed: domain, server, mail server, place for backups, a watcher outside (`docs/MONITORING.md`), the goals in `docs/BACKUP.md`, the penetration test, a lawyer.
 
 ## Next smallest task
-M11 part E: production setup with HTTPS for browsers, images with versions from a registry, passwords in files, a real S3 provider, checklist, last documents.
+With the owner: make version 1.0.0 (`docs/RELEASE.md`), and set up a test server on a real domain with it. Then what the penetration test finds.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

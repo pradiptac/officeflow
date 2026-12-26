@@ -37,8 +37,12 @@ const (
 	diskFull                = 0.9
 )
 
-// certificatesEnd is how long before the end of a certificate the warning begins.
-var certificatesEnd = 30 * 24 * time.Hour
+// certificatesEnd is how long before the end of a certificate the warning begins. That of the website is renewed
+// by itself, when a third of its time is left; so there is only something wrong later than that.
+var certificatesEnd, websiteEnds = 30 * 24 * time.Hour, 10 * 24 * time.Hour
+
+// Certificates are the folders with those that must not end. Nobody watches an empty one.
+type Certificates struct{ Programs, Website string }
 
 // urgent kinds are told at once, the others at most once a day.
 var urgent = append(slices.Clone(tenants.WarningKinds), "upload_waiting", "upload_failed", "storage_finding", "workflow_stuck", "email_waiting", "search_late")
@@ -56,7 +60,7 @@ type Watcher struct {
 	server       mailer.Server
 	base         *url.URL
 	logins       *keycloak.Failures // nil: unknown
-	certificates string             // folder with those of all programs; empty: nobody watches when they end
+	certificates Certificates
 	log          *slog.Logger
 	begun        time.Time
 	looked       atomic.Int64 // when it worked last, in seconds
@@ -66,7 +70,7 @@ type Watcher struct {
 
 // NewWatcher needs a database connection with the role dms_platform. base is the address of
 // the DMS; that of the website for operators is made of it.
-func NewWatcher(db *postgres.DB, server mailer.Server, base *url.URL, logins *keycloak.Failures, certificates string, log *slog.Logger) *Watcher {
+func NewWatcher(db *postgres.DB, server mailer.Server, base *url.URL, logins *keycloak.Failures, certificates Certificates, log *slog.Logger) *Watcher {
 	return &Watcher{db: db, server: server, base: base, logins: logins, certificates: certificates, log: log, begun: time.Now()}
 }
 
@@ -129,9 +133,7 @@ func (w *Watcher) Look(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if ending, found := w.ending(ctx); found {
-			all = append(all, ending)
-		}
+		all = append(all, w.ending(ctx)...)
 		if err := note(ctx, tx, all); err != nil {
 			return err
 		}
@@ -167,16 +169,24 @@ func (w *Watcher) reached(ctx context.Context, err error) {
 }
 
 // ending warns a month before a certificate of our programs ends: then nothing works any more.
-func (w *Watcher) ending(ctx context.Context) (finding, bool) {
-	if w.certificates == "" {
-		return finding{}, false
+// Without that of the website, browsers let nobody in.
+func (w *Watcher) ending(ctx context.Context) []finding {
+	var all []finding
+	for _, c := range []struct {
+		folder, kind string
+		before       time.Duration
+	}{{w.certificates.Programs, "certificates_ending", certificatesEnd}, {w.certificates.Website, "website_certificate_ending", websiteEnds}} {
+		if c.folder == "" {
+			continue
+		}
+		end, err := encrypt.FirstEnd(c.folder)
+		if err != nil {
+			w.log.WarnContext(ctx, "nobody knows when a certificate ends", "kind", c.kind, "error", err)
+		} else if time.Until(end) < c.before {
+			all = append(all, finding{kind: c.kind, facts: map[string]any{"ends_on": end.UTC().Format(time.DateOnly)}})
+		}
 	}
-	end, err := encrypt.FirstEnd(w.certificates)
-	if err != nil {
-		w.log.WarnContext(ctx, "nobody knows when the certificates end", "error", err)
-		return finding{}, false
-	}
-	return finding{kind: "certificates_ending", facts: map[string]any{"ends_on": end.UTC().Format(time.DateOnly)}}, time.Until(end) < certificatesEnd
+	return all
 }
 
 // find lists everything that is wrong at the moment.

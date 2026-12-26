@@ -282,10 +282,16 @@ sequenceDiagram
 | Keycloak, OpenCloud or the mail server down while an organization is set up | it stays closed, the operator sees why, and the step is tried again | tested, `TestSetupStepByStep` |
 | Everything is lost | restore from backup, destroy again what was destroyed later, compare all files (ADR-038, `docs/BACKUP.md`) | tested, `make drill` |
 | Something is wrong for more than two minutes | operators get an email; if the server is down, a watcher outside notices it (ADR-039, `docs/MONITORING.md`) | tested, `TestUrgent`, `make test-monitoring` |
+| The certificate for browsers is not renewed | operators are told ten days before the end (ADR-048) | tested, `TestCertificatesEnd` |
 | A new version does not work | the previous one runs with the database as it is, nothing is lost (ADR-047, `docs/UPDATE.md`) | tested, `make upgrade` |
 | A process of the website ends | another one is started; the others go on | tested by hand |
 | Far too many people at once | pages get slow, none fails (ADR-046, `docs/LOAD.md`) | tested, `make load` |
 | A backup fails | the old ones stay, and the page “Health” warns after a day | tested, `TestFailedBackupChangesNothing`, `TestHealth` |
+
+## A real server
+
+The same stack with `deployments/production/compose.yaml` on top (ADR-048): the proxy has the ports 80 and 443 and a certificate for the domain and all names below it, images come from a
+registry, there is a real mail server, and systemd starts what is repeated. `scripts/production.sh` does the work; `docs/PRODUCTION.md` is the guide.
 
 ## Design of the website
 
@@ -301,10 +307,10 @@ sequenceDiagram
 |---|---|
 | `services/dms/` | Go API, workers, migrations, OpenAPI |
 | `apps/web/` | Next.js frontend |
-| `compose.yaml` | development stack |
-| `deployments/` | images, including the OpenCloud build without its web UI, service settings, the file platform of one tenant (`opencloud/compose.yaml`), backups (`backup/compose.yaml`) and charts (`monitoring/compose.yaml`) |
+| `compose.yaml` | the whole stack, with the settings for development |
+| `deployments/` | images, including the OpenCloud build without its web UI, service settings, the file platform of one tenant (`opencloud/compose.yaml`), backups (`backup/compose.yaml`) charts (`monitoring/compose.yaml`) and what is different on a real server (`production/`) |
 | `poc/` | M0 proofs; never used in production |
-| `scripts/` | development stack, backups, system test, restore drill, test of the charts, licence policy |
+| `scripts/` | development stack, real server, versions, backups, all tests of the running stack, licence policy |
 
 The OpenCloud source is not in this repository. The image build fetches the pinned
 commit (ADR-001, ADR-012). If a patch is ever needed, it goes into

@@ -1,0 +1,15 @@
+[Unit]
+Description=DMS: start everything after the server was started
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@FOLDER@
+ExecStart=@FOLDER@/scripts/production.sh start
+RemainAfterExit=yes
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=multi-user.target

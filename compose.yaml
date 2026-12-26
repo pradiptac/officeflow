@@ -1,4 +1,5 @@
-# Development stack. Start it with: make dev
+# The whole stack, with the settings for development. Start it with: make dev
+# A real server adds deployments/production/compose.yaml (docs/PRODUCTION.md).
 # Only the proxy is reachable, and only from this computer: http://localhost:8080
 # Every tenant has its own OpenCloud, started by scripts/files.sh.
 # All connections between the programs are encrypted (ADR-043): names that end in -tls are tunnels
@@ -11,8 +12,8 @@ x-trust: &trust
   SSL_CERT_DIR: /certificates/ca
 
 x-login: &login
-  DMS_BASE_URL: http://localhost:8080
-  DMS_REALMS_URL: http://auth.localhost:8080/realms
+  DMS_BASE_URL: ${DMS_BASE_URL:-http://localhost:8080}
+  DMS_REALMS_URL: ${DMS_AUTH_URL:-http://auth.localhost:8080}/realms
   DMS_KEYCLOAK_URL: https://keycloak:8443
   DMS_SECRET: ${DMS_SECRET:?run make dev}
   DMS_SECRET_PREVIOUS: ${DMS_SECRET_PREVIOUS:-}
@@ -25,9 +26,11 @@ x-files: &files
   DMS_STAGING_SECRET_KEY: ${STAGING_SECRET_KEY:?run make dev}
 
 x-mail: &mail
-  DMS_SMTP_HOST: mail
-  DMS_SMTP_PORT: "1025"
-  DMS_SMTP_FROM: dms@localhost.example
+  DMS_SMTP_HOST: ${DMS_SMTP_HOST:-mail}
+  DMS_SMTP_PORT: "${DMS_SMTP_PORT:-1025}"
+  DMS_SMTP_FROM: ${DMS_SMTP_FROM:-dms@localhost.example}
+  DMS_SMTP_USER: ${DMS_SMTP_USER:-}
+  DMS_SMTP_PASSWORD: ${DMS_SMTP_PASSWORD:-}
 
 # Numbers for deployments/monitoring. Without the token nobody gets them.
 x-metrics: &metrics
@@ -41,8 +44,8 @@ x-hardened: &hardened
 
 x-tunnel: &tunnel
   <<: *hardened
-  image: dms:dev
-  pull_policy: never
+  image: ${DMS_IMAGES:-}dms:${DMS_VERSION:-dev}
+  pull_policy: ${DMS_PULL:-never}
   environment: { DMS_TLS_FILE: /certificates/tls.pem }
   depends_on: { certificates: { condition: service_completed_successfully } }
 
@@ -50,8 +53,8 @@ services:
   # Makes the certificates that are missing, before the others start. Only it sees the key of the authority.
   certificates:
     <<: *hardened
-    image: dms:dev # built by the api service
-    pull_policy: never
+    image: ${DMS_IMAGES:-}dms:${DMS_VERSION:-dev} # built by the api service
+    pull_policy: ${DMS_PULL:-never}
     restart: "no"
     user: "0:0"
     cap_add: [CHOWN] # each key belongs to the user of its program
@@ -72,7 +75,7 @@ services:
       mail:
       login: { aliases: [auth.localhost] } # OpenCloud must find the issuer under its public name
     volumes:
-      - ./deployments/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deployments/proxy:/etc/caddy:ro
       - { type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: trust } }
     tmpfs: [/data, /config]
     depends_on: { api: { condition: service_started }, web: { condition: service_started }, platform: { condition: service_started }, platform-web: { condition: service_started } }
@@ -80,7 +83,7 @@ services:
 
   web:
     <<: *hardened
-    image: dms-web:dev
+    image: ${DMS_IMAGES:-}dms-web:${DMS_VERSION:-dev}
     build: { context: apps/web, dockerfile: ../../deployments/docker/web.Dockerfile }
     environment: { DMS_API_URL: "https://api:8443", DMS_WEB_PROCESSES: "${DMS_WEB_PROCESSES:-2}", NODE_EXTRA_CA_CERTS: /certificates/ca/ca.pem, HOSTNAME: localhost, NODE_OPTIONS: --dns-result-order=ipv4first } # with 127.0.0.1 as its name Next.js takes itself for another server
     network_mode: service:web-tls
@@ -90,7 +93,7 @@ services:
 
   api:
     <<: *hardened
-    image: dms:dev
+    image: ${DMS_IMAGES:-}dms:${DMS_VERSION:-dev}
     build: { context: services/dms, dockerfile: ../../deployments/docker/dms.Dockerfile }
     environment:
       <<: [*login, *files, *metrics, *trust]
@@ -111,8 +114,8 @@ services:
   # a database role that cannot read the data of tenants.
   platform:
     <<: *hardened
-    image: dms:dev
-    pull_policy: never
+    image: ${DMS_IMAGES:-}dms:${DMS_VERSION:-dev}
+    pull_policy: ${DMS_PULL:-never}
     command: [/platform]
     environment:
       <<: [*mail, *metrics, *trust] # it sends the emails for operators
@@ -120,8 +123,8 @@ services:
       DMS_INTERNAL_ADDR: 127.0.0.1:8081
       DMS_TLS_FILE: /certificates/tls.pem
       DMS_CERTIFICATES: /issued/issued # it warns before they end
-      DMS_BASE_URL: http://localhost:8080
-      DMS_REALMS_URL: http://auth.localhost:8080/realms
+      DMS_BASE_URL: ${DMS_BASE_URL:-http://localhost:8080}
+      DMS_REALMS_URL: ${DMS_AUTH_URL:-http://auth.localhost:8080}/realms
       DMS_KEYCLOAK_URL: https://keycloak:8443
       DMS_KEYCLOAK_METRICS_URL: https://keycloak:9443/metrics
       DMS_PLATFORM_SECRET: ${DMS_PLATFORM_SECRET:?run make dev}
@@ -137,8 +140,8 @@ services:
 
   platform-web:
     <<: *hardened
-    image: dms-web:dev # built by the web service
-    pull_policy: never
+    image: ${DMS_IMAGES:-}dms-web:${DMS_VERSION:-dev} # built by the web service
+    pull_policy: ${DMS_PULL:-never}
     environment: { DMS_API_URL: "https://platform:8443", DMS_SITE: platform, NODE_EXTRA_CA_CERTS: /certificates/ca/ca.pem, HOSTNAME: localhost, NODE_OPTIONS: --dns-result-order=ipv4first } # with 127.0.0.1 as its name Next.js takes itself for another server
     network_mode: service:platform-web-tls
     volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: trust } }]
@@ -149,8 +152,8 @@ services:
   # for workflows, sends emails and keeps the search index up to date.
   worker:
     <<: *hardened
-    image: dms:dev
-    pull_policy: never
+    image: ${DMS_IMAGES:-}dms:${DMS_VERSION:-dev}
+    pull_policy: ${DMS_PULL:-never}
     command: [/worker]
     mem_limit: 3g # a hostile PDF can need more than one
     memswap_limit: 3g
@@ -160,8 +163,8 @@ services:
       DMS_DESTRUCTION_SECRET: ${DMS_DESTRUCTION_SECRET:?run make dev} # the API must not have it
       DMS_DESTRUCTION_SECRET_PREVIOUS: ${DMS_DESTRUCTION_SECRET_PREVIOUS:-}
       DMS_BACKUP_DAYS: ${DMS_BACKUP_DAYS:-} # empty: certificates say that it is not known
-      DMS_BASE_URL: http://localhost:8080
-      DMS_REALMS_URL: http://auth.localhost:8080/realms
+      DMS_BASE_URL: ${DMS_BASE_URL:-http://localhost:8080}
+      DMS_REALMS_URL: ${DMS_AUTH_URL:-http://auth.localhost:8080}/realms
       DMS_KEYCLOAK_URL: https://keycloak:8443
       DMS_WORKER_DATABASE_URL: postgres://dms_worker:${DMS_WORKER_PASSWORD:?run make dev}@postgres:5432/dms?sslmode=verify-full
       DMS_INTERNAL_ADDR: 127.0.0.1:8081 # clamav and the reader have no business there
@@ -202,7 +205,7 @@ services:
   # worker, keeps nothing and has limits for everything.
   reader:
     <<: *hardened
-    image: dms-reader:dev
+    image: ${DMS_IMAGES:-}dms-reader:${DMS_VERSION:-dev}
     build: { context: deployments/reader, dockerfile: ../docker/reader.Dockerfile }
     network_mode: service:reader-tls
     tmpfs: ["/tmp:size=1g,mode=1777"]
@@ -217,8 +220,8 @@ services:
 
   migrate:
     <<: *hardened
-    image: dms:dev # built by the api service
-    pull_policy: never
+    image: ${DMS_IMAGES:-}dms:${DMS_VERSION:-dev} # built by the api service
+    pull_policy: ${DMS_PULL:-never}
     restart: "no"
     command: [/migrate]
     environment:
@@ -231,8 +234,8 @@ services:
   # The operator tool: docker compose run --rm tenantctl list
   tenantctl:
     <<: *hardened
-    image: dms:dev
-    pull_policy: never
+    image: ${DMS_IMAGES:-}dms:${DMS_VERSION:-dev}
+    pull_policy: ${DMS_PULL:-never}
     restart: "no"
     profiles: [tools]
     entrypoint: [/tenantctl]
@@ -257,8 +260,8 @@ services:
   # powerful passwords as tenantctl, so it is in no network from which requests come.
   provisioner:
     <<: *hardened
-    image: dms:dev
-    pull_policy: never
+    image: ${DMS_IMAGES:-}dms:${DMS_VERSION:-dev}
+    pull_policy: ${DMS_PULL:-never}
     command: [/provisioner]
     environment:
       <<: [*login, *mail, *trust]
@@ -341,7 +344,7 @@ services:
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak?sslmode=verify-full&sslrootcert=/certificates/ca/ca.pem
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
-      KC_HOSTNAME: http://auth.localhost:8080
+      KC_HOSTNAME: ${DMS_AUTH_URL:-http://auth.localhost:8080}
       KC_HOSTNAME_ADMIN: http://localhost:8081 # the proxy lets nobody in at the public address
       KC_HTTP_ENABLED: "true" # only the tunnel reaches it
       KC_HTTP_HOST: 127.0.0.1
@@ -432,13 +435,13 @@ services:
 
   # Only builds the image. Each tenant has its own OpenCloud: deployments/opencloud/compose.yaml
   opencloud-image:
-    image: dms-opencloud:${OPENCLOUD_VERSION:-9.1.2}
+    image: ${DMS_IMAGES:-}dms-opencloud:${OPENCLOUD_VERSION:-9.1.2}
     build: { context: deployments/opencloud, dockerfile: ../docker/opencloud.Dockerfile, args: [OPENCLOUD_VERSION, OPENCLOUD_COMMIT] } # without them the ones in the file count
     profiles: [images]
 
   # Only builds the image: deployments/backup/compose.yaml
   backup-image:
-    image: dms-backup:dev
+    image: ${DMS_IMAGES:-}dms-backup:${DMS_VERSION:-dev}
     build: { context: services/dms, dockerfile: ../../deployments/docker/dms.Dockerfile, target: backup }
     profiles: [images]
 

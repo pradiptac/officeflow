@@ -1,0 +1,10 @@
+[Unit]
+Description=DMS: start the storage of new organizations
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@FOLDER@
+ExecStart=/usr/bin/flock --nonblock --conflict-exit-code 0 /run/lock/dms @FOLDER@/scripts/files.sh pending

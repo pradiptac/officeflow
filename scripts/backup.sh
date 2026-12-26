@@ -4,7 +4,7 @@
 #   backup.sh store                 development only: keep the backups on this computer
 #   backup.sh run                   make a backup and remove old ones; at least once a day
 #   backup.sh note                  store which documents were destroyed; every few minutes
-#   backup.sh list                  all backups
+#   backup.sh list [FILE]           all backups; FILE has the keys, where there is no .env
 #   backup.sh check [all]           whether nothing is missing; all: read everything and compare it
 #   backup.sh restore FILE [ID]     restore the newest backup, or this one, on an empty computer
 set -eu
@@ -33,6 +33,11 @@ volumes() { # the options that show the program the OpenCloud of every tenant; "
   done
 }
 
+# Without .env the tag of the repository says which images belong to these scripts.
+if [ ! -e .env ] && version=$(git describe --tags --exact-match 2> /dev/null); then
+  export DMS_VERSION="${version#v}"
+fi
+
 case "${1:-}" in
 keys)
   file=${2:?the file for the keys that must be kept elsewhere}
@@ -45,7 +50,7 @@ keys)
   {
     echo "# With this file everybody can read the backups, and without it nobody can. Keep it in two"
     echo "# safe places outside of the server, and never on it."
-    grep -E '^DMS_BACKUP_(URL|ACCESS_KEY|SECRET_KEY)=' .env
+    grep -E '^DMS_(BACKUP_(URL|ACCESS_KEY|SECRET_KEY)|IMAGES|PULL)=' .env
     echo "$keys" | sed '1,/^$/d'
   } > "$file"
   echo "$keys" | sed '/^$/,$d' >> .env
@@ -61,11 +66,11 @@ store)
   ;;
 run)
   options=$(volumes ro)
-  # shellcheck disable=SC2086 # several arguments
-  tar -cf - .env .tenants | program .env -- run --rm -T $options backup run
+  # shellcheck disable=SC2046,SC2086 # several arguments
+  tar -cf - .env .tenants $(ls -d .env.dns .https 2> /dev/null || true) | program .env -- run --rm -T $options backup run
   ;;
 note) program .env -- run --rm -T backup note ;;
-list) program .env -- run --rm -T reader list ;;
+list) program "${2:-.env}" -- run --rm -T reader list ;;
 check) program .env -- run --rm -T reader check ${2:+all} ;;
 restore)
   recovery=${2:?the file with the keys}
@@ -78,6 +83,11 @@ restore)
   trap 'rm -f "$secrets"' EXIT
   program "$recovery" -- run --rm -T reader secrets "$id" > "$secrets"
   tar -xf "$secrets" .env .tenants
+  tar -xf "$secrets" --exclude .env --exclude .tenants # on a real server also the certificate for browsers
+  if [ -n "$(setting DMS_DOMAIN)" ] && [ -n "${DMS_VERSION:-}" ]; then # it can be newer than the backup
+    { grep -v '^DMS_VERSION=' .env; echo "DMS_VERSION=$DMS_VERSION"; } > .env.part
+    mv .env.part .env
+  fi
   docker compose up --wait postgres s3 keycloak-tls # the last one only for its network, which each OpenCloud needs
   scripts/files.sh prepare
   options=$(volumes)

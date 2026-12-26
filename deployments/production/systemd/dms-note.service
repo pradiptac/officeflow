@@ -1,0 +1,10 @@
+[Unit]
+Description=DMS: store the list of destroyed documents and the seals of the logs
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@FOLDER@
+ExecStart=@FOLDER@/scripts/backup.sh note

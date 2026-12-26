@@ -325,7 +325,7 @@ func waiting(ctx context.Context, tx pgx.Tx) ([]Queue, error) {
 
 // WarningKinds lists what can be wrong with the platform itself, apart from the problems of single
 // tenants. The website and package alerts have words for each.
-var WarningKinds = []string{"program_silent", "program_degraded", "many_errors", "slow", "disk_full", "backup_late", "list_late", "log_changed", "log_late", "certificates_ending", "failed_logins", "refused_links"}
+var WarningKinds = []string{"program_silent", "program_degraded", "many_errors", "slow", "disk_full", "backup_late", "list_late", "log_changed", "log_late", "certificates_ending", "website_certificate_ending", "failed_logins", "refused_links"}
 
 // Warning is one of them that was there a moment ago.
 type Warning struct {
