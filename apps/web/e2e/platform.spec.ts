@@ -136,7 +136,8 @@ test("an operator suspends an organization, lets it in again, and creates anothe
   await expect(page.getByText(`do not follow the plan Plan ${run}`)).toBeVisible();
   await expect(page.getByLabel("Keep its present limits")).toBeChecked();
   await openTab(page, "Overview");
-  await expect(row(page, `New ${run}`)).toContainText("The subscription has ended: 31 Jan 2020");
+  // Its places are all taken as well, which is another notice as soon as somebody has counted.
+  await expect(row(page, `New ${run}`).filter({ hasText: "The subscription has ended: 31 Jan 2020" })).toBeVisible();
 
   // The program for setting up measures about once a minute.
   await openTab(page, "Usage");
