@@ -48,6 +48,20 @@ jobs:
         with: { persist-credentials: false, fetch-depth: 0 }
       - run: make secrets lint-files test-scripts
 
+  # From an older version to this one and back, with documents in it (docs/UPDATE.md).
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { PREVIOUS: 9.1.1, PREVIOUS_COMMIT: 437c311a55cab2111226904ef559a7ffcb78a43d }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - run: scripts/upgrade.py dms --yes
+      - run: OPENCLOUD_VERSION=$PREVIOUS OPENCLOUD_COMMIT=$PREVIOUS_COMMIT docker compose --profile images build opencloud-image
+      - run: scripts/upgrade.py opencloud "$PREVIOUS" 9.1.2 --yes
+      - if: failure()
+        run: docker compose ps --all; docker compose logs --tail 40; for c in $(docker ps -aq --filter name=dms-files-); do docker logs --tail 40 $c; done
+
   # A clean clone, started with the same command a developer uses.
   stack:
     runs-on: ubuntu-24.04

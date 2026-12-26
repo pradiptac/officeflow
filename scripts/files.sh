@@ -6,6 +6,8 @@
 #   files.sh pending                     start the storage of tenants ordered on the website
 #   files.sh prepare                     make empty buckets and volumes for all, for a restore
 #   files.sh keys                        new S3 keys for all tenants; can be repeated
+#   files.sh opencloud SLUG VERSION      another version of OpenCloud for one tenant, after a copy of its data;
+#                                        VERSION can be "pinned" (the one of all others) or "copy" (back to that copy)
 #   files.sh start | stop | restart | delete  all of them
 set -eu
 cd "$(dirname "$0")/.."
@@ -34,6 +36,12 @@ bucket() { # name, key: a bucket with a user of its own, who can use no other bu
       versitygw admin create-user -a "$BUCKET" -s "$S3_SECRET_KEY" -r user
     fi
     versitygw admin list-buckets | grep -q "^$BUCKET " || versitygw admin create-bucket --bucket "$BUCKET" --owner "$BUCKET"' > /dev/null
+}
+
+copies() { # tenant, command: runs it where the data of its OpenCloud and the copy of it are
+  tenant=$1; shift
+  docker run --rm --network none --user 0 --entrypoint "" -v "dms-files-${tenant}_config:/config" -v "dms-files-${tenant}_data:/data" \
+    -v "dms-files-${tenant}_config-before:/config-before" -v "dms-files-${tenant}_data-before:/data-before" dms-opencloud:9.1.2 "$@"
 }
 
 certificate() { docker compose run --rm -T certificates /certify "opencloud-$1=1000"; } # tenant
@@ -69,10 +77,28 @@ keys)
   for file in "$keys"/*.env; do
     [ -e "$file" ] || continue
     tenant=$(basename "$file" .env)
-    (umask 077; echo "S3_SECRET_KEY=k$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')" > "$file.new")
+    (umask 077; { grep -v '^S3_SECRET_KEY=' "$file" || true; echo "S3_SECRET_KEY=k$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"; } > "$file.new")
     mv "$file.new" "$file"
     storage "$tenant"
   done
+  ;;
+opencloud) # Uploads wait meanwhile, and are stored afterwards.
+  file="$keys/$2.env"
+  [ -e "$file" ] || { echo "There is no tenant $2 here." >&2; exit 1; }
+  now=$(sed -n 's/^OPENCLOUD_VERSION=//p' "$file")
+  version=$3
+  [ "$version" != copy ] || version=$(copies "$2" cat /data-before/.version)
+  [ -n "$version" ] || { echo "There is no copy." >&2; exit 1; }
+  [ "$version" = pinned ] || docker image inspect "dms-opencloud:$version" > /dev/null
+  platform "$2" stop
+  if [ "$3" = copy ]; then
+    copies "$2" sh -euc 'for v in config data; do find /$v -mindepth 1 -delete; cp -a /$v-before/. /$v/; done; rm -f /data/.version'
+  else
+    copies "$2" sh -euc 'for v in config data; do find /$v-before -mindepth 1 -delete; cp -a /$v/. /$v-before/; done; echo "$0" > /data-before/.version' "${now:-pinned}"
+  fi
+  (umask 077; { grep -v '^OPENCLOUD_VERSION=' "$file"; [ "$version" = pinned ] || echo "OPENCLOUD_VERSION=$version"; } > "$file.new")
+  mv "$file.new" "$file"
+  platform "$2" up --detach --wait --wait-timeout 300
   ;;
 restart) all up --detach --wait --wait-timeout 120 --force-recreate ;;
 start)
@@ -82,7 +108,8 @@ start)
 stop) all down ;;
 delete)
   all down --volumes
+  docker volume ls -q --filter name=^dms-files- | xargs -r docker volume rm > /dev/null # copies of files.sh opencloud
   rm -rf "$keys"
   ;;
-*) sed -n '2,9p' "$0"; exit 1 ;;
+*) sed -n '2,11p' "$0"; exit 1 ;;
 esac

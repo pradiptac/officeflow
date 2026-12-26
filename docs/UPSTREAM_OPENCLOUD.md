@@ -105,6 +105,8 @@ UI, leave `services/web/assets/core` empty except for `.keep` before `go build`
    the adapter must tolerate change and be backed by reconciliation.
 8. **Upgrades.** Per-version guides at docs.opencloud.eu. 7.2 to 9.1 needs
    manual steps; Redis cache/store support was removed in 9.x. Not rehearsed.
+   Rehearsed on 2026-12-26 with `scripts/upgrade.py`, `decomposeds3` and the settings of the DMS: 9.1.1 to 9.1.2 and 9.1.2 to 9.3.0 (reva v3), each back and
+   forward again on the same data, without manual steps. 9.3.0 also passes `make contract`. No setting that the DMS uses was renamed between 9.1.2 and 9.3.0.
 9. **Office.** The `collaboration` service supports Collabora, ONLYOFFICE and
    Microsoft over WOPI, off by default. Not tested.
 10. **Google Drive / MEGA.** Not investigated. Separate feasibility task.

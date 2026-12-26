@@ -282,6 +282,9 @@ sequenceDiagram
 | Keycloak, OpenCloud or the mail server down while an organization is set up | it stays closed, the operator sees why, and the step is tried again | tested, `TestSetupStepByStep` |
 | Everything is lost | restore from backup, destroy again what was destroyed later, compare all files (ADR-038, `docs/BACKUP.md`) | tested, `make drill` |
 | Something is wrong for more than two minutes | operators get an email; if the server is down, a watcher outside notices it (ADR-039, `docs/MONITORING.md`) | tested, `TestUrgent`, `make test-monitoring` |
+| A new version does not work | the previous one runs with the database as it is, nothing is lost (ADR-047, `docs/UPDATE.md`) | tested, `make upgrade` |
+| A process of the website ends | another one is started; the others go on | tested by hand |
+| Far too many people at once | pages get slow, none fails (ADR-046, `docs/LOAD.md`) | tested, `make load` |
 | A backup fails | the old ones stay, and the page “Health” warns after a day | tested, `TestFailedBackupChangesNothing`, `TestHealth` |
 
 ## Design of the website

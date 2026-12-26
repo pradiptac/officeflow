@@ -1038,3 +1038,18 @@ is at port 8081, which is open only on the server itself. From elsewhere it is r
 - PostgreSQL no longer compiles queries (`jit`), which took up to 3 seconds, and has 1 GB of cache (`DMS_POSTGRES_CACHE`).
 - The website runs in 2 processes (`DMS_WEB_PROCESSES`, `apps/web/start.mjs`).
 - The S3 service gets `init`. Its health check left a dead process behind every 5 seconds, until after some days no new one could have started.
+
+## ADR-047: Changing versions and going back — Proposed
+**Decision.** Every version of the DMS works with the database of the next one. So going back means starting the previous programs again, and nothing is lost.
+- *Changes of the database only add.* What the previous version still uses is removed one version later. If that is impossible, the version says so in
+  `docs/STATUS.md`, and going back then needs the backup.
+- *The database is never changed back.* The "Down" parts of the migrations are for development only.
+- *Each organization can have another version of OpenCloud*: `scripts/files.sh opencloud SLUG VERSION`. So one organization tries it first. Its data is copied before, on the same server.
+- *It is rehearsed, not assumed.* `scripts/upgrade.py` starts the old version, uses it, updates, goes back and updates again, and compares every document. CI does it with
+  every change: from the newest version with a tag, or until there is one from the last commit of part C, and with OpenCloud 9.1.1 and 9.1.2.
+**Why.** An update that cannot be undone is one that nobody dares to make, and then security updates wait. Restoring a backup instead would lose a day of work.
+**Consequence.**
+- The pages are away for about a minute during an update. Updates without that need two servers, which is not planned.
+- Changes that remove something from the database need two versions.
+- OpenCloud 9.3.0 (the free "rolling" line) reads our data and passes all checks, and going back to 9.1.2 works. So the date in April 2027, when the production line needs
+  a subscription, does not lock us in. The pin stays at 9.1.2 (ADR-001).

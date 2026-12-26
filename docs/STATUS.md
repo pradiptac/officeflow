@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** M11, hardening and production release (`docs/milestones/M11-hardening.md`), in five parts: A, backup and restore, B, monitoring and alerts, and C, protection against misuse, are done; D, load tests, is next
+**Current milestone:** M11, hardening and production release (`docs/milestones/M11-hardening.md`), in five parts: A, backup and restore, B, monitoring and alerts, C, protection against misuse, and D, load tests and changing versions, are done; E, the production setup, is next
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
@@ -221,11 +221,19 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 - **Servers from before**: addresses in the settings need `https`, `rediss` and `sslmode=verify-full`; after the update run `tenantctl sync`, otherwise nobody can sign in,
   and `tenantctl connect` with the `https` address for each organization. In development `make reset` and `make dev` is the simplest way.
 
+## Done in M11, part D
+- Load test (ADR-046): `scripts/load.py`, `services/dms/loadtest`, `make load`; results and what a server needs: `docs/LOAD.md`.
+- Lists look only where a person can have documents: `Scope.Sources` and `Newest` in `internal/access`. New lists of documents should use them.
+- Permissions for several things at once: `access.Scopes`, `access.Departments`, `access.Everything`.
+- New settings `DMS_WEB_PROCESSES` (2) and `DMS_POSTGRES_CACHE` (1GB). Migration 27 only adds an index.
+- Changing versions and going back (ADR-047): `scripts/upgrade.py`, `scripts/files.sh opencloud`, job `upgrade` in CI; how to do it: `docs/UPDATE.md`.
+- **From now on every migration must suit the previous version of the programs too.** When there are releases, their tags (`v…`) are what CI updates from.
+
 ## Blockers
 - The owner must confirm the goals in `docs/BACKUP.md` and set up a watcher outside (`docs/MONITORING.md`) before production use.
 
 ## Next smallest task
-M11 part D: load tests with many organizations and documents; changing versions and going back, also of OpenCloud.
+M11 part E: production setup with HTTPS for browsers, images with versions from a registry, passwords in files, a real S3 provider, checklist, last documents.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

@@ -15,7 +15,7 @@ The new design of the website (ADR-040) was made between part B and part C, beca
 | A | Backup and restore: encrypted, at another place, with a fixed lifetime; restore drill; runbook (ADR-038) | Done |
 | B | Monitoring: numbers about load, queues, errors, storage; dashboards; emails to operators about problems (ADR-039) | Done |
 | C | Protection against misuse: limits for requests, audit log that shows changes, copy of it outside, list of parts for each release, changing passwords, daily virus signatures, encrypted connections between the services, paper for the penetration test (ADR-041 to ADR-045) | Done |
-| D | Load tests with many organizations and documents; changing versions and going back, also of OpenCloud | |
+| D | Load tests with many organizations and documents; changing versions and going back, also of OpenCloud (ADR-046, ADR-047) | Done |
 | E | Production setup: certificates, images from a registry, passwords in files, real S3 provider, checklist, last documents | |
 
 ## Criteria for part A
@@ -97,3 +97,15 @@ The new design of the website (ADR-040) was made between part B and part C, beca
 - Nothing starts the backups in development. In production cron does it (part E).
 - One organization alone cannot be restored over the running one.
 - The program was tested with a small S3 server, not with a real provider (part E) and not with large amounts (part D).
+
+## Criteria for part D
+| Criterion | Evidence |
+|---|---|
+| With 100 organizations, 1 million documents and 300 people at once, 95 of 100 pages take less than 1 second and none fails | `make load`, `docs/LOAD.md` |
+| The faster lists show exactly what the rules allow | `TestAccessAgreesWithTheRules`, `TestLists`, `TestShares`, `TestWhatMustNotBeDestroyed` |
+| An error does not count as a fast page | `TestWhatCountsAsAPage` |
+| An update keeps documents, versions, trash, sessions and files on their way | `scripts/upgrade.py dms`, in CI |
+| The previous version works with the new database, and nothing from in between is lost | `scripts/upgrade.py dms`, in CI |
+| The same for OpenCloud, for one organization alone | `scripts/upgrade.py opencloud`, in CI |
+
+Not tested: 100 OpenClouds at once, backups of a million documents, days under load.

@@ -11,7 +11,7 @@ MONITORING := docker compose --env-file .env -f deployments/monitoring/compose.y
 IN_REPO := docker run --rm -v "$(CURDIR):/repo:ro" -w /repo
 WITH_DOCKER := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
 
-.PHONY: help dev storage tenants stop reset smoke contract e2e drill rotation monitoring monitoring-stop test-monitoring load check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
+.PHONY: help dev storage tenants stop reset smoke contract e2e drill upgrade rotation monitoring monitoring-stop test-monitoring load check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
 	vulnerabilities vulnerabilities-api vulnerabilities-web secrets scan-images licences sbom
 
 help: ## Show this list
@@ -64,6 +64,10 @@ e2e: ## Test the pages of the running stack in a real browser; needs Chrome or C
 
 drill: ## Delete all development data, after a question, and restore it from a backup
 	scripts/drill.py
+
+upgrade: ## Delete all development data, after a question, and rehearse an update, going back, and another OpenCloud
+	scripts/upgrade.py dms
+	scripts/upgrade.py opencloud 9.1.1 9.1.2
 
 rotation: ## Change all passwords, keys and certificates of the running stack, and test that nothing breaks
 	scripts/rotation.py
