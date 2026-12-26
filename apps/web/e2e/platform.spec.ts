@@ -149,9 +149,12 @@ test("an operator suspends an organization, lets it in again, and creates anothe
   expect((await saving).suggestedFilename()).toMatch(/^usage-\d{4}-\d\d\.csv$/);
   await page.getByRole("row").filter({ hasText: `New ${run}` }).getByRole("link").click();
   const chart = page.getByRole("group", { name: "Storage by day" });
-  await chart.focus();
-  await chart.press("Home");
-  await expect(page.getByText("0 bytes in 0 files, 2 people")).toBeVisible();
+  await expect(async () => { // the first time there was perhaps only one person
+    await page.reload();
+    await chart.focus();
+    await chart.press("Home");
+    await expect(page.getByText("0 bytes in 0 files, 2 people")).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 90_000 });
 
   await page.getByLabel("Name of the organization").fill(`Renamed ${run}`);
   await page.getByRole("button", { name: "Save name" }).click();
@@ -160,6 +163,9 @@ test("an operator suspends an organization, lets it in again, and creates anothe
   await openTab(page, "Health");
   await expect(page.getByRole("listitem").filter({ hasText: "prepares new organizations" })).toContainText("Works");
   await expect(page.getByRole("listitem").filter({ hasText: "Last backup" })).toContainText(/Missing|Too old|Fresh/);
+  await expect(page.getByRole("listitem").filter({ hasText: "If something goes wrong" })).toContainText("Works");
+  await expect(page.getByRole("listitem").filter({ hasText: "answers the people of all organizations" })).toContainText(/\d requests/);
+  await expect(page.getByRole("heading", { name: "Waiting work" })).toBeVisible();
 
   await openTab(page, "Log");
   await expect(row(page, "suspended an organization").first()).toContainText(`Company ${tenant}`);

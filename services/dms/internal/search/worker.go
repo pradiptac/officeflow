@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 )
 
@@ -80,7 +81,10 @@ func (w *Worker) Look(ctx context.Context) error {
 			return err
 		}
 		last = tenant
-		if err := w.write(ctx, tenant, ids); err != nil {
+		began := time.Now()
+		err = w.write(ctx, tenant, ids)
+		measure.Job(ctx, "search", began, err)
+		if err != nil {
 			return err
 		}
 	}

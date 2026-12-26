@@ -2,6 +2,7 @@ package tenants
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/pradiptac/officeflow/services/dms/internal/organization"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/platformlog"
 )
@@ -205,6 +207,7 @@ type Program struct {
 	Status   string          `json:"status"` // ok, degraded, unavailable, silent
 	Services map[string]bool `json:"services"`
 	SeenAt   *time.Time      `json:"seen_at"`
+	Measures measure.Recent  `json:"measures"` // of the last five minutes; zero if it is silent
 }
 
 // Problem is something that operators should look at.
@@ -218,9 +221,10 @@ type Problem struct {
 
 const mostProblems = 200
 
-func running(ctx context.Context, tx pgx.Tx) ([]Program, error) {
+// Running returns every copy, and programs of which there is none.
+func Running(ctx context.Context, tx pgx.Tx) ([]Program, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT wanted.name, coalesce(p.instance, ''), CASE WHEN p.seen_at > now() - interval '1 minute' THEN p.status ELSE 'silent' END, coalesce(p.services, '{}'), p.seen_at
+		SELECT wanted.name, coalesce(p.instance, ''), CASE WHEN p.seen_at > now() - interval '1 minute' THEN p.status ELSE 'silent' END, coalesce(p.services, '{}'), p.seen_at, CASE WHEN p.seen_at > now() - interval '1 minute' THEN p.measures ELSE '{}' END
 		FROM unnest(ARRAY['api', 'worker', 'provisioner', 'platform']) WITH ORDINALITY wanted (name, place) LEFT JOIN platform_programs p ON p.program = wanted.name
 		ORDER BY wanted.place, p.instance`)
 	if err != nil {
@@ -234,9 +238,12 @@ func (s *Service) health(w http.ResponseWriter, r *http.Request) error {
 	var programs []Program
 	problems, total := []Problem{}, 0
 	var backups Backups
+	var queues []Queue
+	var emails Emails
+	var warnings []Warning
 	err := s.db.InPlatform(ctx, func(tx pgx.Tx) error {
 		var err error
-		if programs, err = running(ctx, tx); err != nil {
+		if programs, err = Running(ctx, tx); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM platform_problems`).Scan(&total); err != nil {
@@ -249,13 +256,21 @@ func (s *Service) health(w http.ResponseWriter, r *http.Request) error {
 		if problems, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Problem]); err != nil {
 			return err
 		}
-		backups, err = lastBackup(ctx, tx)
-		return err
+		if backups, err = LastBackup(ctx, tx); err != nil {
+			return err
+		}
+		if queues, err = waiting(ctx, tx); err != nil {
+			return err
+		}
+		if warnings, err = open(ctx, tx); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM operators WHERE active), mailed_at, coalesce(looked_at > now() - interval '5 minutes', false) FROM platform_watch`).Scan(&emails.People, &emails.LastAt, &emails.Watching)
 	})
 	if err != nil {
 		return err
 	}
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"programs": programs, "problems": problems, "problems_total": total, "backups": backups})
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"programs": programs, "problems": problems, "problems_total": total, "backups": backups, "queues": queues, "warnings": warnings, "emails": emails})
 	return nil
 }
 
@@ -270,8 +285,50 @@ type Backups struct {
 	NoteLate bool       `json:"note_late"` // that is more than an hour ago
 }
 
-// lastBackup allows some time beyond the day and the hour, because a backup takes a while.
-func lastBackup(ctx context.Context, tx pgx.Tx) (b Backups, err error) {
+// Queue is work that is waiting, of all tenants together.
+type Queue struct {
+	Name    string     `json:"name"` // see provisioning.Queues
+	Waiting int64      `json:"waiting"`
+	Oldest  *time.Time `json:"oldest"`
+}
+
+func waiting(ctx context.Context, tx pgx.Tx) ([]Queue, error) {
+	rows, err := tx.Query(ctx, `SELECT queue, waiting, oldest FROM platform_queues ORDER BY queue`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Queue])
+}
+
+// WarningKinds lists what can be wrong with the platform itself, apart from the problems of single
+// tenants. The website and package alerts have words for each.
+var WarningKinds = []string{"program_silent", "program_degraded", "many_errors", "slow", "disk_full", "backup_late", "list_late", "failed_logins", "refused_links"}
+
+// Warning is one of them that was there a moment ago.
+type Warning struct {
+	Kind    string          `json:"kind"`
+	Program string          `json:"program"` // that it is about; empty: none
+	Facts   json.RawMessage `json:"facts"`
+	Since   time.Time       `json:"since"`
+}
+
+func open(ctx context.Context, tx pgx.Tx) ([]Warning, error) {
+	rows, err := tx.Query(ctx, `SELECT kind, program, facts, begun_at FROM platform_alerts WHERE ended_at IS NULL AND seen_at > now() - interval '2 minutes' AND tenant_id IS NULL ORDER BY begun_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Warning])
+}
+
+// Emails says whether operators learn about problems (package alerts).
+type Emails struct {
+	People   int64      `json:"people"` // who get them
+	LastAt   *time.Time `json:"last_at"`
+	Watching bool       `json:"watching"` // somebody looks for problems
+}
+
+// LastBackup allows some time beyond the day and the hour, because a backup takes a while.
+func LastBackup(ctx context.Context, tx pgx.Tx) (b Backups, err error) {
 	err = tx.QueryRow(ctx, `
 		SELECT b.begun_at, b.ended_at, coalesce(b.files, 0), coalesce(b.bytes, 0), coalesce(b.begun_at < now() - interval '27 hours', true), n.noted_at, coalesce(n.noted_at < now() - interval '70 minutes', true)
 		FROM (SELECT) one LEFT JOIN (SELECT * FROM backups ORDER BY begun_at DESC LIMIT 1) b ON true LEFT JOIN destruction_notes n ON true`).

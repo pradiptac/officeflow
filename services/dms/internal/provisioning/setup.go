@@ -254,13 +254,15 @@ func (s *Service) Waiting(ctx context.Context) ([]string, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// NoteProblems counts the problems of each tenant for the website of the operators.
+// NoteProblems counts the problems of each tenant, and what is waiting, for the website of the operators.
 func (s *Service) NoteProblems(ctx context.Context) error {
 	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		for _, stmt := range []string{
 			`LOCK TABLE platform_problems IN SHARE ROW EXCLUSIVE MODE`, // several provisioners
 			`DELETE FROM platform_problems`,
 			`INSERT INTO platform_problems (tenant_id, kind, count, since) SELECT tenant_id, kind, sum(number), min(since) FROM (` + problems + `) p GROUP BY tenant_id, kind`,
+			`INSERT INTO platform_queues (queue, waiting, oldest) ` + queues + `
+				ON CONFLICT (queue) DO UPDATE SET waiting = excluded.waiting, oldest = excluded.oldest`,
 			// Copies that have stopped without a word. The last one of a program stays, so that it is missed.
 			`DELETE FROM platform_programs p WHERE seen_at < now() - interval '1 hour' AND EXISTS (SELECT FROM platform_programs o WHERE o.program = p.program AND o.seen_at > p.seen_at)`,
 		} {

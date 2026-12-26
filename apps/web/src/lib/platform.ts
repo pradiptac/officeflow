@@ -31,16 +31,21 @@ export type UsedMonth = { tenant_id: string; slug: string; name: string; plans: 
 export type Notice = { tenant_id: string; tenant_name: string; kind: string; ends_on: string | null };
 export type Overview = {
   active: number; suspended: number; provisioning: number; stored: number; quota_gb: number; people: number;
-  notices: Notice[]; notices_total: number; problems: number; programs_down: number; backups_late: boolean;
+  notices: Notice[]; notices_total: number; problems: number; programs_down: number; backups_late: boolean; warnings: number;
 };
 
 export type Step = "login" | "storage" | "administrator" | "invitation";
 export type Setup = { todo: Step[]; stopped: boolean; problem: string; attempts: number; next_try_at: string; admin_email: string };
 
-export type Program = { name: string; instance: string; status: "ok" | "degraded" | "unavailable" | "silent"; services: Record<string, boolean>; seen_at: string | null };
+/** Of the last five minutes. */
+export type Measures = { requests: number; failed: number; slow: number; refused_links: number; failed_logins: number; disk_used: number };
+export type Program = { name: string; instance: string; status: "ok" | "degraded" | "unavailable" | "silent"; services: Record<string, boolean>; seen_at: string | null; measures: Measures };
 export type Trouble = { tenant_id: string; tenant_name: string; kind: string; count: number; since: string };
 export type Backups = { begun_at: string | null; ended_at: string | null; files: number; bytes: number; late: boolean; noted_at: string | null; note_late: boolean };
-export type Health = { programs: Program[]; problems: Trouble[]; problems_total: number; backups: Backups };
+export type Warning = { kind: string; program: string; facts: { count?: number; requests?: number; percent?: number; services?: string[] }; since: string };
+export type Queue = { name: string; waiting: number; oldest: string | null };
+export type Emails = { people: number; last_at: string | null; watching: boolean };
+export type Health = { programs: Program[]; problems: Trouble[]; problems_total: number; backups: Backups; warnings: Warning[]; queues: Queue[]; emails: Emails };
 
 export type PlatformEvent = {
   id: string;
@@ -197,7 +202,7 @@ export const programs: Record<string, { name: string; what: string }> = {
 export const programStates: Record<Program["status"], string> = { ok: "Works", degraded: "Works in part", unavailable: "Does not work", silent: "No sign of life" };
 
 const services: Record<string, string> = {
-  postgres: "database", valkey: "cache", staging: "place for uploads", solr: "search", clamav: "virus scanner", mail: "mail server", reader: "text reader", keycloak: "sign-in service",
+  postgres: "database", valkey: "cache", staging: "place for uploads", solr: "search", clamav: "virus scanner", mail: "mail server", reader: "text reader", keycloak: "sign-in service", alerts: "search for problems",
 };
 
 /** What a program cannot reach, in words. */
@@ -205,6 +210,58 @@ export function unreachable(p: Pick<Program, "services">): string {
   const names = Object.entries(p.services).filter(([, up]) => !up).map(([name]) => services[name] ?? name);
   return names.length === 0 ? "" : `Cannot reach: ${names.join(", ")}`;
 }
+
+/** What a program had to do in the last five minutes. */
+export function busy({ measures: m }: Pick<Program, "measures">): string {
+  if (m.requests === 0) {
+    return "";
+  }
+  const parts = [m.requests === 1 ? "1 request" : `${m.requests.toLocaleString("en")} requests`];
+  if (m.failed > 0) {
+    parts.push(m.failed === 1 ? "1 error" : `${m.failed.toLocaleString("en")} errors`);
+  }
+  if (m.slow > 0) {
+    parts.push(`${m.slow.toLocaleString("en")} slow`);
+  }
+  return `${parts.join(", ")} in the last five minutes`;
+}
+
+/** What can be wrong with the platform itself. Programs and backups have their own places on the page. */
+export const warnings: Record<string, ((w: Warning) => string) | null> = {
+  program_silent: null,
+  program_degraded: null,
+  many_errors: (w) => `${programs[w.program]?.name ?? w.program}: ${number(w.facts.count)} of ${number(w.facts.requests)} requests end with an error`,
+  slow: (w) => `${programs[w.program]?.name ?? w.program}: ${number(w.facts.count)} of ${number(w.facts.requests)} requests take longer than two seconds`,
+  disk_full: (w) => `The disk is almost full: ${number(w.facts.percent)} % of it is used`,
+  backup_late: null,
+  list_late: null,
+  failed_logins: (w) => `Many logins fail: ${number(w.facts.count)} in five minutes. Perhaps somebody tries out passwords.`,
+  refused_links: (w) => `Many requests with wrong links, passwords or codes: ${number(w.facts.count)} in five minutes. Perhaps somebody tries them out.`,
+};
+
+const number = (n = 0) => n.toLocaleString("en");
+
+/** The warnings that need words of their own. */
+export const ownWarnings = (all: Warning[]) => all.flatMap((w) => {
+  const words = w.kind in warnings ? warnings[w.kind] : () => w.kind;
+  return words ? [{ ...w, text: words(w) }] : [];
+});
+
+export const queues: Record<string, string> = {
+  uploads: "uploads to check and store",
+  texts: "files to read for the search",
+  pages: "files to draw as pages",
+  search: "documents to add to the search",
+  emails: "emails to send",
+  timers: "steps of workflows whose time has come",
+  destruction: "files to destroy",
+  setups: "organizations to set up",
+  tasks: "tasks that people have in workflows",
+  tasks_overdue: "of these tasks are overdue",
+};
+
+/** What waits, in a fixed order. */
+export const waiting = (all: Queue[]) => Object.keys(queues).flatMap((name) => all.filter((q) => q.name === name && q.waiting > 0)).map((q) => ({ ...q, title: queues[q.name] }));
 
 /** Kinds of problems: one of them, and several of them. */
 export const troubles: Record<string, [one: string, several: string]> = {

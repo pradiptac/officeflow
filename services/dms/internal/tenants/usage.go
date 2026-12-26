@@ -179,6 +179,15 @@ const (
 	`
 )
 
+// Notices returns the most important ones; most nil: all.
+func Notices(ctx context.Context, tx pgx.Tx, most *int) ([]Notice, error) {
+	rows, err := tx.Query(ctx, notices+`SELECT id, name, kind, ends_on::text FROM n ORDER BY place, ends_on, slug LIMIT $1`, most)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Notice])
+}
+
 func (s *Service) overview(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	out := struct {
@@ -193,27 +202,26 @@ func (s *Service) overview(w http.ResponseWriter, r *http.Request) error {
 		Problems     int64    `json:"problems"` // see the page about health
 		ProgramsDown int64    `json:"programs_down"`
 		BackupsLate  bool     `json:"backups_late"` // the backup, or the list of destroyed documents
+		Warnings     int64    `json:"warnings"`     // the others on the page about health
 	}{}
 	err := s.db.InPlatform(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `
 			SELECT count(*) FILTER (WHERE status = 'active'), count(*) FILTER (WHERE status = 'suspended'), count(*) FILTER (WHERE status = 'provisioning'),
 				(SELECT coalesce(sum(bytes), 0)::bigint FROM storage_usage), (SELECT coalesce(sum(quota >> 30), 0)::bigint FROM file_platforms),
 				(SELECT coalesce(sum(people), 0)::bigint FROM tenant_usage_daily WHERE day = (SELECT max(day) FROM tenant_usage_daily)),
-				(SELECT count(*) FROM platform_problems)
-			FROM tenants`).Scan(&out.Active, &out.Suspended, &out.Provisioning, &out.Stored, &out.QuotaGB, &out.People, &out.Problems); err != nil {
+				(SELECT count(*) FROM platform_problems),
+				(SELECT count(*) FROM platform_alerts WHERE ended_at IS NULL AND seen_at > now() - interval '2 minutes' AND tenant_id IS NULL AND kind NOT IN ('program_silent', 'program_degraded', 'backup_late', 'list_late'))
+			FROM tenants`).Scan(&out.Active, &out.Suspended, &out.Provisioning, &out.Stored, &out.QuotaGB, &out.People, &out.Problems, &out.Warnings); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, notices+`SELECT count(*) FROM n`).Scan(&out.NoticesTotal); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, notices+`SELECT id, name, kind, ends_on::text FROM n ORDER BY place, ends_on, slug LIMIT $1`, mostNotices)
-		if err != nil {
+		var err error
+		if out.Notices, err = Notices(ctx, tx, &[]int{mostNotices}[0]); err != nil {
 			return err
 		}
-		if out.Notices, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Notice]); err != nil {
-			return err
-		}
-		programs, err := running(ctx, tx)
+		programs, err := Running(ctx, tx)
 		for _, p := range programs {
 			if p.Status != "ok" {
 				out.ProgramsDown++
@@ -222,7 +230,7 @@ func (s *Service) overview(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		backups, err := lastBackup(ctx, tx)
+		backups, err := LastBackup(ctx, tx)
 		out.BackupsLate = backups.Late || backups.NoteLate
 		return err
 	})

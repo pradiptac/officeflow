@@ -16,6 +16,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 )
 
 var (
@@ -61,13 +63,13 @@ func New(endpoint string, tokens TokenSource) *Client {
 	return &Client{endpoint, tokens, &http.Client{
 		// Files can take long, so only the steps around the transfer have a limit. The
 		// caller limits the whole with its context.
-		Transport: &http.Transport{
+		Transport: measure.Transport("opencloud", &http.Transport{
 			DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
 			TLSHandshakeTimeout:   5 * time.Second,
 			ResponseHeaderTimeout: time.Minute,
 			IdleConnTimeout:       time.Minute,
 			MaxIdleConnsPerHost:   16,
-		},
+		}),
 		// The token must not follow a redirect to another place.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}

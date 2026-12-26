@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"uuid"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 )
 
 // Index is the connection to Solr. The account decides whether it can write.
@@ -31,7 +33,7 @@ func Open(address string) (*Index, error) {
 	if err != nil || u.User == nil {
 		return nil, errors.New("the address of the search index needs a user and a password") // the original error can show it
 	}
-	x := &Index{user: u.User.Username(), http: &http.Client{Timeout: 30 * time.Second}}
+	x := &Index{user: u.User.Username(), http: &http.Client{Timeout: 30 * time.Second, Transport: measure.Transport("solr", http.DefaultTransport)}}
 	x.password, _ = u.User.Password()
 	u.User = nil
 	x.core = strings.TrimRight(u.String(), "/") + "/documents"

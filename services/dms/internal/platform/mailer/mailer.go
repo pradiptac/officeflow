@@ -1,4 +1,5 @@
-package notifications
+// Package mailer hands emails to a mail server.
+package mailer
 
 import (
 	"bytes"
@@ -30,25 +31,25 @@ type Server struct {
 
 const mailTimeout = 20 * time.Second // for connecting, and for each email
 
-// refused is the answer of a mail server that works but does not take this email.
-type refused struct {
+// Refused is the answer of a mail server that works but does not take this email.
+type Refused struct {
 	code int
 }
 
-func (r refused) Error() string { return fmt.Sprintf("the mail server answered %d", r.code) }
+func (r Refused) Error() string { return fmt.Sprintf("the mail server answered %d", r.code) }
 
-// forever: the same email will not be taken later either.
-func (r refused) forever() bool { return r.code >= 500 }
+// Forever says that the same email will not be taken later either.
+func (r Refused) Forever() bool { return r.code >= 500 }
 
-// connection sends one email after the other.
-type connection struct {
-	*smtp.Client
-	conn net.Conn
-	from string
+// Connection sends one email after the other.
+type Connection struct {
+	client *smtp.Client
+	conn   net.Conn
+	from   string
 }
 
-// connect errors never contain the password: the server does not repeat it.
-func (s Server) connect(ctx context.Context) (_ *connection, err error) {
+// Connect errors never contain the password: the server does not repeat it.
+func (s Server) Connect(ctx context.Context) (_ *Connection, err error) {
 	dialer := net.Dialer{Timeout: mailTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(s.Host, s.Port))
 	if err != nil {
@@ -79,22 +80,22 @@ func (s Server) connect(ctx context.Context) (_ *connection, err error) {
 			return nil, fmt.Errorf("sign in: %w", err)
 		}
 	}
-	return &connection{c, conn, s.From}, nil
+	return &Connection{c, conn, s.From}, nil
 }
 
-// send returns refused if the connection can still be used for other emails.
-func (c *connection) send(to string, content []byte) error {
+// Send returns Refused if the connection can still be used for other emails.
+func (c *Connection) Send(to string, content []byte) error {
 	if err := c.conn.SetDeadline(time.Now().Add(mailTimeout)); err != nil {
 		return err
 	}
 	err := func() error {
-		if err := c.Mail(c.from); err != nil {
+		if err := c.client.Mail(c.from); err != nil {
 			return err
 		}
-		if err := c.Rcpt(to); err != nil {
+		if err := c.client.Rcpt(to); err != nil {
 			return err
 		}
-		w, err := c.Data()
+		w, err := c.client.Data()
 		if err != nil {
 			return err
 		}
@@ -107,28 +108,30 @@ func (c *connection) send(to string, content []byte) error {
 	if !ok {
 		return err
 	}
-	if answer.Code == 421 || c.Reset() != nil { // it closes the connection
+	if answer.Code == 421 || c.client.Reset() != nil { // it closes the connection
 		return fmt.Errorf("the mail server ended the connection after %d", answer.Code)
 	}
-	return refused{answer.Code}
+	return Refused{answer.Code}
 }
 
-func (c *connection) close() {
+// Close ends the connection.
+func (c *Connection) Close() {
 	_ = c.conn.SetDeadline(time.Now().Add(2 * time.Second))
-	if c.Quit() != nil {
+	if c.client.Quit() != nil {
 		_ = c.conn.Close()
 	}
 }
 
-// email is what is sent. ID stays the same when it is sent again, so that mail programs
+// Email is what is sent. ID stays the same when it is sent again, so that mail programs
 // can recognise a second copy.
-type email struct {
+type Email struct {
 	ID, From, FromName, To string
 	Subject, Text          string
 	Date                   time.Time
 }
 
-func (e email) bytes() ([]byte, error) {
+// Bytes is the email as it is sent.
+func (e Email) Bytes() ([]byte, error) {
 	var out bytes.Buffer
 	for _, h := range [][2]string{
 		{"Date", e.Date.Format(time.RFC1123Z)},

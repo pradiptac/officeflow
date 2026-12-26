@@ -11,7 +11,7 @@
 | Part | Content | State |
 |---|---|---|
 | A | Backup and restore: encrypted, at another place, with a fixed lifetime; restore drill; runbook (ADR-038) | Done |
-| B | Monitoring: numbers about load, queues, errors, storage; dashboards; emails to operators about problems | |
+| B | Monitoring: numbers about load, queues, errors, storage; dashboards; emails to operators about problems (ADR-039) | Done |
 | C | Protection against misuse: limits for requests, audit log that shows changes, copy of it outside, list of parts for each release, changing passwords, daily virus signatures, encrypted connections between the services | |
 | D | Load tests with many organizations and documents; changing versions and going back, also of OpenCloud | |
 | E | Production setup: certificates, images from a registry, passwords in files, real S3 provider, checklist, last documents | |
@@ -33,6 +33,26 @@
 | A restore never writes over anything | `TestBackupAndRestore`, `make drill` |
 | The role for backups reads all tables and can change none | `TestRoleForBackups` |
 | Operators see that there is no fresh backup | `TestHealth`, `make e2e` |
+
+## Criteria for part B
+| Criterion | Evidence |
+|---|---|
+| Operators learn within minutes that a program is silent or cannot reach a service, and when it is over | `TestUrgent`, `make test-monitoring` |
+| Nobody gets a flood of emails: two minutes of patience, ten minutes between emails, others once a day | `TestUrgent`, `TestOthersOnceADay` |
+| Several copies send one email; one that dies while sending does not stop the others | `TestSeveralAtOnce` |
+| If the mail server is away or refuses an address, the others are told, and later | `TestMailServerIsAway` |
+| The public status is not `ok` when nobody would be told | `TestNobodyLooks`, `TestMailServerIsAway` |
+| Every kind of problem has words in the emails, on the website and in the API description | `TestWords`, `TestRoutesMatchOpenAPI`, `platform.test.ts` |
+| Failed logins and refused links are counted and told | `TestFailures`, `TestLimits`, `TestPasswordsOfLinks`, `make test-monitoring` |
+| Numbers only with the token; no organization, person or document in them | `TestHandler`, `TestHealth`, `make test-monitoring` |
+| Every number in the charts exists, and every number is in a chart | `make test-monitoring` |
+| The role of `platform` can write only its alerts | `TestRoleOfThePlatform` |
+
+## Known limits of part B
+- The limits for alerts were chosen without real traffic.
+- A dead server or database is only noticed by a watcher outside, which the owner must set up (part E).
+- Emails are the only way: no text messages, no choice for single operators.
+- The charts have no numbers of PostgreSQL, Solr, Keycloak and OpenCloud themselves, only how they answer to the DMS.
 
 ## Known limits of part A
 - Nothing starts the backups in development. In production cron does it (part E).

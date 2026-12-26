@@ -13,6 +13,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/access"
 	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/retention"
 )
@@ -79,7 +80,10 @@ func (w *Worker) Look(ctx context.Context) error {
 		if d.Begun {
 			step = w.finish
 		}
-		if err := step(ctx, d); err != nil {
+		began := time.Now()
+		err := step(ctx, d)
+		measure.Job(ctx, "destruction", began, err)
+		if err != nil {
 			problems = append(problems, err)
 			if ctx.Err() != nil || len(problems) > 5 {
 				break

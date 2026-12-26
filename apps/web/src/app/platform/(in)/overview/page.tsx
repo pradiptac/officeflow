@@ -12,7 +12,7 @@ type Props = { searchParams: Promise<{ days?: string | string[] }> };
 
 export default async function OverviewPage({ searchParams }: Props) {
   const [o, { days }] = await Promise.all([load<Overview>("/platform/overview"), searchParams]);
-  const calm = o.notices_total === 0 && o.problems === 0 && o.programs_down === 0 && !o.backups_late;
+  const calm = o.notices_total === 0 && o.problems === 0 && o.programs_down === 0 && !o.backups_late && o.warnings === 0;
   return (
     <>
       <h1>Overview</h1>
@@ -31,6 +31,7 @@ export default async function OverviewPage({ searchParams }: Props) {
           <ul className={styles.list}>
             {o.programs_down > 0 && <li className={styles.row}><span className={styles.what}>{o.programs_down === 1 ? "1 program does not work as it should" : `${o.programs_down} programs do not work as they should`}</span><Link href="/platform/health">Health</Link></li>}
             {o.backups_late && <li className={styles.row}><span className={styles.what}>There is no fresh backup</span><Link href="/platform/health">Health</Link></li>}
+            {o.warnings > 0 && <li className={styles.row}><span className={styles.what}>{o.warnings === 1 ? "1 warning about the platform" : `${o.warnings} warnings about the platform`}</span><Link href="/platform/health">Health</Link></li>}
             {o.problems > 0 && <li className={styles.row}><span className={styles.what}>{o.problems === 1 ? "1 problem in an organization" : `${o.problems.toLocaleString("en")} problems in organizations`}</span><Link href="/platform/health">Health</Link></li>}
             {o.notices.map((n) => (
               <li key={`${n.tenant_id} ${n.kind}`} className={styles.row}>

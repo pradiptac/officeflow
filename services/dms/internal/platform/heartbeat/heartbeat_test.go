@@ -28,7 +28,7 @@ func TestRun(t *testing.T) {
 		}()
 	}
 	count := func(where string) int { return d.Count(t, `SELECT count(*) FROM platform_programs WHERE `+where) }
-	for end := time.Now().Add(20 * time.Second); count(`status = 'degraded' AND services = '{"good": true, "bad": false}' AND instance <> ''`) != 3; time.Sleep(10 * time.Millisecond) {
+	for end := time.Now().Add(20 * time.Second); count(`status = 'degraded' AND services = '{"good": true, "bad": false}' AND instance <> '' AND (measures->>'disk_used')::float8 > 0`) != 3; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("no signs of life")
 		}

@@ -7,10 +7,11 @@ GITLEAKS := zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c6
 HADOLINT := hadolint/hadolint@sha256:4bddb3dfc0f5183dfd32ddd0d63b4371a472b1845dd967aef63bc2cd7a89a480
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 OUT := .build
+MONITORING := docker compose --env-file .env -f deployments/monitoring/compose.yaml --profile charts
 IN_REPO := docker run --rm -v "$(CURDIR):/repo:ro" -w /repo
 WITH_DOCKER := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
 
-.PHONY: help dev storage tenants stop reset smoke contract e2e drill check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
+.PHONY: help dev storage tenants stop reset smoke contract e2e drill monitoring monitoring-stop test-monitoring check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
 	vulnerabilities vulnerabilities-api vulnerabilities-web secrets scan-images licences
 
 help: ## Show this list
@@ -35,12 +36,13 @@ storage: ## Start the file storage of organizations ordered on the website for o
 tenants: ## List the tenants
 	@docker compose run --rm tenantctl list
 
-stop: ## Stop everything, keep the data
+stop: monitoring-stop ## Stop everything, keep the data
 	scripts/files.sh stop
 	docker compose down
 
 reset: ## Stop everything and delete all development data, after a question
 	@printf 'This deletes all development data. Type "delete" to continue: '; read answer; [ "$$answer" = delete ]
+	$(MONITORING) down --volumes
 	scripts/files.sh delete
 	docker compose down --volumes
 
@@ -60,6 +62,17 @@ e2e: ## Test the pages of the running stack in a real browser; needs Chrome or C
 
 drill: ## Delete all development data, after a question, and restore it from a backup
 	scripts/drill.py
+
+monitoring: ## Start charts about the running stack for operators
+	@scripts/dev-env.sh
+	$(MONITORING) up --wait
+	@echo "http://localhost:3300, user admin, password GRAFANA_ADMIN_PASSWORD in .env"
+
+monitoring-stop: ## Stop the charts, keep their numbers
+	$(MONITORING) down
+
+test-monitoring: ## Test that the running programs give numbers for every chart
+	scripts/monitoring.py
 
 check: lint test vulnerabilities secrets ## Everything that needs no running stack
 
@@ -89,6 +102,7 @@ lint-files:
 	@scripts/dev-env.sh
 	docker compose config --quiet
 	docker compose --env-file .env -f deployments/backup/compose.yaml config --quiet
+	docker compose --env-file .env -f deployments/monitoring/compose.yaml --profile charts config --quiet
 	$(IN_REPO) $(HADOLINT) hadolint deployments/docker/dms.Dockerfile deployments/docker/web.Dockerfile deployments/docker/opencloud.Dockerfile deployments/docker/reader.Dockerfile
 
 vulnerabilities: vulnerabilities-api vulnerabilities-web ## Known vulnerabilities in our dependencies

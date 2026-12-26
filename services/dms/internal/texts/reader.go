@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 )
 
 const (
@@ -41,7 +43,7 @@ type Reader struct {
 
 // NewReader takes an address such as http://reader:9998. It does not connect yet.
 func NewReader(address string) *Reader {
-	return &Reader{strings.TrimRight(address, "/"), &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 4, IdleConnTimeout: 30 * time.Second}}}
+	return &Reader{strings.TrimRight(address, "/"), &http.Client{Transport: measure.Transport("reader", &http.Transport{MaxIdleConnsPerHost: 4, IdleConnTimeout: 30 * time.Second})}}
 }
 
 // Check tells whether the reader answers.

@@ -10,7 +10,8 @@ import (
 	"testing"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
-	"github.com/pradiptac/officeflow/services/dms/internal/notifications/mailtest"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/mailer"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/mailer/mailtest"
 )
 
 // messages returns the kinds of the messages with "*" if they are unread, the newest first.
@@ -50,7 +51,7 @@ func (s *system) mail(server *mailtest.Server) error {
 	db := s.db.As(s.t, "dms_worker", 2)
 	defer db.Close()
 	base, _ := url.Parse("https://dms.example")
-	return notifications.NewWorker(db, notifications.Server{Host: server.Host, Port: server.Port, From: "dms@dms.example", Hello: "dms.example"}, s.keys, base, slog.New(slog.DiscardHandler)).Look(s.t.Context())
+	return notifications.NewWorker(db, mailer.Server{Host: server.Host, Port: server.Port, From: "dms@dms.example", Hello: "dms.example"}, s.keys, base, slog.New(slog.DiscardHandler)).Look(s.t.Context())
 }
 
 func (s *system) emails(state string) int {

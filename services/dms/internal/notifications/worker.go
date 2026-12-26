@@ -13,6 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/mailer"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
@@ -32,7 +34,7 @@ const (
 // server has taken it. If it dies just between, the email is sent again with the same ID.
 type Worker struct {
 	db     *postgres.DB
-	server Server
+	server mailer.Server
 	keys   *secret.Keys
 	base   *url.URL
 	log    *slog.Logger
@@ -41,7 +43,7 @@ type Worker struct {
 
 // NewWorker needs a database connection with the role dms_worker. keys opens the codes that
 // package links has sealed.
-func NewWorker(db *postgres.DB, server Server, keys *secret.Keys, base *url.URL, log *slog.Logger) *Worker {
+func NewWorker(db *postgres.DB, server mailer.Server, keys *secret.Keys, base *url.URL, log *slog.Logger) *Worker {
 	return &Worker{db: db, server: server, keys: keys, base: base, log: log}
 }
 
@@ -79,7 +81,7 @@ func (w *Worker) Look(ctx context.Context) error {
 		if err != nil || !due {
 			return err
 		}
-		c, err := w.server.connect(ctx)
+		c, err := w.server.Connect(ctx)
 		if err != nil {
 			err = fmt.Errorf("the mail server cannot be used: %w", err)
 			w.away.Store(&err)
@@ -101,7 +103,7 @@ func (w *Worker) Look(ctx context.Context) error {
 				break
 			}
 		}
-		c.close()
+		c.Close()
 		if err != nil || !more {
 			return err
 		}
@@ -109,7 +111,7 @@ func (w *Worker) Look(ctx context.Context) error {
 }
 
 // deliver returns an error if the connection or the database cannot be used any more.
-func (w *Worker) deliver(ctx context.Context, c *connection, e postgres.Email) error {
+func (w *Worker) deliver(ctx context.Context, c *mailer.Connection, e postgres.Email) error {
 	compose := w.compose
 	if e.Code != nil {
 		compose = w.composeCode
@@ -126,12 +128,14 @@ func (w *Worker) deliver(ctx context.Context, c *connection, e postgres.Email) e
 		return w.settle(ctx, e, `state = 'dropped', ended_at = now()`)
 	}
 	ctx = context.WithoutCancel(ctx) // from here on it is finished, even if the worker should stop
-	err = c.send(to, content)
+	began := time.Now()
+	err = c.Send(to, content)
+	measure.Job(ctx, "email", began, err)
 	if err == nil {
 		return w.settle(ctx, e, `state = 'sent', ended_at = now(), problem = ''`)
 	}
-	if answer, ok := errors.AsType[refused](err); ok {
-		return w.again(ctx, e, answer.Error(), answer.forever())
+	if answer, ok := errors.AsType[mailer.Refused](err); ok {
+		return w.again(ctx, e, answer.Error(), answer.Forever())
 	}
 	return errors.Join(err, w.again(ctx, e, "the connection to the mail server broke", false))
 }
@@ -192,7 +196,7 @@ func (w *Worker) compose(ctx context.Context, e postgres.Email) (to string, cont
 		f.tenant, f.url = e.TenantName, func(path string) string { return tenancy.URL(w.base, e.Slug, path) }
 		subject, text := f.words()
 		to = e.Address
-		content, err = email{ID: e.ID.String() + "@" + w.base.Hostname(), From: w.server.From, FromName: e.TenantName, To: to, Subject: subject, Text: text, Date: created}.bytes()
+		content, err = mailer.Email{ID: e.ID.String() + "@" + w.base.Hostname(), From: w.server.From, FromName: e.TenantName, To: to, Subject: subject, Text: text, Date: created}.Bytes()
 		return err
 	})
 	return to, content, err
@@ -209,8 +213,8 @@ func (w *Worker) composeCode(_ context.Context, e postgres.Email) (string, []byt
 	}
 	lines := []string{"Your code: " + string(code), "", "Somebody entered your email address to open a document of " + e.TenantName + ".",
 		"Type the code there. It can be used once, within ten minutes after it was requested.", "", "If it was not you, do nothing, and do not tell the code to anybody."}
-	content, err := email{ID: e.ID.String() + "@" + w.base.Hostname(), From: w.server.From, FromName: e.TenantName, To: e.Address,
-		Subject: "Your code to open a document", Text: strings.Join(lines, "\r\n") + "\r\n", Date: time.Now()}.bytes()
+	content, err := mailer.Email{ID: e.ID.String() + "@" + w.base.Hostname(), From: w.server.From, FromName: e.TenantName, To: e.Address,
+		Subject: "Your code to open a document", Text: strings.Join(lines, "\r\n") + "\r\n", Date: time.Now()}.Bytes()
 	return e.Address, content, err
 }
 

@@ -58,7 +58,7 @@ are on private networks.
 | Process | Task |
 |---|---|
 | `api` | login, sessions, authorization, all business rules, file streaming |
-| `platform` | the same for operators: organizations, plans, limits, use, suspension, health, log. Reaches PostgreSQL and Keycloak only |
+| `platform` | the same for operators: organizations, plans, limits, use, suspension, health, log. Looks for problems and sends emails to operators (ADR-039). Reaches PostgreSQL, Keycloak and the mail server only |
 | `provisioner` | sets up organizations that operators have ordered. Accepts no requests |
 | `backup` | makes a backup, or restores one, and ends. Started by the server, accepts no requests (ADR-038) |
 | `web` | the website; runs a second time as `platform-web`, with the pages for operators only |
@@ -242,6 +242,10 @@ sequenceDiagram
 - Every program writes a sign of life into `platform_programs` every 15 seconds, and deletes it when it stops as it should. The
   provisioner counts problems about once a minute into `platform_problems`, and keeps the highest storage, files and people of
   each day in `tenant_usage_daily` (ADR-037).
+- `internal/platform/measure` counts what a program does. The last five minutes go into the signs of life, everything else to `/metrics`
+  on a port of its own. New work of the worker must call `measure.Job`, and a new HTTP client gets `measure.Transport`.
+- `internal/alerts` compares every 30 seconds what is wrong with the table `platform_alerts` and sends the emails (ADR-039). A new kind must
+  have words there, in `platform.yaml` and in `lib/platform.ts`; tests compare them.
 - Limits are enforced where they always were: storage and file size from `file_platforms`, people from `tenants.most_people`. A plan
   is copied to there when it or its use by a tenant changes, so an upload never has to ask for plans. Whoever changes limits locks
   the plan first, then the row of the tenant (`tenants.Lock`). Changes of the people of one tenant run one after the other, so two of them cannot take the last place.
@@ -268,6 +272,7 @@ sequenceDiagram
 | OpenCloud or its storage down during destruction | the document is gone from the DMS, the certificate waits and the file is tried again, or an operator is asked | tested, `TestDestructionDuringFailures` |
 | Keycloak, OpenCloud or the mail server down while an organization is set up | it stays closed, the operator sees why, and the step is tried again | tested, `TestSetupStepByStep` |
 | Everything is lost | restore from backup, destroy again what was destroyed later, compare all files (ADR-038, `docs/BACKUP.md`) | tested, `make drill` |
+| Something is wrong for more than two minutes | operators get an email; if the server is down, a watcher outside notices it (ADR-039, `docs/MONITORING.md`) | tested, `TestUrgent`, `make test-monitoring` |
 | A backup fails | the old ones stay, and the page “Health” warns after a day | tested, `TestFailedBackupChangesNothing`, `TestHealth` |
 
 ## Repository boundaries
@@ -277,9 +282,9 @@ sequenceDiagram
 | `services/dms/` | Go API, workers, migrations, OpenAPI |
 | `apps/web/` | Next.js frontend |
 | `compose.yaml` | development stack |
-| `deployments/` | images, including the OpenCloud build without its web UI, service settings, the file platform of one tenant (`opencloud/compose.yaml`) and backups (`backup/compose.yaml`) |
+| `deployments/` | images, including the OpenCloud build without its web UI, service settings, the file platform of one tenant (`opencloud/compose.yaml`), backups (`backup/compose.yaml`) and charts (`monitoring/compose.yaml`) |
 | `poc/` | M0 proofs; never used in production |
-| `scripts/` | development stack, backups, system test, restore drill, licence policy |
+| `scripts/` | development stack, backups, system test, restore drill, test of the charts, licence policy |
 
 The OpenCloud source is not in this repository. The image build fetches the pinned
 commit (ADR-001, ADR-012). If a patch is ever needed, it goes into

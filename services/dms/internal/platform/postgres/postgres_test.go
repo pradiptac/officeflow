@@ -341,6 +341,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`INSERT INTO tenant_setups (tenant_id, todo) SELECT tenant_id, '{login}' FROM users WHERE tenant_id = $1 AND id = $2`,
 		`WITH p AS (INSERT INTO plans (id, name, quota_gb, max_file_mb) VALUES ($2, 'p', 1, 1) RETURNING id) INSERT INTO tenant_subscriptions (tenant_id, plan_id) SELECT $1, id FROM p`,
 		`INSERT INTO tenant_usage_daily (tenant_id, day, stored, files, people) SELECT tenant_id, now(), 1, 1, 1 FROM users WHERE tenant_id = $1 AND id = $2`,
+		`INSERT INTO platform_alerts (id, kind, tenant_id) SELECT gen_random_uuid(), 'text_failed', tenant_id FROM users WHERE tenant_id = $1 AND id = $2`,
 		`INSERT INTO platform_problems (tenant_id, kind, count, since) SELECT tenant_id, 'text_failed', 1, now() FROM users WHERE tenant_id = $1 AND id = $2`,
 	} {
 		d.Exec(t, insert, b.String(), user.String())
@@ -529,7 +530,7 @@ func TestRoleOfThePlatform(t *testing.T) {
 	// Every table: it can read only what is listed here.
 	may := map[string]bool{"tenants": true, "storage_usage": true, "operators": true, "operator_sessions": true, "platform_logs": true,
 		"tenant_setups": true, "platform_problems": true, "platform_programs": true, "plans": true, "tenant_subscriptions": true, "tenant_usage_daily": true,
-		"backups": true, "destruction_notes": true}
+		"backups": true, "destruction_notes": true, "platform_queues": true, "platform_alerts": true, "platform_watch": true}
 	rows, err := d.Owner.Query(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`)
 	if err != nil {
 		t.Fatal(err)
@@ -577,6 +578,10 @@ func TestRoleOfThePlatform(t *testing.T) {
 		`DELETE FROM plans`:                                                                 -1,
 		`UPDATE tenant_usage_daily SET stored = 0`:                                          -1, // nobody changes what was measured
 		`DELETE FROM tenant_usage_daily`:                                                    -1,
+		`UPDATE platform_queues SET waiting = 0`:                                            -1,
+		`UPDATE platform_alerts SET kind = 'slow'`:                                          -1,
+		`DELETE FROM platform_watch`:                                                        -1,
+		`UPDATE platform_watch SET looked_at = now()`:                                       1,
 		`DELETE FROM platform_problems`:                                                     -1,
 		`UPDATE platform_programs SET status = 'degraded'`:                                  1, // only of itself
 		`SELECT endpoint FROM file_platforms`:                                               -1,
@@ -607,7 +612,7 @@ func TestRoleOfThePlatform(t *testing.T) {
 	}
 	// And the programs for tenants cannot reach the platform.
 	for _, role := range []string{"dms_app", "dms_worker"} {
-		for _, table := range []string{"operators", "operator_sessions", "platform_logs", "tenant_setups", "platform_problems", "plans", "tenant_subscriptions", "tenant_usage_daily"} {
+		for _, table := range []string{"operators", "operator_sessions", "platform_logs", "tenant_setups", "platform_problems", "platform_queues", "platform_alerts", "platform_watch", "plans", "tenant_subscriptions", "tenant_usage_daily"} {
 			err := d.As(t, role, 1).InTenant(t.Context(), a, func(tx pgx.Tx) error {
 				_, err := tx.Exec(t.Context(), `SELECT FROM `+table)
 				return err

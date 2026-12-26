@@ -19,6 +19,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/clamav"
 	"github.com/pradiptac/officeflow/services/dms/internal/opencloud"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 )
 
@@ -129,13 +130,14 @@ func (w *Worker) Next(ctx context.Context, perTenant int) (found bool, err error
 	if err != nil {
 		return false, err
 	}
-	log := w.log.With("tenant_id", j.tenant, "upload_id", j.upload)
+	log, began := w.log.With("tenant_id", j.tenant, "upload_id", j.upload), time.Now()
 	work, cancel := context.WithTimeout(ctx, w.times.Attempt)
 	defer cancel()
 	done := w.keepLease(work, cancel, func(ctx context.Context) error { return w.update(ctx, j, `lease_until = now() + $4`, w.times.Lease) })
 	err = w.work(work, &j)
 	cancel()
 	<-done
+	measure.Job(ctx, "upload", began, err)
 	switch {
 	case err == nil:
 		log.InfoContext(ctx, "upload finished")

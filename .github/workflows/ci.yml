@@ -63,6 +63,7 @@ jobs:
       - run: make contract
       - run: make install-web e2e
       - run: make smoke
+      - run: make test-monitoring
       - run: make scan-images licences
       - run: scripts/drill.py --yes
       - if: failure()

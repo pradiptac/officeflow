@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { actions, actor, afterwards, allows, day, facts, lastMonths, monthName, notice, noticeKinds, programs, sentence, setupSteps, share, trouble, troubles, unreachable, working, type Setup } from "./platform";
+import { actions, actor, afterwards, allows, busy, day, facts, lastMonths, monthName, notice, noticeKinds, ownWarnings, programs, queues, sentence, setupSteps, share, trouble, troubles, unreachable, waiting, warnings, working, type Setup } from "./platform";
 
 it("knows every action of the API", () => {
   const spec = readFileSync("../../services/dms/api/openapi/platform.yaml", "utf8");
@@ -10,6 +10,32 @@ it("knows every action of the API", () => {
   expect(spec).toContain(`NoticeKind: { type: string, enum: [${Object.keys(noticeKinds).join(", ")}] }`);
   expect(spec).toContain(`enum: [${["api", "worker", "provisioner", "platform"].join(", ")}]`);
   expect(Object.keys(programs)).toHaveLength(4);
+  expect(spec).toContain(`enum: [${Object.keys(warnings).join(", ")}]`);
+  expect(spec).toContain(`enum: [${Object.keys(queues).join(", ")}]`);
+});
+
+it("says how busy a program is", () => {
+  const none = { requests: 0, failed: 0, slow: 0, refused_links: 0, failed_logins: 0, disk_used: 0.5 };
+  expect(busy({ measures: none })).toBe("");
+  expect(busy({ measures: { ...none, requests: 1 } })).toBe("1 request in the last five minutes");
+  expect(busy({ measures: { ...none, requests: 1200, failed: 1, slow: 3 } })).toBe("1,200 requests, 1 error, 3 slow in the last five minutes");
+});
+
+it("warns about the platform", () => {
+  const warning = (kind: string, facts = {}, program = "") => ({ kind, facts, program, since: "2026-12-26T10:00:00Z" });
+  // Programs and backups have places of their own on the page.
+  expect(ownWarnings([warning("program_silent", {}, "api"), warning("list_late")])).toEqual([]);
+  const words = (w: ReturnType<typeof warning>) => ownWarnings([w])[0]?.text;
+  expect(words(warning("many_errors", { count: 12, requests: 1100 }, "api"))).toBe("Website: 12 of 1,100 requests end with an error");
+  expect(words(warning("slow", { count: 20, requests: 100 }, "platform"))).toContain("Administration: 20 of 100");
+  expect(words(warning("disk_full", { percent: 93 }))).toBe("The disk is almost full: 93 % of it is used");
+  expect(words(warning("failed_logins", { count: 80 }))).toContain("80 in five minutes");
+  expect(words(warning("refused_links", { count: 80 }))).toContain("80 in five minutes");
+  expect(words(warning("something_new"))).toBe("something_new");
+});
+
+it("lists what waits in a fixed order", () => {
+  expect(waiting([{ name: "tasks", waiting: 2, oldest: null }, { name: "texts", waiting: 0, oldest: null }, { name: "uploads", waiting: 1, oldest: null }]).map((q) => q.title)).toEqual(["uploads to check and store", "tasks that people have in workflows"]);
 });
 
 it("says who did what", () => {

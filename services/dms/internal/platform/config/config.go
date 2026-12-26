@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/mailer"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 	"github.com/pradiptac/officeflow/services/dms/internal/staging"
 )
@@ -26,7 +27,11 @@ type API struct {
 	Files
 	MaxUpload int64 // bytes
 	Login
+	Metrics Metrics
 }
+
+// Metrics is where a monitoring system can ask for numbers. Without a token nobody can.
+type Metrics struct{ Addr, Token string }
 
 // Files holds what programs need that handle files.
 type Files struct {
@@ -54,6 +59,7 @@ func LoadAPI() (API, error) {
 		MaxUpload:    int64(r.number("DMS_MAX_UPLOAD_MB", 1024, 1024)) << 20,
 		Login:        r.login(),
 		LogLevel:     r.logLevel(),
+		Metrics:      r.metrics(),
 	}
 	r.encryptedStaging(c.RealmsURL, c.Staging)
 	return c, errors.Join(r.errs...)
@@ -76,6 +82,7 @@ type Worker struct {
 	Files
 	DestroyKeys *secret.Keys // for the account that can destroy files; the API must not have them
 	BackupDays  *int         // how long backups are kept; nil: nobody has said so yet
+	Metrics     Metrics
 }
 
 // LoadWorker reads the settings of the worker.
@@ -95,6 +102,7 @@ func LoadWorker() (Worker, error) {
 		BaseURL:      r.baseURL(),
 		Files:        r.files(),
 		DestroyKeys:  r.destroyKeys(),
+		Metrics:      r.metrics(),
 	}
 	c.Mail = r.mail(c.BaseURL)
 	if r.value("DMS_BACKUP_DAYS") != "" {
@@ -111,6 +119,9 @@ type Platform struct {
 	LogLevel     slog.Level
 	DatabaseURL  string // must use the role dms_platform
 	Login               // with keys of its own
+	Mail         Mail   // for emails to operators
+	Metrics      Metrics
+	LoginEvents  string // where Keycloak counts logins; empty: nobody watches failed ones
 }
 
 // LoadPlatform reads the settings of the administration of the platform.
@@ -122,8 +133,12 @@ func LoadPlatform() (Platform, error) {
 		LogLevel:     r.logLevel(),
 		DatabaseURL:  r.url("DMS_PLATFORM_DATABASE_URL", "postgres", "postgresql"),
 		Login:        r.addresses(),
+		Metrics:      r.metrics(),
 	}
-	c.Keys = r.platformKeys()
+	c.Keys, c.Mail = r.platformKeys(), r.mail(c.BaseURL)
+	if r.value("DMS_KEYCLOAK_METRICS_URL") != "" {
+		c.LoginEvents = r.url("DMS_KEYCLOAK_METRICS_URL", "http", "https")
+	}
 	return c, errors.Join(r.errs...)
 }
 
@@ -132,6 +147,11 @@ type Mail struct {
 	Host, Port, From string
 	StartTLS         bool
 	User, Password   string // empty: no login
+}
+
+// Server returns the mail server for package mailer. base says who we are.
+func (m Mail) Server(base *url.URL) mailer.Server {
+	return mailer.Server{Host: m.Host, Port: m.Port, From: m.From, StartTLS: m.StartTLS, User: m.User, Password: m.Password, Hello: base.Hostname()}
 }
 
 // mail allows a connection without encryption only where the website has none either.
@@ -303,6 +323,14 @@ func (r *reader) required(name string) string {
 		r.fail("%s is required", name)
 	}
 	return v
+}
+
+func (r *reader) metrics() Metrics {
+	m := Metrics{r.optional("DMS_METRICS_ADDR", ":9090"), r.value("DMS_METRICS_TOKEN")}
+	if m.Token != "" && len(m.Token) < 32 {
+		r.fail("DMS_METRICS_TOKEN must have at least 32 characters")
+	}
+	return m
 }
 
 func (r *reader) login() Login {

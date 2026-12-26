@@ -16,6 +16,7 @@ import (
 
 	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/opencloud"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 )
 
 const (
@@ -85,6 +86,7 @@ func (w *Worker) Check(ctx context.Context, tenant uuid.UUID) (ran bool, err err
 	if lost {
 		return true, errLeaseLost
 	}
+	measure.Job(ctx, "storage_check", started, errors.Join(compareErr, readErr))
 	problem, next := "", checkEvery
 	if err := errors.Join(compareErr, readErr); err != nil {
 		problem, next = err.Error(), checkAgain

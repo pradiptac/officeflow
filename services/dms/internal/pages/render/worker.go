@@ -21,6 +21,7 @@ import (
 
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/pages"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/staging"
 )
@@ -155,6 +156,11 @@ func (w *Worker) Next(ctx context.Context, last uuid.UUID) (tenant uuid.UUID, er
 	var problem unusable
 	var away awayError
 	var source sourceError
+	if errors.As(err, &problem) { // found out without a mistake
+		measure.Job(ctx, "pages", began, nil)
+	} else {
+		measure.Job(ctx, "pages", began, err)
+	}
 	switch {
 	case err == nil:
 		log.InfoContext(ctx, "pages drawn", "pages", j.ready, "milliseconds", time.Since(began).Milliseconds())

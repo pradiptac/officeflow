@@ -20,6 +20,10 @@ x-mail: &mail
   DMS_SMTP_FROM: dms@localhost.example
   DMS_SMTP_STARTTLS: "false"
 
+# Numbers for deployments/monitoring. Without the token nobody gets them.
+x-metrics: &metrics
+  DMS_METRICS_TOKEN: ${DMS_METRICS_TOKEN:-}
+
 x-hardened: &hardened
   restart: unless-stopped
   read_only: true
@@ -52,11 +56,11 @@ services:
     image: dms:dev
     build: { context: services/dms, dockerfile: ../../deployments/docker/dms.Dockerfile }
     environment:
-      <<: [*login, *files]
+      <<: [*login, *files, *metrics]
       DMS_DATABASE_URL: postgres://dms_app:${DMS_APP_PASSWORD:?run make dev}@postgres:5432/dms?sslmode=disable
       DMS_VALKEY_URL: redis://:${VALKEY_PASSWORD:?}@valkey:6379
       DMS_SOLR_URL: http://dms_search:${SOLR_SEARCH_PASSWORD:?run make dev}@solr:8983/solr
-    networks: [frontend, data, files]
+    networks: [frontend, data, files, monitoring]
     stop_grace_period: 25s
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck: { test: [CMD, /api, healthcheck], interval: 5s, timeout: 3s, retries: 12 }
@@ -70,11 +74,13 @@ services:
     pull_policy: never
     command: [/platform]
     environment:
+      <<: [*mail, *metrics] # it sends the emails for operators
       DMS_BASE_URL: http://localhost:8080
       DMS_REALMS_URL: http://auth.localhost:8080/realms
+      DMS_KEYCLOAK_METRICS_URL: http://keycloak:9000/metrics
       DMS_PLATFORM_SECRET: ${DMS_PLATFORM_SECRET:?run make dev}
       DMS_PLATFORM_DATABASE_URL: postgres://dms_platform:${DMS_PLATFORM_PASSWORD:?}@postgres:5432/dms?sslmode=disable
-    networks: [platform, data, files] # files: Keycloak has its public name there
+    networks: [platform, data, files, mail, monitoring] # files: Keycloak has its public name there
     stop_grace_period: 25s
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck: { test: [CMD, /platform, healthcheck], interval: 5s, timeout: 3s, retries: 12 }
@@ -98,7 +104,7 @@ services:
     mem_limit: 3g # a hostile PDF can need more than one
     memswap_limit: 3g
     environment:
-      <<: [*files, *mail]
+      <<: [*files, *mail, *metrics]
       DMS_DESTRUCTION_SECRET: ${DMS_DESTRUCTION_SECRET:?run make dev} # the API must not have it
       DMS_BACKUP_DAYS: ${DMS_BACKUP_DAYS:-} # empty: certificates say that it is not known
       DMS_BASE_URL: http://localhost:8080
@@ -108,7 +114,7 @@ services:
       DMS_CLAMAV_ADDR: clamav:3310
       DMS_READER_URL: http://reader:9998
       DMS_SOLR_URL: http://dms_index:${SOLR_INDEX_PASSWORD:?run make dev}@solr:8983/solr
-    networks: [data, files, scan, reader, mail]
+    networks: [data, files, scan, reader, mail, monitoring]
     stop_grace_period: 25s
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck: { test: [CMD, /worker, healthcheck], interval: 5s, timeout: 3s, retries: 12 }
@@ -249,6 +255,11 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_PROXY_HEADERS: xforwarded
       KC_HEALTH_ENABLED: "true"
+      # How many logins fail. Port 9000 is not published; the program platform reads it.
+      KC_METRICS_ENABLED: "true"
+      KC_EVENT_METRICS_USER_ENABLED: "true"
+      KC_EVENT_METRICS_USER_EVENTS: login
+      KC_EVENT_METRICS_USER_TAGS: realm
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
       KC_BOOTSTRAP_ADMIN_CLIENT_ID: tenantctl
@@ -295,6 +306,7 @@ networks:
   files: { internal: true }
   scan: { internal: true }
   reader: { internal: true }
+  monitoring: { internal: true }
 
 volumes:
   scan: # unpacked files during a scan

@@ -1,6 +1,7 @@
 package provisioning_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -58,9 +59,18 @@ func TestProblems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// What waits, of all tenants together. One task is overdue, one is not, one is done.
+	db.Exec(t, `UPDATE workflow_steps SET due_at = CASE key WHEN 's2' THEN now() - interval '1 day' ELSE now() + interval '1 day' END`)
+	db.Exec(t, `INSERT INTO workflow_tasks (id, tenant_id, instance_id, step_id, kind, user_id, for_user_id, position, state, ended_at)
+		SELECT gen_random_uuid(), $1, $1, s.id, 'approve', $1, $1, v.position, v.state, v.ended FROM workflow_steps s, (VALUES (1, 'open', NULL::timestamptz), (2, 'closed', now())) v (position, state, ended)`, id)
 	// The website gets one row for each kind, without the texts.
 	if err := s.NoteProblems(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	for queue, waiting := range map[string]int{"uploads": 2, "texts": 2, "pages": 1, "search": 3, "emails": 3, "timers": 2, "destruction": 1, "setups": 0, "tasks": 2, "tasks_overdue": 1} {
+		if db.Count(t, `SELECT count(*) FROM platform_queues WHERE queue = $1 AND waiting = $2 AND (oldest IS NULL) = ($2 = 0)`, queue, waiting) != 1 || !slices.Contains(provisioning.Queues, queue) {
+			t.Errorf("queue %s: %d instead of %d", queue, db.Count(t, `SELECT coalesce(max(waiting), -1) FROM platform_queues WHERE queue = $1`, queue), waiting)
+		}
 	}
 	for _, kind := range provisioning.ProblemKinds {
 		if kind != "setup_waiting" && db.Count(t, `SELECT count(*) FROM platform_problems WHERE kind = $1`, kind) != 1 {

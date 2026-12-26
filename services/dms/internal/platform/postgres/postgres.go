@@ -43,6 +43,12 @@ func (db *DB) Close() { db.pool.Close() }
 // Ping checks that the database answers.
 func (db *DB) Ping(ctx context.Context) error { return db.pool.Ping(ctx) }
 
+// Connections says how many are in use, idle, and possible at most.
+func (db *DB) Connections() map[string]float64 {
+	s := db.pool.Stat()
+	return map[string]float64{"used": float64(s.AcquiredConns()), "idle": float64(s.IdleConns()), "most": float64(s.MaxConns())}
+}
+
 // InTenant runs fn in a transaction that sees only the rows of one tenant.
 // The caller must have checked that the user belongs to that tenant.
 func (db *DB) InTenant(ctx context.Context, tenant uuid.UUID, fn func(pgx.Tx) error) error {

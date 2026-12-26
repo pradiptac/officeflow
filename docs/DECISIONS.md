@@ -861,7 +861,7 @@ for invoices, and changes more often than this one.
 - Plans cannot switch functions on or off. If that is wanted, it is an addition to the plan.
 - An organization sees the name of its plan and its limits in its own log, but not the customer number or the last day.
 
-## ADR-038: Backups — Proposed
+## ADR-038: Backups — Accepted (owner, 2026-12-26)
 **Decision.**
 - *One backup is everything*: both databases, the OpenCloud of every organization, all files, uploads that are not stored yet, and the
   passwords. Only the search index, the cache and pictures of pages are left out, because they can be made again.
@@ -889,3 +889,33 @@ tools of PostgreSQL.
 - The program can read everything while it runs: a role that reads all tables, and the S3 keys. It accepts no requests, and it is started only for this.
 - The first backup, and `check all`, move all bytes over the network. This is measured with large amounts in part D of M11.
 - Starting it regularly is the work of the server (cron); this is part of the production setup, part E of M11.
+
+## ADR-039: Monitoring and alerts — Proposed
+**Decision.**
+- *The DMS tells operators itself.* The program `platform` looks every 30 seconds for everything that the page “Health” shows, and sends
+  emails to all active operators. No other system is needed for that.
+- *What is urgent comes at once*, which means when it has been there for two minutes: a program without a sign of life or without one of its
+  services, a wave of errors, slow answers, a disk that is 90 % full, a late backup or list of destroyed documents, many failed logins, many
+  refused external links, and the problems of organizations that lose work or time: uploads, findings in the storage, stuck workflows,
+  waiting emails, a late search. There is a reminder after a day.
+- *Everything else comes at most once a day*, such as an organization with little space, and again after a week.
+- *At least ten minutes are between two emails.* Every email has the whole picture: what is new, what is still there, what is over.
+- *Emails name organizations and numbers*, never people, documents or IP addresses.
+- *The public status of the operators' website says whether this works*: `ok` only if somebody looks for problems and the mail server can be reached.
+  A service outside must ask for it (`docs/MONITORING.md`), because a server that is down cannot send emails.
+- *Failed logins are counted by Keycloak*, for all organizations together. Refused links are counted by the API.
+- *Numbers for charts* are offered by the programs `api`, `worker` and `platform` in the format of Prometheus, on a port that is not published, and only
+  to those who know a token. They name no organization, person or document. The program `provisioner` still accepts no requests; its numbers go
+  through the database.
+- *Prometheus and Grafana are optional* and run apart from the DMS (`deployments/monitoring`), unmodified. Prometheus has the licence
+  Apache-2.0. **Grafana has the AGPL-3.0**: ADR-012 allows such a program only next to the DMS, not in it. It is not part of what we ship to
+  customers, and can be left out or exchanged without any other change.
+**Why.** An alert system next to the DMS (Alertmanager) would be one more thing to set up, secure and keep alive, and it would not know
+problems and notices. One way for alerts is easier to trust than two.
+**Consequence.**
+- An email can come twice if the program stops at the moment of sending. It is never lost for that reason.
+- If the database or the whole server is down, only the service outside notices it.
+- The limits, such as 50 failed logins in five minutes, are fixed and the same for all sizes. They were chosen without real traffic, and must be looked at after the first weeks.
+- One dead copy of a program that has others is shown on “Health”, but is not told by email.
+- Keycloak's own numbers name the realms, so the short names of organizations. They are only in the internal networks.
+- All operators get all emails. A choice for each of them, or a number to call, can follow.

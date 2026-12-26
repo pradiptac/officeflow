@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** M11, hardening and production release (`docs/milestones/M11-hardening.md`), in five parts: A, backup and restore, is done; B, monitoring and alerts, follows
+**Current milestone:** M11, hardening and production release (`docs/milestones/M11-hardening.md`), in five parts: A, backup and restore, and B, monitoring and alerts, are done; C, protection against misuse, follows
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
@@ -188,12 +188,21 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 - `tenantctl after-restore` ends sessions, destroys again what was destroyed after the backup, and has files and search checked.
 - The pages "Health" and "Overview" say when there is no fresh backup. In development there is none, so they always do.
 - **Servers from before need the role `dms_backup` before the migration** (`deployments/postgres/init.sh`; in development `make dev` does it).
+- The backup lifetime is 90 days. The server needs `DMS_BACKUP_DAYS=90` (part E).
+
+## Done in M11, part B
+- Emails to operators about everything that is wrong (ADR-039): `internal/alerts`, run by `cmd/platform`. **It needs `DMS_SMTP_…` now**, like the worker.
+- Counting in all programs: `internal/platform/measure`. The page "Health" shows requests, errors, warnings and waiting work.
+- Numbers in the format of Prometheus with `DMS_METRICS_TOKEN`, port 9090; optional charts: `make monitoring`, `deployments/monitoring`.
+- Keycloak counts failed logins (`KC_EVENT_METRICS_…`), and `DMS_KEYCLOAK_METRICS_URL` says where.
+- Sending emails is now in `internal/platform/mailer`, for the worker and for alerts.
+- What to do about each alert: `docs/MONITORING.md`. `make test-monitoring` tests it on the running stack, also in CI.
 
 ## Blockers
-- The owner must choose the backup lifetime (90 days are proposed in ADR-038) and confirm the goals in `docs/BACKUP.md` before production use.
+- The owner must confirm the goals in `docs/BACKUP.md` and set up a watcher outside (`docs/MONITORING.md`) before production use.
 
 ## Next smallest task
-After approval of ADR-038: M11 part B, monitoring and alerts.
+After approval of ADR-039: M11 part C, protection against misuse.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

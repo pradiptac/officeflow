@@ -1,0 +1,55 @@
+# Charts for operators (ADR-039): "make monitoring". Nothing in the DMS needs it: emails about
+# problems and the page Health work without. Two finished programs, both unmodified.
+name: dms-monitoring
+
+x-hardened: &hardened
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  # Asks the programs every 15 seconds and keeps the numbers for 30 days. It has no login, so
+  # it is not published.
+  prometheus:
+    <<: *hardened
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=30d, --storage.tsdb.retention.size=5GB]
+    networks: [inside, programs]
+    secrets: [metrics_token]
+    volumes: ["./prometheus.yml:/etc/prometheus/prometheus.yml:ro", "numbers:/prometheus"]
+    healthcheck: { test: [CMD, wget, -qO/dev/null, "http://127.0.0.1:9090/-/ready"], interval: 5s, timeout: 3s, retries: 12 }
+
+  # http://localhost:3300, user admin, password GRAFANA_ADMIN_PASSWORD in .env. Only reachable on
+  # this computer; from elsewhere through SSH: ssh -L 3300:localhost:3300 SERVER
+  grafana:
+    <<: *hardened
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    profiles: [charts]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run make dev}
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/dashboards/dms.json
+      # It asks nobody on the internet.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"
+    networks: [inside, outside]
+    ports: ["127.0.0.1:3300:3000"]
+    volumes: ["./grafana:/etc/grafana/provisioning:ro", "./dashboards:/etc/dashboards:ro", "charts:/var/lib/grafana"]
+    depends_on: { prometheus: { condition: service_healthy } }
+    healthcheck: { test: [CMD, curl, -fso/dev/null, "http://127.0.0.1:3000/api/health"], interval: 5s, timeout: 3s, retries: 24 }
+
+secrets:
+  metrics_token: { environment: DMS_METRICS_TOKEN }
+
+networks:
+  inside: { internal: true }
+  outside: # to publish a port
+  programs: { name: dms_monitoring, external: true }
+
+volumes:
+  numbers:
+  charts:

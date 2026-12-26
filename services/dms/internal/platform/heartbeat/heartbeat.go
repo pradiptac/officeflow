@@ -1,10 +1,11 @@
-// Package heartbeat lets every program say that it is alive and what it can reach. Operators
+// Package heartbeat lets every program say that it is alive and what it can reach, and what it has measured lately. Operators
 // see it on their website.
 package heartbeat
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 )
 
 // Interval is the time between two signs of life.
@@ -48,12 +50,13 @@ func Run(ctx context.Context, in Transaction, program string, m *health.Monitor,
 		wait = interval
 		report := m.Report()
 		services, err := json.Marshal(report.Services)
-		if err != nil { // impossible for this type
+		measures, second := json.Marshal(measure.Look())
+		if err = errors.Join(err, second); err != nil { // impossible for these types
 			log.ErrorContext(ctx, "sign of life", "error", err)
 			return
 		}
-		exec(ctx, `INSERT INTO platform_programs (program, instance, status, services) VALUES ($1, $2, $3, $4)
-			ON CONFLICT (program, instance) DO UPDATE SET status = excluded.status, services = excluded.services, seen_at = now()`,
-			program, instance, string(report.Status), services)
+		exec(ctx, `INSERT INTO platform_programs (program, instance, status, services, measures) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (program, instance) DO UPDATE SET status = excluded.status, services = excluded.services, measures = excluded.measures, seen_at = now()`,
+			program, instance, string(report.Status), services, measures)
 	}
 }

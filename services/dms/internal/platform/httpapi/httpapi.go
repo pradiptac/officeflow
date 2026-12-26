@@ -12,6 +12,8 @@ import (
 	"runtime/debug"
 	"time"
 	"uuid"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 )
 
 // Access says what a route needs before its handler runs.
@@ -114,7 +116,10 @@ func NewHandler(log *slog.Logger, guard Guard, routes []Route) http.Handler {
 		w.Header().Set("X-Request-ID", id)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
-		rec := &recorder{ResponseWriter: w}
+		rec, body := &recorder{ResponseWriter: w}, &measure.Reader{ReadCloser: r.Body}
+		if r.Body != nil && r.Body != http.NoBody {
+			r.Body = body
+		}
 		handler, pattern := mux.Handler(r)
 
 		defer func() { //nolint:contextcheck // r carries the context
@@ -130,6 +135,7 @@ func NewHandler(log *slog.Logger, guard Guard, routes []Route) http.Handler {
 			// The pattern is logged, not the path: paths and queries can hold tokens.
 			log.InfoContext(r.Context(), "request", "request_id", id, "method", r.Method,
 				"route", pattern, "status", rec.status, "duration_ms", time.Since(start).Milliseconds())
+			measure.Request(r.Context(), pattern, rec.status, time.Since(start), body.Bytes, rec.bytes)
 		}()
 
 		if pattern != "" {
@@ -150,6 +156,7 @@ func NewHandler(log *slog.Logger, guard Guard, routes []Route) http.Handler {
 type recorder struct {
 	http.ResponseWriter
 	status int
+	bytes  int64
 }
 
 func (r *recorder) WriteHeader(status int) {
@@ -163,7 +170,9 @@ func (r *recorder) Write(b []byte) (int, error) {
 	if r.status == 0 {
 		r.status = http.StatusOK
 	}
-	return r.ResponseWriter.Write(b)
+	n, err := r.ResponseWriter.Write(b)
+	r.bytes += int64(n)
+	return n, err
 }
 
 // Unwrap lets http.ResponseController reach the real writer, for example to stream.

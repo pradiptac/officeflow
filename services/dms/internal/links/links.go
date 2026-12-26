@@ -30,6 +30,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/organization"
 	"github.com/pradiptac/officeflow/services/dms/internal/pages"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/text"
@@ -67,13 +68,13 @@ func (s *Service) Routes() []httpapi.Route {
 		{Pattern: "GET /api/v1/documents/{id}/external-links/{link}/visits", Handler: s.visits},
 		{Pattern: "GET /api/v1/external-link-settings", Handler: s.getSettings},
 		{Pattern: "PUT /api/v1/external-link-settings", Handler: s.setSettings},
-		{Pattern: "POST /api/v1/external-links/open", Access: httpapi.Tenant, Handler: s.open},
-		{Pattern: "POST /api/v1/external-links/codes", Access: httpapi.Tenant, Handler: s.sendCode},
-		{Pattern: "GET /api/v1/external-links/visits/{visit}", Access: httpapi.Tenant, Handler: s.visit},
-		{Pattern: "GET /api/v1/external-links/visits/{visit}/content", Access: httpapi.Tenant, Handler: s.download},
-		{Pattern: "GET /api/v1/external-links/visits/{visit}/preview", Access: httpapi.Tenant, Handler: s.preview},
-		{Pattern: "GET /api/v1/external-links/visits/{visit}/pages", Access: httpapi.Tenant, Handler: s.askPages},
-		{Pattern: "GET /api/v1/external-links/visits/{visit}/pages/{page}", Access: httpapi.Tenant, Handler: s.page},
+		{Pattern: "POST /api/v1/external-links/open", Access: httpapi.Tenant, Handler: outsiders(s.open)},
+		{Pattern: "POST /api/v1/external-links/codes", Access: httpapi.Tenant, Handler: outsiders(s.sendCode)},
+		{Pattern: "GET /api/v1/external-links/visits/{visit}", Access: httpapi.Tenant, Handler: outsiders(s.visit)},
+		{Pattern: "GET /api/v1/external-links/visits/{visit}/content", Access: httpapi.Tenant, Handler: outsiders(s.download)},
+		{Pattern: "GET /api/v1/external-links/visits/{visit}/preview", Access: httpapi.Tenant, Handler: outsiders(s.preview)},
+		{Pattern: "GET /api/v1/external-links/visits/{visit}/pages", Access: httpapi.Tenant, Handler: outsiders(s.askPages)},
+		{Pattern: "GET /api/v1/external-links/visits/{visit}/pages/{page}", Access: httpapi.Tenant, Handler: outsiders(s.page)},
 	}
 }
 
@@ -528,4 +529,15 @@ func newToken() string { return rand.Text() + rand.Text() } // more than 256 bit
 func hash(token string) []byte {
 	sum := sha256.Sum256([]byte(token))
 	return sum[:]
+}
+
+// outsiders counts those who are not let in. Many of them mean that somebody guesses.
+func outsiders(h httpapi.Handler) httpapi.Handler {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		err := h(w, r)
+		if errors.Is(err, errNoLink) || errors.Is(err, errPassword) || errors.Is(err, errCode) || errors.Is(err, errTooOften) {
+			measure.RefusedLink()
+		}
+		return err
+	}
 }

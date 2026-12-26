@@ -18,7 +18,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/destruction"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
-	"github.com/pradiptac/officeflow/services/dms/internal/notifications/mailtest"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/mailer/mailtest"
 	"github.com/pradiptac/officeflow/services/dms/internal/search"
 )
 

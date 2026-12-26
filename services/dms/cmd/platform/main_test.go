@@ -27,9 +27,11 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 		Paths      map[string]map[string]any
 		Components struct {
 			Schemas struct {
-				Action struct{ Enum []string } `yaml:"PlatformAction"`
-				Kind   struct{ Enum []string } `yaml:"ProblemKind"`
-				Notice struct{ Enum []string } `yaml:"NoticeKind"`
+				Action  struct{ Enum []string } `yaml:"PlatformAction"`
+				Kind    struct{ Enum []string } `yaml:"ProblemKind"`
+				Notice  struct{ Enum []string } `yaml:"NoticeKind"`
+				Warning struct{ Enum []string } `yaml:"WarningKind"`
+				Queue   struct{ Enum []string } `yaml:"Queue"`
 			}
 		}
 	}
@@ -61,6 +63,12 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 	}
 	if !slices.Equal(spec.Components.Schemas.Kind.Enum, provisioning.ProblemKinds) {
 		t.Errorf("documented %v\nknown      %v", spec.Components.Schemas.Kind.Enum, provisioning.ProblemKinds)
+	}
+	if !slices.Equal(spec.Components.Schemas.Warning.Enum, tenants.WarningKinds) {
+		t.Errorf("documented %v\nknown      %v", spec.Components.Schemas.Warning.Enum, tenants.WarningKinds)
+	}
+	if !slices.Equal(spec.Components.Schemas.Queue.Enum, provisioning.Queues) {
+		t.Errorf("documented %v\nknown      %v", spec.Components.Schemas.Queue.Enum, provisioning.Queues)
 	}
 	if !slices.Equal(spec.Components.Schemas.Notice.Enum, tenants.NoticeKinds) {
 		t.Errorf("documented %v\nknown      %v", spec.Components.Schemas.Notice.Enum, tenants.NoticeKinds)

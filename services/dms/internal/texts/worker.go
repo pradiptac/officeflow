@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 )
 
@@ -118,6 +119,7 @@ func (w *Worker) Next(ctx context.Context, last uuid.UUID) (tenant uuid.UUID, er
 	}
 	cancel()
 	<-kept
+	measure.Job(ctx, "text", began, err)
 	var source sourceError
 	switch {
 	case err == nil:

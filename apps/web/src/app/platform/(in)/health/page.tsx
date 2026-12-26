@@ -3,23 +3,61 @@ import Link from "next/link";
 import { LocalDate } from "@/components/local-date";
 import styles from "@/components/ui.module.css";
 import { load } from "@/lib/api";
-import { programs, programStates, trouble, unreachable, type Health, type Program } from "@/lib/platform";
+import { busy, ownWarnings, programs, programStates, trouble, unreachable, waiting, type Emails, type Health, type Program } from "@/lib/platform";
 import { size } from "@/lib/storage";
 
 export const metadata: Metadata = { title: "Health" };
 
 export default async function HealthPage() {
-  const { programs: running, problems, problems_total, backups } = await load<Health>("/platform/health");
+  const { programs: running, problems, problems_total, backups, warnings, queues, emails } = await load<Health>("/platform/health");
+  const alarming = ownWarnings(warnings);
+  const work = waiting(queues);
   const down = running.filter((p) => p.status !== "ok").length;
   return (
     <>
       <h1>Health</h1>
-      <p className={styles.intro}>{down === 0 && problems_total === 0 && !backups.late && !backups.note_late ? "Everything works." : "Something needs your attention."}</p>
+      <p className={styles.intro}>{down === 0 && problems_total === 0 && alarming.length === 0 && !backups.late && !backups.note_late ? "Everything works." : "Something needs your attention."}</p>
+
+      {alarming.length > 0 && (
+        <section className={styles.section}>
+          <h2>Warnings</h2>
+          <ul className={styles.list}>
+            {alarming.map((w) => (
+              <li key={`${w.kind} ${w.program}`} className={styles.row}>
+                <span className={styles.what}>{w.text}</span>
+                <span className={styles.when}>Since <LocalDate value={w.since} time /></span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className={styles.section}>
         <h2>Programs</h2>
         <ul className={styles.list}>
           {running.map((p) => <Row key={`${p.name} ${p.instance}`} program={p} />)}
+        </ul>
+      </section>
+
+      <section className={styles.section}>
+        <h2>Waiting work</h2>
+        <p className={`${styles.intro} ${styles.before}`}>Of all organizations together, counted once a minute.</p>
+        {work.length === 0 ? <p className={styles.empty}>Nothing waits.</p> : (
+          <ul className={styles.list}>
+            {work.map((q) => (
+              <li key={q.name} className={styles.row}>
+                <span className={styles.what}><strong>{q.waiting.toLocaleString("en")}</strong> {q.title}</span>
+                {q.oldest && <span className={styles.when}>Since <LocalDate value={q.oldest} time /></span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className={styles.section}>
+        <h2>Emails to operators</h2>
+        <ul className={styles.list}>
+          <Told emails={emails} reachable={running.some((p) => p.name === "platform" && p.status !== "silent" && p.services.mail !== false)} />
         </ul>
       </section>
 
@@ -65,6 +103,20 @@ export default async function HealthPage() {
   );
 }
 
+/** Whether operators learn about all this without looking here. */
+function Told({ emails: e, reachable }: { emails: Emails; reachable: boolean }) {
+  const trouble = e.people === 0 ? "Nobody would get them." : !e.watching ? "Nobody has looked for problems lately." : !reachable ? "The mail server cannot be reached." : "";
+  return (
+    <li className={styles.row}>
+      <span className={styles.what}>
+        If something goes wrong, {e.people === 1 ? "1 operator gets" : `${e.people.toLocaleString("en")} operators get`} an email: what is urgent within minutes, everything else once a day.
+        <small>{trouble || (e.last_at ? <>Last one <LocalDate value={e.last_at} time /></> : "None was needed yet.")}</small>
+      </span>
+      <span className={styles.mark} data-tone={trouble ? "bad" : undefined}>{trouble ? "Does not work" : "Works"}</span>
+    </li>
+  );
+}
+
 function Row({ program: p }: { program: Program }) {
   const { name, what } = programs[p.name] ?? { name: p.name, what: "" };
   return (
@@ -72,6 +124,7 @@ function Row({ program: p }: { program: Program }) {
       <span className={styles.what}>
         <strong>{name}</strong> {what}
         {p.status !== "silent" && unreachable(p) && <small>{unreachable(p)}</small>}
+        {p.status !== "silent" && busy(p) && <small>{busy(p)}</small>}
         {p.status === "silent" && <small>{p.seen_at ? <>Last seen <LocalDate value={p.seen_at} time /></> : "It has never run."}</small>}
       </span>
       <span className={styles.mark} data-tone={p.status === "ok" ? undefined : "bad"}>{programStates[p.status]}</span>

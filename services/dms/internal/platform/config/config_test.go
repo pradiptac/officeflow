@@ -128,8 +128,26 @@ func TestLoadProvisioner(t *testing.T) {
 func TestPlatformHasKeysOfItsOwn(t *testing.T) {
 	valid(t)
 	t.Setenv("DMS_PLATFORM_DATABASE_URL", "postgres://dms_platform:pw@db/dms")
-	if c, err := LoadPlatform(); err != nil || c.Keys == nil || c.RealmsURL != "https://auth.dms.example/realms" {
+	t.Setenv("DMS_SMTP_HOST", "mail.example")
+	t.Setenv("DMS_SMTP_FROM", "dms@dms.example")
+	if c, err := LoadPlatform(); err != nil || c.Keys == nil || c.RealmsURL != "https://auth.dms.example/realms" || c.LoginEvents != "" || c.Mail.Host != "mail.example" || c.Metrics != (Metrics{Addr: ":9090"}) {
 		t.Errorf("%q %v", c.RealmsURL, err)
+	}
+	t.Run("monitoring", func(t *testing.T) {
+		t.Setenv("DMS_KEYCLOAK_METRICS_URL", "http://keycloak:9000/metrics")
+		t.Setenv("DMS_METRICS_TOKEN", strings.Repeat("m", 32))
+		t.Setenv("DMS_METRICS_ADDR", "127.0.0.1:9100")
+		if c, err := LoadPlatform(); err != nil || c.LoginEvents != "http://keycloak:9000/metrics" || c.Metrics != (Metrics{"127.0.0.1:9100", strings.Repeat("m", 32)}) {
+			t.Errorf("%+v %v", c.Metrics, err)
+		}
+	})
+	for name, value := range map[string]string{"DMS_METRICS_TOKEN": "short", "DMS_KEYCLOAK_METRICS_URL": "keycloak:9000", "DMS_SMTP_HOST": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, value)
+			if _, err := LoadPlatform(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%q: %v", value, err)
+			}
+		})
 	}
 	for _, other := range []string{"DMS_SECRET", "DMS_FILES_SECRET", "DMS_DESTRUCTION_SECRET"} {
 		t.Setenv("DMS_PLATFORM_SECRET", os.Getenv(other))

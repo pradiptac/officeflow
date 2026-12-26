@@ -24,6 +24,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/heartbeat"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/search"
 	"github.com/pradiptac/officeflow/services/dms/internal/staging"
@@ -64,8 +65,7 @@ func run() error {
 		return fmt.Errorf("DMS_SOLR_URL: %w", err)
 	}
 	indexer := search.NewWorker(db, index, log)
-	mailer := notifications.NewWorker(db, notifications.Server{Host: cfg.Mail.Host, Port: cfg.Mail.Port, From: cfg.Mail.From, StartTLS: cfg.Mail.StartTLS,
-		User: cfg.Mail.User, Password: cfg.Mail.Password, Hello: cfg.BaseURL.Hostname()}, cfg.FileKeys, cfg.BaseURL, log)
+	mailer := notifications.NewWorker(db, cfg.Mail.Server(cfg.BaseURL), cfg.FileKeys, cfg.BaseURL, log)
 	platforms, reader := files.NewPlatforms(cfg.RealmsURL, cfg.FileKeys), texts.NewReader(cfg.ReaderURL)
 	monitor := health.NewMonitor(log, 2*time.Second,
 		health.Check{Name: "postgres", Required: true, Run: db.Ping},
@@ -75,14 +75,17 @@ func run() error {
 		health.Check{Name: "solr", Run: indexer.Check},
 		health.Check{Name: "reader", Run: reader.Check},
 	)
-	server := &http.Server{Addr: cfg.InternalAddr, Handler: health.Handler(monitor), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second}
-	failed := make(chan error, 1)
-	go func() {
-		if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-			failed <- err
-			stop()
-		}
-	}()
+	measure.Program(func() map[string]bool { return monitor.Report().Services }, db.Connections)
+	servers := append(measure.Servers(cfg.Metrics.Addr, cfg.Metrics.Token), &http.Server{Addr: cfg.InternalAddr, Handler: health.Handler(monitor), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second})
+	failed := make(chan error, len(servers))
+	for _, server := range servers {
+		go func() {
+			if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+				failed <- err
+				stop()
+			}
+		}()
+	}
 	checked := make(chan struct{})
 	go func() { monitor.Run(ctx, 3*time.Second); close(checked) }()
 
@@ -111,7 +114,10 @@ func run() error {
 	others.Wait()
 	end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	err = server.Shutdown(end)
+	err = nil
+	for _, server := range servers {
+		err = errors.Join(err, server.Shutdown(end))
+	}
 	select {
 	case failure := <-failed:
 		err = errors.Join(failure, err)

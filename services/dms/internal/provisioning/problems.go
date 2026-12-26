@@ -87,6 +87,23 @@ UNION ALL
 	FROM tenant_setups WHERE NOT stopped AND problem <> '' AND (todo = '{}' OR begun_at < now() - interval '15 minutes')
 `
 
+// Queues lists what can be waiting. The website has words for each.
+var Queues = []string{"uploads", "texts", "pages", "search", "emails", "timers", "destruction", "setups", "tasks", "tasks_overdue"}
+
+// queues counts it for all tenants together. The last two wait for people, the others for our
+// programs. Work that is tried again later counts, but not as old.
+const queues = `
+	SELECT 'uploads', count(*), min(received_at) FROM uploads WHERE state = 'checking'
+UNION ALL SELECT 'texts', count(*), min(next_try_at) FILTER (WHERE next_try_at <= now()) FROM file_texts WHERE state = 'waiting'
+UNION ALL SELECT 'pages', count(*), min(requested_at) FROM file_pages WHERE state = 'waiting'
+UNION ALL SELECT 'search', count(*), min(next_try_at) FILTER (WHERE next_try_at <= now()) FROM search_entries WHERE indexed < wanted
+UNION ALL SELECT 'emails', count(*), min(n.created_at) FROM notification_emails e JOIN notifications n ON n.tenant_id = e.tenant_id AND n.id = e.notification_id WHERE e.state = 'waiting'
+UNION ALL SELECT 'timers', count(*), min(fires_at) FROM workflow_timers WHERE fires_at <= now()
+UNION ALL SELECT 'destruction', count(*), min(next_try_at) FROM file_destructions WHERE next_try_at <= now()
+UNION ALL SELECT 'setups', count(*), min(begun_at) FROM tenant_setups WHERE todo <> '{}' AND NOT stopped
+UNION ALL SELECT 'tasks', count(*), min(created_at) FROM workflow_tasks WHERE state = 'open'
+UNION ALL SELECT 'tasks_overdue', count(*), min(s.due_at) FROM workflow_tasks t JOIN workflow_steps s ON s.tenant_id = t.tenant_id AND s.id = t.step_id WHERE t.state = 'open' AND s.due_at < now()`
+
 // Problems lists them for tenantctl.
 func (s *Service) Problems(ctx context.Context) ([]Problem, error) {
 	rows, err := s.DB.Query(ctx, `SELECT t.slug, p.text FROM tenants t JOIN (`+problems+`) p ON p.tenant_id = t.id ORDER BY t.slug, p.since`)

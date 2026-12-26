@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 )
 
@@ -29,14 +30,14 @@ type Tokens struct {
 // NewSignedTokens logs in to the realm of a tenant with a signed statement.
 func NewSignedTokens(realmsURL, realm, client string, keys *secret.Keys) *Tokens {
 	issuer := realmsURL + "/" + realm
-	return &Tokens{issuer: issuer, http: &http.Client{Timeout: 10 * time.Second}, credentials: func(form url.Values) error {
+	return &Tokens{issuer: issuer, http: &http.Client{Timeout: 10 * time.Second, Transport: measure.Transport("keycloak", http.DefaultTransport)}, credentials: func(form url.Values) error {
 		return SignRequest(form, keys, client, issuer)
 	}}
 }
 
 // NewPasswordTokens logs in with the password of a client.
 func NewPasswordTokens(realmsURL, realm, client, password string) *Tokens {
-	return &Tokens{issuer: realmsURL + "/" + realm, http: &http.Client{Timeout: 10 * time.Second}, credentials: func(form url.Values) error {
+	return &Tokens{issuer: realmsURL + "/" + realm, http: &http.Client{Timeout: 10 * time.Second, Transport: measure.Transport("keycloak", http.DefaultTransport)}, credentials: func(form url.Values) error {
 		form.Set("client_id", client)
 		form.Set("client_secret", password)
 		return nil

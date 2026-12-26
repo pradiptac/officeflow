@@ -14,12 +14,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/alerts"
+	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
 	"github.com/pradiptac/officeflow/services/dms/internal/login"
 	"github.com/pradiptac/officeflow/services/dms/internal/operators"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/heartbeat"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenants"
 )
@@ -53,21 +56,33 @@ func run() error {
 		return err
 	}
 	defer db.Close()
-	monitor := health.NewMonitor(log, checkTimeout, health.Check{Name: "postgres", Required: true, Run: db.Ping})
+	var logins *keycloak.Failures
+	if cfg.LoginEvents != "" {
+		logins = keycloak.NewFailures(cfg.LoginEvents)
+	}
+	watcher, customers := alerts.NewWatcher(db, cfg.Mail.Server(cfg.BaseURL), cfg.BaseURL, logins, log), tenants.New(db, cfg.BaseURL)
+	monitor := health.NewMonitor(log, checkTimeout,
+		health.Check{Name: "postgres", Required: true, Run: db.Ping},
+		health.Check{Name: "alerts", Run: watcher.Check},
+		health.Check{Name: "mail", Run: watcher.CheckMail})
+	measure.Program(func() map[string]bool { return monitor.Report().Services }, db.Connections)
+	measure.Add(tenants.Numbers{Service: customers})
 	checksDone := make(chan struct{})
 	go func() {
-		var both sync.WaitGroup
-		both.Go(func() { heartbeat.Run(ctx, db.InPlatform, "platform", monitor, heartbeat.Interval, log) })
+		var others sync.WaitGroup
+		others.Go(func() { heartbeat.Run(ctx, db.InPlatform, "platform", monitor, heartbeat.Interval, log) })
+		others.Go(func() { watcher.Run(ctx) })
 		monitor.Run(ctx, checkInterval)
-		both.Wait()
+		others.Wait()
 		close(checksDone)
 	}()
 	defer func() { stop(); <-checksDone }() // before the connection above is closed
 
 	people := operators.New(db, cfg.BaseURL, login.New(cfg.RealmsURL, cfg.Keys, cfg.BaseURL.Scheme == "https", log), log)
-	return httpapi.Serve(ctx, log,
-		httpapi.NewServer(cfg.ListenAddr, httpapi.NewHandler(log, people.Guard, routes(monitor, people, tenants.New(db, cfg.BaseURL)))),
-		httpapi.NewServer(cfg.InternalAddr, health.Handler(monitor)))
+	return httpapi.Serve(ctx, log, append([]*http.Server{
+		httpapi.NewServer(cfg.ListenAddr, httpapi.NewHandler(log, people.Guard, routes(monitor, people, customers))),
+		httpapi.NewServer(cfg.InternalAddr, health.Handler(monitor)),
+	}, measure.Servers(cfg.Metrics.Addr, cfg.Metrics.Token)...)...)
 }
 
 // routes must match api/openapi/platform.yaml; a test compares them.

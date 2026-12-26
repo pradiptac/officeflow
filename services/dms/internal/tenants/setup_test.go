@@ -2,9 +2,17 @@ package tenants_test
 
 import (
 	"fmt"
+	"iter"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"uuid"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/tenants"
 )
 
 const order = `{"slug":"acme","name":" Acme & Söhne ","admin_email":"Boss@acme.example","quota_gb":20,"max_file_mb":100}`
@@ -108,6 +116,19 @@ func TestRename(t *testing.T) {
 	b.want(409, "POST", path+"/invitation", "") // the first administrator is not known
 }
 
+// numbers yields what a monitoring system gets.
+func (s *system) numbers() iter.Seq[string] {
+	base, _ := url.Parse("https://dms.example")
+	registry := prometheus.NewPedanticRegistry()
+	registry.MustRegister(tenants.Numbers{Service: tenants.New(s.db.As(s.t, "dms_platform", 1), base)})
+	w := httptest.NewRecorder()
+	promhttp.HandlerFor(registry, promhttp.HandlerOpts{}).ServeHTTP(w, httptest.NewRequestWithContext(s.t.Context(), "GET", "/", nil))
+	if w.Code != 200 {
+		s.t.Errorf("%d %s", w.Code, w.Body)
+	}
+	return strings.SplitSeq(w.Body.String(), "\n")
+}
+
 func TestHealth(t *testing.T) {
 	s := start(t)
 	s.operator()
@@ -132,6 +153,53 @@ func TestHealth(t *testing.T) {
 	}
 	if p := problems[1].(map[string]any); p["tenant_id"] != acme || p["kind"] != "text_failed" || p["count"] != 3.0 {
 		t.Errorf("the older problem: %v", p)
+	}
+
+	// What they measured counts while they live. Then: queues, warnings, emails.
+	s.db.Exec(t, `UPDATE platform_programs SET measures = '{"requests": 40, "failed": 2, "disk_used": 0.5}'`)
+	s.db.Exec(t, `INSERT INTO platform_queues (queue, waiting, oldest) VALUES ('texts', 4, now()), ('pages', 0, NULL)`)
+	s.db.Exec(t, `INSERT INTO platform_alerts (id, kind, program, tenant_id, facts, ended_at) VALUES (gen_random_uuid(), 'slow', 'api', NULL, '{"count": 20}', NULL), (gen_random_uuid(), 'slow', 'worker', NULL, '{}', now()), (gen_random_uuid(), 'check_late', '', $1, '{}', NULL), (gen_random_uuid(), 'disk_full', '', NULL, '{}', NULL)`, acme)
+	s.db.Exec(t, `UPDATE platform_alerts SET seen_at = now() - interval '3 minutes' WHERE kind = 'disk_full'`) // over, or nearly
+	got = b.want(200, "GET", "/health", "")
+	var numbers []any
+	for _, p := range got["programs"].([]any)[:2] {
+		numbers = append(numbers, p.(map[string]any)["measures"].(map[string]any)["requests"], p.(map[string]any)["measures"].(map[string]any)["failed"])
+	}
+	if fmt.Sprint(numbers) != "[40 2 0 0]" {
+		t.Errorf("numbers: %v", numbers)
+	}
+	if q := got["queues"].([]any); len(q) != 2 || fmt.Sprint(q[0]) != "map[name:pages oldest:<nil> waiting:0]" || q[1].(map[string]any)["waiting"] != 4.0 {
+		t.Errorf("queues: %v", q)
+	}
+	if w := got["warnings"].([]any); len(w) != 1 || w[0].(map[string]any)["kind"] != "slow" || fmt.Sprint(w[0].(map[string]any)["facts"]) != "map[count:20]" {
+		t.Errorf("warnings: %v", w)
+	}
+	if n := b.want(200, "GET", "/overview", "")["warnings"]; n != 1.0 {
+		t.Errorf("the overview has %v warnings", n)
+	}
+	if e := got["emails"].(map[string]any); fmt.Sprint(e) != "map[last_at:<nil> people:1 watching:false]" {
+		t.Errorf("emails: %v", e)
+	}
+	s.db.Exec(t, `UPDATE platform_watch SET looked_at = now(), mailed_at = now()`)
+	if e := b.want(200, "GET", "/health", "")["emails"].(map[string]any); e["watching"] != true || e["last_at"] == nil {
+		t.Errorf("emails: %v", e)
+	}
+	found := map[string]string{}
+	for m := range s.numbers() {
+		name, value, _ := strings.Cut(m, " ")
+		found[name] = value
+	}
+	for name, want := range map[string]string{`dms_tenants{status="active"}`: "1", `dms_problems{kind="text_failed"}`: "3", `dms_queue_waiting{queue="texts"}`: "4", `dms_queue_oldest_seconds{queue="pages"}`: "0", `dms_alerts{kind="slow"}`: "1",
+		`dms_programs{name="api",status="silent"}`: "1", `dms_programs{name="api",status="degraded"}`: "1", "dms_stored_bytes": "0", "dms_quota_bytes": "", "dms_backup_age_seconds": "missing"} {
+		value, there := found[name]
+		if want == "missing" && there || want != "missing" && !there || want != "" && want != "missing" && value != want {
+			t.Errorf("%s = %q, %t", name, value, there)
+		}
+	}
+	for name := range found {
+		if strings.Contains(name, "acme") {
+			t.Errorf("%s names a customer", name)
+		}
 	}
 
 	// Backups: none, fresh ones, old ones.

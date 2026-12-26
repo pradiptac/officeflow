@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 )
 
@@ -48,7 +49,10 @@ func (w *Worker) Run(ctx context.Context, every time.Duration) {
 func (w *Worker) Look(ctx context.Context) (int, error) {
 	timers, err := w.db.DueTimers(ctx, perLook)
 	for _, t := range timers {
-		if err := w.ring(ctx, t); err != nil && ctx.Err() == nil {
+		began := time.Now()
+		err := w.ring(ctx, t)
+		measure.Job(ctx, "workflow_timer", began, err)
+		if err != nil && ctx.Err() == nil {
 			w.log.WarnContext(ctx, "a workflow will be tried again", "tenant_id", t.Tenant, "instance_id", t.Instance, "error", err)
 			// Longer and longer pauses, up to an hour. After three tries tenantctl problems shows it.
 			if err := w.db.InTenant(ctx, t.Tenant, func(tx pgx.Tx) error {

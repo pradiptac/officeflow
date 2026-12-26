@@ -1,0 +1,8 @@
+global: { scrape_interval: 15s, scrape_timeout: 10s }
+
+# Every copy of a program has an address of its own under the same name.
+scrape_configs:
+  - job_name: dms
+    authorization: { credentials_file: /run/secrets/metrics_token }
+    dns_sd_configs: [{ names: [api, worker, platform], type: A, port: 9090, refresh_interval: 15s }]
+    relabel_configs: [{ source_labels: [__meta_dns_name], target_label: program }]

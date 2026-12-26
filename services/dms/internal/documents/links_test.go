@@ -16,7 +16,8 @@ import (
 
 	"github.com/pradiptac/officeflow/services/dms/internal/links"
 	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
-	"github.com/pradiptac/officeflow/services/dms/internal/notifications/mailtest"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/mailer/mailtest"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 )
 
 // visitor is a browser without an account.
@@ -278,6 +279,7 @@ func TestPasswordsOfLinks(t *testing.T) {
 	if s.db.Count(t, `SELECT count(*) FROM external_links WHERE position('blue' IN encode(password, 'escape')) > 0`) != 0 {
 		t.Error("the password is in the database")
 	}
+	refused := measure.Look().RefusedLinks
 	w := v.send("POST", "/open", obj{"token": v.token})
 	if got, out := answer(w); got != "200 password" || out["visit"] != nil || strings.Contains(w.Body.String(), "Offer") || len(w.Result().Cookies()) != 0 { //nolint:bodyclose // of a recorder
 		t.Errorf("without the password: %s", w.Body)
@@ -299,6 +301,9 @@ func TestPasswordsOfLinks(t *testing.T) {
 	}
 	if got := v.open(obj{"password": "blue horse ü"}); got != "429 TOO_MANY_ATTEMPTS" {
 		t.Error(got)
+	}
+	if got := measure.Look().RefusedLinks - refused; got < 18 { // operators learn that somebody guesses; other tests add some
+		t.Errorf("%d refused tries were counted", got)
 	}
 	if got := v.load("/content"); got != "Offer.pdf" { // whoever is in stays in
 		t.Error(got)

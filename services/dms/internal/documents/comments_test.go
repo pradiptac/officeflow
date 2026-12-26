@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pradiptac/officeflow/services/dms/internal/notifications/mailtest"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/mailer/mailtest"
 )
 
 func (p person) comment(document, words string) string {

@@ -16,6 +16,8 @@ import (
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 )
 
 // Pages is the start of the keys of pictures of pages. Keys of uploads start with a tenant.
@@ -53,13 +55,13 @@ func New(s Settings) (*Store, error) {
 		Region:       "us-east-1", // fixed, otherwise the client asks for it first
 		BucketLookup: minio.BucketLookupPath,
 		MaxRetries:   1, // callers repeat whole steps
-		Transport: &http.Transport{
+		Transport: measure.Transport("staging", &http.Transport{
 			DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
 			TLSHandshakeTimeout:   5 * time.Second,
 			ResponseHeaderTimeout: time.Minute,
 			IdleConnTimeout:       time.Minute,
 			MaxIdleConnsPerHost:   16,
-		},
+		}),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("staging settings: %w", err)

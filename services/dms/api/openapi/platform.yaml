@@ -325,7 +325,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [active, suspended, provisioning, stored, quota_gb, people, notices, notices_total, problems, programs_down, backups_late]
+                required: [active, suspended, provisioning, stored, quota_gb, people, notices, notices_total, problems, programs_down, backups_late, warnings]
                 properties:
                   active: { type: integer }
                   suspended: { type: integer }
@@ -348,6 +348,7 @@ paths:
                   problems: { type: integer, description: See health }
                   programs_down: { type: integer }
                   backups_late: { type: boolean, description: See backups in health }
+                  warnings: { type: integer, description: "Others in health, such as many errors or a full disk" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/platform/usage/days:
     get:
@@ -436,19 +437,30 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [programs, problems, problems_total, backups]
+                required: [programs, problems, problems_total, backups, warnings, queues, emails]
                 properties:
                   programs:
                     type: array
                     items:
                       type: object
-                      required: [name, instance, status, services, seen_at]
+                      required: [name, instance, status, services, seen_at, measures]
                       properties:
                         name: { type: string, enum: [api, worker, provisioner, platform] }
                         instance: { type: string, description: "Empty: none was ever seen" }
                         status: { type: string, enum: [ok, degraded, unavailable, silent], description: "silent: no sign of life for a minute" }
                         services: { type: object, additionalProperties: { type: boolean }, description: Whether it can reach each service }
                         seen_at: { type: [string, "null"], format: date-time }
+                        measures:
+                          type: object
+                          description: Of the last five minutes; zeros if it is silent
+                          required: [requests, failed, slow, refused_links, failed_logins, disk_used]
+                          properties:
+                            requests: { type: integer }
+                            failed: { type: integer, description: Answered with an error of the server }
+                            slow: { type: integer, description: Took longer than two seconds, without uploads and downloads }
+                            refused_links: { type: integer, description: "Requests with an unknown or ended external link, or a wrong password or code" }
+                            failed_logins: { type: integer, description: Only of the program platform; of all organizations }
+                            disk_used: { type: number, minimum: 0, maximum: 1, description: "0: unknown" }
                   problems:
                     type: array
                     description: The newest 200. They name no person and no document; tenantctl problems says more
@@ -473,6 +485,42 @@ paths:
                       late: { type: boolean, description: There is none that is less than about a day old }
                       noted_at: { type: [string, "null"], format: date-time, description: When the list of destroyed documents was stored last outside of the server }
                       note_late: { type: boolean, description: That is more than about an hour ago }
+                  warnings:
+                    type: array
+                    description: What is wrong with the platform itself. Operators get an email about it when it stays for two minutes
+                    items:
+                      type: object
+                      required: [kind, program, facts, since]
+                      properties:
+                        kind: { $ref: "#/components/schemas/WarningKind" }
+                        program: { type: string, description: "That it is about; empty: none" }
+                        facts:
+                          type: object
+                          description: Depends on the kind
+                          properties:
+                            count: { type: integer }
+                            requests: { type: integer }
+                            percent: { type: integer }
+                            services: { type: array, items: { type: string } }
+                        since: { type: string, format: date-time }
+                  queues:
+                    type: array
+                    description: What waits in all organizations together
+                    items:
+                      type: object
+                      required: [name, waiting, oldest]
+                      properties:
+                        name: { $ref: "#/components/schemas/Queue" }
+                        waiting: { type: integer }
+                        oldest: { type: [string, "null"], format: date-time, description: Since when the first one could be done }
+                  emails:
+                    type: object
+                    description: Whether operators learn about problems by email
+                    required: [people, last_at, watching]
+                    properties:
+                      people: { type: integer, description: Who get them }
+                      last_at: { type: [string, "null"], format: date-time }
+                      watching: { type: boolean, description: Somebody has looked for problems in the last five minutes }
         default: { $ref: "#/components/responses/Error" }
 components:
   parameters:
@@ -579,6 +627,12 @@ components:
             attempts: { type: integer, description: Of the first step in todo }
             next_try_at: { type: string, format: date-time }
             admin_email: { type: string, description: As it was entered for the first administrator }
+    WarningKind:
+      type: string
+      enum: [program_silent, program_degraded, many_errors, slow, disk_full, backup_late, list_late, failed_logins, refused_links]
+    Queue:
+      type: string
+      enum: [uploads, texts, pages, search, emails, timers, destruction, setups, tasks, tasks_overdue]
     ProblemKind:
       type: string
       enum:
