@@ -77,57 +77,80 @@ func Can(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permission stri
 	return allowed, nil
 }
 
+// Everything returns those of all permissions that Can would allow for the whole tenant, in the order
+// of Permissions. The website asks this for every page; a test compares both answers.
+func Everything(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID) ([]string, error) {
+	rows, err := tx.Query(ctx, `
+		WITH effects AS MATERIALIZED (
+			SELECT r.id, r.administrator, g.effect FROM role_grants g JOIN roles r ON r.tenant_id = g.tenant_id AND r.id = g.role_id
+			WHERE g.tenant_id = $1 AND g.department_id IS NULL
+				AND (g.expires_at IS NULL OR g.expires_at > now())
+				AND (g.user_id = $2 OR g.group_id IN (SELECT group_id FROM group_members WHERE tenant_id = $1 AND user_id = $2))
+		)
+		SELECT a.permission FROM unnest($3::text[]) WITH ORDINALITY a (permission, place)
+		JOIN effects e ON e.administrator OR EXISTS (SELECT FROM role_permissions p WHERE p.tenant_id = $1 AND p.role_id = e.id AND p.permission = a.permission)
+		GROUP BY a.permission, a.place HAVING bool_or(e.effect = 'allow') AND NOT bool_or(e.effect = 'deny') ORDER BY a.place`,
+		tenant, user, Permissions)
+	if err != nil {
+		return nil, fmt.Errorf("list permissions: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 type effect struct {
 	department      *uuid.UUID // nil: the whole tenant
 	allowed, denied bool
 }
 
-// effects tells what grants say about a permission in the whole tenant and in every department.
-func effects(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permission string) ([]effect, error) {
+// effects tells what grants say about permissions in the whole tenant and in the departments.
+// Several permissions are read together, because most pages need more than one.
+func effects(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permissions []string) (map[string][]effect, error) {
 	rows, err := tx.Query(ctx, `
 		WITH RECURSIVE effects AS (
-			SELECT g.department_id, g.effect FROM role_grants g JOIN roles r ON r.tenant_id = g.tenant_id AND r.id = g.role_id
+			SELECT a.permission, g.department_id, g.effect FROM role_grants g JOIN roles r ON r.tenant_id = g.tenant_id AND r.id = g.role_id
+			JOIN unnest($3::text[]) a (permission) ON r.administrator OR EXISTS (SELECT FROM role_permissions p WHERE p.tenant_id = $1 AND p.role_id = r.id AND p.permission = a.permission)
 			WHERE g.tenant_id = $1
 				AND (g.expires_at IS NULL OR g.expires_at > now())
 				AND (g.user_id = $2 OR g.group_id IN (SELECT group_id FROM group_members WHERE tenant_id = $1 AND user_id = $2))
-				AND (r.administrator OR EXISTS (SELECT FROM role_permissions p WHERE p.tenant_id = $1 AND p.role_id = r.id AND p.permission = $3))
 			UNION ALL
-			SELECT department_id, 'allow' FROM department_members
-			WHERE $3 = ANY ($4) AND tenant_id = $1 AND user_id = $2 AND manager
-		), own AS (
-			SELECT d.id, d.parent_id,
-				EXISTS (SELECT FROM effects e WHERE e.effect = 'allow' AND (e.department_id IS NULL OR e.department_id = d.id)) AS allowed,
-				EXISTS (SELECT FROM effects e WHERE e.effect = 'deny' AND (e.department_id IS NULL OR e.department_id = d.id)) AS denied
-			FROM departments d WHERE d.tenant_id = $1
+			SELECT a.permission, m.department_id, 'allow' FROM department_members m JOIN unnest($3::text[]) a (permission) ON a.permission = ANY ($4)
+			WHERE m.tenant_id = $1 AND m.user_id = $2 AND m.manager
 		), tree AS (
-			SELECT id, allowed, denied FROM own WHERE parent_id IS NULL
-			UNION ALL
-			SELECT o.id, o.allowed OR t.allowed, o.denied OR t.denied FROM own o JOIN tree t ON o.parent_id = t.id
+			SELECT e.permission, d.id, e.effect FROM effects e
+			JOIN departments d ON d.tenant_id = $1 AND (d.id = e.department_id OR e.department_id IS NULL AND d.parent_id IS NULL)
+			UNION
+			SELECT t.permission, d.id, t.effect FROM departments d JOIN tree t ON d.parent_id = t.id WHERE d.tenant_id = $1
 		)
-		SELECT id, allowed, denied FROM tree WHERE allowed OR denied
+		SELECT permission, id, bool_or(effect = 'allow'), bool_or(effect = 'deny') FROM tree GROUP BY permission, id
 		UNION ALL
-		SELECT NULL, coalesce(bool_or(effect = 'allow'), false), coalesce(bool_or(effect = 'deny'), false) FROM effects WHERE department_id IS NULL`,
-		tenant, user, permission, managers)
+		SELECT permission, NULL, bool_or(effect = 'allow'), bool_or(effect = 'deny') FROM effects WHERE department_id IS NULL GROUP BY permission`,
+		tenant, user, permissions, managers)
 	if err != nil {
 		return nil, fmt.Errorf("list permissions: %w", err)
 	}
-	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (e effect, err error) {
-		return e, row.Scan(&e.department, &e.allowed, &e.denied)
-	})
-	if err != nil {
+	all := map[string][]effect{}
+	var permission string
+	var e effect
+	if _, err := pgx.ForEachRow(rows, []any{&permission, &e.department, &e.allowed, &e.denied}, func() error {
+		all[permission] = append(all[permission], e)
+		return nil
+	}); err != nil {
 		return nil, fmt.Errorf("list permissions: %w", err)
 	}
 	return all, nil
 }
 
-// Departments returns every department for which Can would allow the permission. It reads
-// them all at once, for lists; a test compares both answers.
-func Departments(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permission string) (map[uuid.UUID]bool, error) {
-	all, err := effects(ctx, tx, tenant, user, permission)
-	allowed := map[uuid.UUID]bool{}
-	for _, e := range all {
-		if e.department != nil && e.allowed && !e.denied {
-			allowed[*e.department] = true
+// Departments returns, for each of the permissions, every department for which Can would allow it.
+// It reads them all at once, for lists; a test compares both answers.
+func Departments(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permissions ...string) (map[string]map[uuid.UUID]bool, error) {
+	all, err := effects(ctx, tx, tenant, user, permissions)
+	allowed := map[string]map[uuid.UUID]bool{}
+	for _, permission := range permissions {
+		allowed[permission] = map[uuid.UUID]bool{}
+		for _, e := range all[permission] {
+			if e.department != nil && e.allowed && !e.denied {
+				allowed[permission][*e.department] = true
+			}
 		}
 	}
 	return allowed, err
@@ -186,7 +209,7 @@ func Somewhere(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permissio
 		return ok, err
 	}
 	departments, err := Departments(ctx, tx, tenant, user, permission)
-	return len(departments) > 0, err
+	return len(departments[permission]) > 0, err
 }
 
 // HoldsRole tells whether a user has any role, directly or through a group.

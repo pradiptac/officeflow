@@ -16,5 +16,6 @@ COPY --from=build /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 COPY --from=build /src/.next/standalone ./
 COPY --from=build /src/.next/static ./.next/static
+COPY --from=build /src/start.mjs ./
 USER 1000
-CMD ["node", "server.js"]
+CMD ["node", "start.mjs"]

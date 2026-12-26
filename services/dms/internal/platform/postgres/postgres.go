@@ -29,6 +29,8 @@ func Open(ctx context.Context, url string) (*DB, error) {
 	if err != nil {
 		return nil, errors.New("database URL is not valid") // the original error can show parts of it
 	}
+	// Compiling a query takes PostgreSQL up to three seconds, and running ours a few milliseconds (ADR-046).
+	cfg.ConnConfig.RuntimeParams["jit"] = "off"
 	cfg.AfterConnect = refusePrivilegedRole
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

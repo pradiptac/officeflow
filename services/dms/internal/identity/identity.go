@@ -278,18 +278,10 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) error {
 func (s *Service) me(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	p, t := From(ctx), tenancy.From(ctx)
-	permissions := []string{}
-	err := s.db.InTenant(ctx, t.ID, func(tx pgx.Tx) error {
-		for _, permission := range access.Permissions {
-			ok, err := access.Can(ctx, tx, t.ID, p.UserID, permission, nil)
-			if err != nil {
-				return err
-			}
-			if ok {
-				permissions = append(permissions, permission)
-			}
-		}
-		return nil
+	var permissions []string
+	err := s.db.InTenant(ctx, t.ID, func(tx pgx.Tx) (err error) {
+		permissions, err = access.Everything(ctx, tx, t.ID, p.UserID)
+		return err
 	})
 	if err != nil {
 		return err

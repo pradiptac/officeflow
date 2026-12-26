@@ -106,7 +106,7 @@ func (c call) places() (p places, err error) {
 	}
 	mine, err := access.Departments(c, c.Tx, c.tenant, c.user, access.ManageTags)
 	p.Departments = []uuid.UUID{}
-	for id, may := range mine {
+	for id, may := range mine[access.ManageTags] {
 		if may {
 			p.Departments = append(p.Departments, id)
 		}
@@ -118,29 +118,63 @@ func (c call) places() (p places, err error) {
 func (c call) find(where places, filter string, args ...any) ([]Tag, error) {
 	rows, err := c.Query(c, `
 		SELECT t.id, n.name, ARRAY(SELECT name FROM tag_names s WHERE s.tenant_id = $1 AND s.tag_id = t.id AND NOT main ORDER BY lower(name)),
-			t.department_id, d.name, t.restricted, t.active,
-			(SELECT count(*) FROM document_tags x JOIN documents o ON o.tenant_id = x.tenant_id AND o.id = x.document_id WHERE x.tenant_id = $1 AND x.tag_id = t.id AND o.deleted_at IS NULL)
+			t.department_id, d.name, t.restricted, t.active
 		FROM tags t JOIN tag_names n ON n.tenant_id = t.tenant_id AND n.tag_id = t.id AND n.main
 		LEFT JOIN departments d ON d.tenant_id = t.tenant_id AND d.id = t.department_id
 		WHERE t.tenant_id = $1 AND `+filter, append([]any{c.tenant}, args...)...)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (t Tag, err error) {
+	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (t Tag, err error) {
 		var dep *uuid.UUID
 		var name *string
-		var count int
-		err = row.Scan(&t.ID, &t.Name, &t.Synonyms, &dep, &name, &t.Restricted, &t.Active, &count)
+		err = row.Scan(&t.ID, &t.Name, &t.Synonyms, &dep, &name, &t.Restricted, &t.Active)
 		t.CanManage = where.Everywhere
 		if dep != nil {
 			t.Department = &department{*dep, *name}
 			t.CanManage = slices.Contains(where.Departments, *dep)
 		}
-		if t.CanManage {
-			t.Documents = &count
-		}
 		return t, err
 	})
+	if err != nil {
+		return nil, err
+	}
+	return found, c.count(found)
+}
+
+// count adds how many documents outside of the trash have the tags that the user manages. All together,
+// and only from indexes, because there can be very many.
+func (c call) count(tags []Tag) error {
+	number := map[uuid.UUID]int{}
+	ids := []uuid.UUID{}
+	for _, t := range tags {
+		if t.CanManage {
+			ids = append(ids, t.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := c.Query(c, `
+		SELECT tag_id, count(*) FROM document_tags WHERE tenant_id = $1 AND tag_id = ANY ($2) GROUP BY tag_id
+		UNION ALL
+		SELECT x.tag_id, -count(*) FROM documents d JOIN document_tags x ON x.tenant_id = d.tenant_id AND x.document_id = d.id
+			WHERE d.tenant_id = $1 AND d.deleted_at IS NOT NULL AND x.tag_id = ANY ($2) GROUP BY x.tag_id`, c.tenant, ids)
+	if err != nil {
+		return err
+	}
+	var id uuid.UUID
+	var n int
+	if _, err := pgx.ForEachRow(rows, []any{&id, &n}, func() error { number[id] += n; return nil }); err != nil {
+		return err
+	}
+	for i, t := range tags {
+		if t.CanManage {
+			n := number[t.ID]
+			tags[i].Documents = &n
+		}
+	}
+	return nil
 }
 
 func (s *Service) list(w http.ResponseWriter, r *http.Request) error {

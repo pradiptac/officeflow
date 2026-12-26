@@ -134,7 +134,7 @@ func (p person) mayUpload(ctx context.Context, tx pgx.Tx) (ok bool, err error) {
 		return false, err
 	}
 	args := []any{p.tenant.ID}
-	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM documents d WHERE d.tenant_id = $1 AND d.deleted_at IS NULL AND `+edit.Where(&args)+`)`, args...).Scan(&ok)
+	err = tx.QueryRow(ctx, `SELECT EXISTS (`+access.Newest(edit.Sources(&args), ``, `d.deleted_at IS NULL AND `+edit.Where(&args), `1`)+`)`, args...).Scan(&ok)
 	return ok, err
 }
 

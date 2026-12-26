@@ -2,7 +2,7 @@
 # tenant, next to the stack in compose.yaml.
 services:
   opencloud:
-    image: dms-opencloud:9.1.2 # built with the main stack
+    image: dms-opencloud:${OPENCLOUD_VERSION:-9.1.2} # built with the main stack; scripts/files.sh opencloud changes it for one tenant
     pull_policy: never
     restart: unless-stopped
     read_only: true

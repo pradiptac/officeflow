@@ -834,6 +834,28 @@ func TestAccessAgreesWithTheRules(t *testing.T) {
 			}
 		}
 	}
+	// All permissions for the whole tenant at once, as the website asks.
+	for _, p := range people {
+		if err := db.InTenant(t.Context(), a.id, func(tx pgx.Tx) error {
+			var want []string
+			for _, permission := range access.Permissions {
+				can, err := access.Can(t.Context(), tx, a.id, p.id, permission, nil)
+				if err != nil {
+					return err
+				}
+				if can {
+					want = append(want, permission)
+				}
+			}
+			got, err := access.Everything(t.Context(), tx, a.id, p.id)
+			if !slices.Equal(got, want) {
+				t.Errorf("may do %v, not %v", got, want)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if seen < 50 || seen > 500 {
 		t.Errorf("the example says little: %d of 560 are visible", seen)
 	}

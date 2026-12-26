@@ -198,23 +198,20 @@ func (v *Version) fields() []any {
 // those that they may restore. filter may use the arguments $1 (tenant) and those in args.
 func (c call) find(filter string, args ...any) ([]Document, error) {
 	args = append([]any{c.tenant}, args...)
+	scopes, err := access.Scopes(c, c.Tx, c.tenant, c.user, access.ViewDocuments, access.EditDocuments, access.ManageDocuments, access.ManageRetention)
+	if err != nil {
+		return nil, err
+	}
 	may, download, comment := map[string]string{}, "", ""
 	for _, permission := range []string{access.ViewDocuments, access.EditDocuments, access.ManageDocuments} {
-		scope, err := access.Documents(c, c.Tx, c.tenant, c.user, permission)
-		if err != nil {
-			return nil, err
-		}
+		scope := scopes[permission]
 		may[permission] = scope.Where(&args)
 		if permission == access.ViewDocuments {
 			download, comment = scope.WhereDownload(&args), scope.WhereComment(&args)
 		}
 	}
 	manage := may[access.ManageDocuments]
-	retain, err := access.Documents(c, c.Tx, c.tenant, c.user, access.ManageRetention)
-	if err != nil {
-		return nil, err
-	}
-	keep := retain.Granted(&args)
+	keep := scopes[access.ManageRetention].Granted(&args)
 	rows, err := c.Query(c, `
 		SELECT d.id, d.number, d.title, d.description, d.classification, d.department_id, p.name, d.owner_id, coalesce(nullif(o.display_name, ''), o.email),
 			d.created_at, d.updated_at, d.deleted_at, d.revision, `+download+`, `+comment+`, `+may[access.EditDocuments]+`, `+manage+`,
@@ -353,17 +350,22 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return httpapi.Invalid("retention must be over or ending.")
 	}
+	var few []string // queries for IDs, if only few documents can fit
+	if hold != nil {
+		few = append(few, `SELECT document_id AS id FROM legal_hold_documents WHERE tenant_id = $1 AND hold_id = $10 AND removed_at IS NULL`)
+	}
 	destroy := false
 	switch q.Get("destruction") {
 	case "":
 	case "possible": // now, if somebody asks for it and another person approves
 		destroy, deleted = true, `NOT DISTINCT FROM d.deleted_at`
-		only += ` AND (` + retention.Over + ` OR y.id IS NULL AND d.deleted_at IS NOT NULL) AND destruction_problem(d.id) = ''
+		// CASE keeps the order. Otherwise PostgreSQL asks the function, which is slow, about every document.
+		only += ` AND CASE WHEN ` + retention.Over + ` OR y.id IS NULL AND d.deleted_at IS NOT NULL THEN destruction_problem(d.id) = '' ELSE false END
 			AND NOT EXISTS (SELECT FROM destruction_items i WHERE i.tenant_id = d.tenant_id AND i.document_id = d.id AND i.state = 'waiting')`
 	case "planned": // approved
 		deleted = `NOT DISTINCT FROM d.deleted_at`
-		only += ` AND EXISTS (SELECT FROM destruction_items i JOIN destruction_requests q ON q.tenant_id = i.tenant_id AND q.id = i.request_id
-			WHERE i.tenant_id = d.tenant_id AND i.document_id = d.id AND i.state = 'waiting' AND q.state = 'approved')`
+		few = append(few, `SELECT DISTINCT i.document_id AS id FROM destruction_items i JOIN destruction_requests q ON q.tenant_id = i.tenant_id AND q.id = i.request_id
+			WHERE i.tenant_id = $1 AND i.state = 'waiting' AND q.state = 'approved'`)
 	default:
 		return httpapi.Invalid("destruction must be possible or planned.")
 	}
@@ -382,15 +384,15 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	shared := `true`
 	switch q.Get("shared") {
 	case "":
 	case "with_me":
-		shared = `d.owner_id <> $7 AND d.id IN (SELECT s.document_id FROM document_shares s WHERE ` + access.SharedWith("$1", "$7") + `)`
+		only += ` AND d.owner_id <> $7`
+		few = append(few, `SELECT DISTINCT s.document_id AS id FROM document_shares s WHERE `+access.SharedWith("$1", "$7"))
 	case "by_me":
-		shared = `d.id IN (SELECT s.document_id FROM document_shares s WHERE s.tenant_id = $1 AND s.created_by = $7 AND ` + access.ShareCounts + `)`
+		few = append(few, `SELECT DISTINCT s.document_id AS id FROM document_shares s WHERE s.tenant_id = $1 AND s.created_by = $7 AND `+access.ShareCounts)
 	case "outside": // only for those who can also revoke the links
-		shared = `d.id IN (SELECT l.document_id FROM external_links l WHERE l.tenant_id = $1 AND l.revoked_at IS NULL AND l.expires_at > now())`
+		few = append(few, `SELECT DISTINCT l.document_id AS id FROM external_links l WHERE l.tenant_id = $1 AND l.revoked_at IS NULL AND l.expires_at > now()`)
 	default:
 		return httpapi.Invalid("shared must be with_me, by_me or outside.")
 	}
@@ -403,9 +405,14 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return httpapi.Invalid("owner must be me.")
 	}
-	var found []Document
+	found, next := []Document{}, (*string)(nil)
 	err = s.in(r, func(c call) error { //nolint:contextcheck // call carries the context
 		args := []any{c.tenant, last, department, owner, strings.TrimSpace(q.Get("q")), limit + 1, c.user, template, tag, hold, policy}
+		scopes, err := access.Scopes(c, c.Tx, c.tenant, c.user, access.ViewDocuments, access.ManageDocuments)
+		if err != nil {
+			return err
+		}
+		view, manage := scopes[access.ViewDocuments], scopes[access.ManageDocuments]
 		if hold != nil {
 			if err := c.allowed(access.Can(c, c.Tx, c.tenant, c.user, access.ManageHolds, nil)); err != nil {
 				return err
@@ -417,24 +424,43 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		if q.Get("shared") == "outside" {
-			manage, err := access.Documents(c, c.Tx, c.tenant, c.user, access.ManageDocuments)
-			if err != nil {
-				return err
+			only += ` AND ` + manage.Where(&args)
+		}
+		var from []access.Source
+		if len(few) == 0 {
+			from = view.Sources(&args)
+		} else {
+			from = []access.Source{access.Single(few[0])}
+			for _, q := range few[1:] {
+				only += ` AND d.id IN (` + q + `)`
 			}
-			shared += ` AND ` + manage.Where(&args)
+		}
+		joins := ""
+		if policy != nil || strings.Contains(only, "e.day") {
+			joins = retention.Joins
+			only += ` AND ($11::uuid IS NULL OR r.policy_id = $11)`
 		}
 		// The IDs grow with time, so this is "newest first".
-		found, err = c.find(`d.deleted_at IS `+deleted+` AND ($2::uuid IS NULL OR d.id < $2) AND ($3::uuid IS NULL OR d.department_id = $3)
+		// First only which ones, because everything else about a document takes much longer.
+		rows, err := c.Query(c, access.Newest(from, joins, `d.deleted_at IS `+deleted+` AND ($2::uuid IS NULL OR d.id < $2) AND ($3::uuid IS NULL OR d.department_id = $3)
 			AND ($4::uuid IS NULL OR d.owner_id = $4) AND ($5 = '' OR strpos(lower(d.title), lower($5)) > 0 OR strpos(lower(d.number), lower($5)) > 0)
 			AND ($8::uuid IS NULL OR d.template_id = $8) AND ($9::uuid IS NULL OR d.id IN (SELECT document_id FROM document_tags WHERE tenant_id = $1 AND tag_id = $9))
-			AND $7::uuid IS NOT NULL AND ($10::uuid IS NULL OR d.id IN (SELECT document_id FROM legal_hold_documents WHERE tenant_id = $1 AND hold_id = $10 AND removed_at IS NULL))
-			AND ($11::uuid IS NULL OR r.policy_id = $11) AND `+only+` AND `+shared+` ORDER BY d.id DESC LIMIT $6`, args[1:]...)
+			AND $7::uuid IS NOT NULL AND ($10::uuid IS NULL OR true) AND ($11::uuid IS NULL OR true)
+			AND `+view.Where(&args)+` AND (d.deleted_at IS NULL OR `+manage.Where(&args)+`) AND `+only, `$6`), args...)
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return err
+		}
+		ids, next = httpapi.Cut(ids, limit, uuid.UUID.String)
+		found, err = c.find(`d.id = ANY ($2) ORDER BY d.id DESC`, ids)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	found, next := httpapi.Cut(found, limit, func(d Document) string { return d.ID.String() })
 	for i := range found {
 		found[i].Fields = nil
 	}

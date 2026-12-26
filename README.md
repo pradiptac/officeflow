@@ -124,6 +124,8 @@ days backups are kept, for example `DMS_BACKUP_DAYS=90`. Otherwise they say that
 
 Emails about problems, charts and what to do: `docs/MONITORING.md`. `make monitoring` starts the charts.
 
+How many people and documents it carries, and what a server needs: `docs/LOAD.md`.
+
 Backups and how to restore them: `docs/BACKUP.md`. `make drill` proves that it works: it deletes the whole development stack and restores it.
 
 The people who run the platform have their own website. This adds one; the invitation asks for a password and for an app with codes:

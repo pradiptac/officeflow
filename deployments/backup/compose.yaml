@@ -63,6 +63,7 @@ services:
     networks: [store]
     volumes: ["store:/data", "certificates:/certificates:ro"]
     depends_on: { certificates: { condition: service_completed_successfully } }
+    init: true # clears away what wget starts for the health check
     healthcheck: { test: [CMD, wget, --no-check-certificate, -qO/dev/null, "https://127.0.0.1:7070/health"], interval: 2s, timeout: 3s, retries: 30 }
 
   certificates:

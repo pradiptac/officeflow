@@ -2,7 +2,7 @@
 
 | Acceptance criterion | State | Evidence |
 |---|---|---|
-| Agreed load targets are met | Part D | |
+| Agreed load targets are met | Met on 4 cores and 16 GB; the goal must be confirmed by the owner (ADR-046) | `make load`, `docs/LOAD.md` |
 | Critical and high security issues are resolved | Parts C and E; the penetration test must be done by somebody outside | |
 | Tested restore within the agreed time and loss | Restore done in part A; the goals must be confirmed by the owner | `make drill`, `docs/BACKUP.md` |
 | The release checklist is signed off | Part E, by the owner | |

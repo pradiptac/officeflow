@@ -33,26 +33,19 @@ func (s *Service) listDepartments(w http.ResponseWriter, r *http.Request) error 
 	var departments []department
 	err := s.read(r, func(c call) error {
 		rows, err := c.Query(c, `
-			SELECT d.id, d.parent_id, d.name, d.code, coalesce(array_agg(m.user_id ORDER BY m.user_id) FILTER (WHERE m.manager), '{}'), count(m.user_id), d.retention_policy_id
-			FROM departments d LEFT JOIN department_members m ON m.tenant_id = d.tenant_id AND m.department_id = d.id
-			WHERE d.tenant_id = $1 GROUP BY d.id ORDER BY lower(d.name), d.id`, c.tenant)
+			SELECT d.id, d.parent_id, d.name, d.code, coalesce(m.managers, '{}'), coalesce(m.members, 0), d.retention_policy_id
+			FROM departments d LEFT JOIN (SELECT department_id, array_agg(user_id ORDER BY user_id) FILTER (WHERE manager) AS managers, count(*) AS members
+				FROM department_members WHERE tenant_id = $1 GROUP BY department_id) m ON m.department_id = d.id
+			WHERE d.tenant_id = $1 ORDER BY lower(d.name), d.id`, c.tenant)
 		if err != nil {
 			return err
 		}
 		if departments, err = pgx.CollectRows(rows, pgx.RowToStructByPos[department]); err != nil {
 			return err
 		}
-		manage, err := access.Departments(c, c.Tx, c.tenant, c.user, access.ManageDepartments)
-		if err != nil {
-			return err
-		}
-		create, err := access.Departments(c, c.Tx, c.tenant, c.user, access.CreateDocuments)
-		if err != nil {
-			return err
-		}
-		keep, err := access.Departments(c, c.Tx, c.tenant, c.user, access.ManageRetention)
+		may, err := access.Departments(c, c.Tx, c.tenant, c.user, access.ManageDepartments, access.CreateDocuments, access.ManageRetention)
 		for i, d := range departments {
-			departments[i].CanManage, departments[i].CanCreate, departments[i].CanSetRetention = manage[d.ID], create[d.ID], keep[d.ID]
+			departments[i].CanManage, departments[i].CanCreate, departments[i].CanSetRetention = may[access.ManageDepartments][d.ID], may[access.CreateDocuments][d.ID], may[access.ManageRetention][d.ID]
 		}
 		return err
 	})

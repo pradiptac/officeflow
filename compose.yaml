@@ -82,7 +82,7 @@ services:
     <<: *hardened
     image: dms-web:dev
     build: { context: apps/web, dockerfile: ../../deployments/docker/web.Dockerfile }
-    environment: { DMS_API_URL: "https://api:8443", NODE_EXTRA_CA_CERTS: /certificates/ca/ca.pem, HOSTNAME: localhost, NODE_OPTIONS: --dns-result-order=ipv4first } # with 127.0.0.1 as its name Next.js takes itself for another server
+    environment: { DMS_API_URL: "https://api:8443", DMS_WEB_PROCESSES: "${DMS_WEB_PROCESSES:-2}", NODE_EXTRA_CA_CERTS: /certificates/ca/ca.pem, HOSTNAME: localhost, NODE_OPTIONS: --dns-result-order=ipv4first } # with 127.0.0.1 as its name Next.js takes itself for another server
     network_mode: service:web-tls
     volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: trust } }]
     tmpfs: [/app/.next/cache]
@@ -295,7 +295,7 @@ services:
   postgres:
     image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     restart: unless-stopped
-    command: [postgres, -c, ssl=on, -c, ssl_cert_file=/certificates/tls.pem, -c, ssl_key_file=/certificates/tls.pem, -c, ssl_min_protocol_version=TLSv1.3, -c, hba_file=/etc/pg_hba.conf]
+    command: [postgres, -c, ssl=on, -c, ssl_cert_file=/certificates/tls.pem, -c, ssl_key_file=/certificates/tls.pem, -c, ssl_min_protocol_version=TLSv1.3, -c, hba_file=/etc/pg_hba.conf, -c, "shared_buffers=${DMS_POSTGRES_CACHE:-1GB}"]
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
       DMS_OWNER_PASSWORD: ${DMS_OWNER_PASSWORD:?}
@@ -376,6 +376,7 @@ services:
     networks: [files]
     volumes: ["s3:/data", { type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: s3 } }]
     depends_on: { certificates: { condition: service_completed_successfully } }
+    init: true # clears away what wget starts for the health check
     healthcheck: { test: [CMD, wget, --no-check-certificate, -qO/dev/null, "https://127.0.0.1:7070/health"], interval: 5s, timeout: 3s, retries: 12 }
 
   # Encryption for programs that have none of their own, or only a complicated one (ADR-043). The program
@@ -431,8 +432,8 @@ services:
 
   # Only builds the image. Each tenant has its own OpenCloud: deployments/opencloud/compose.yaml
   opencloud-image:
-    image: dms-opencloud:9.1.2
-    build: { context: deployments/opencloud, dockerfile: ../docker/opencloud.Dockerfile }
+    image: dms-opencloud:${OPENCLOUD_VERSION:-9.1.2}
+    build: { context: deployments/opencloud, dockerfile: ../docker/opencloud.Dockerfile, args: [OPENCLOUD_VERSION, OPENCLOUD_COMMIT] } # without them the ones in the file count
     profiles: [images]
 
   # Only builds the image: deployments/backup/compose.yaml

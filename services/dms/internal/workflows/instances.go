@@ -203,10 +203,11 @@ func (s *Service) instances(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		departments, err := access.Departments(c, c.Tx, c.tenant, c.user, access.ManageWorkflows)
+		allowed, err := access.Departments(c, c.Tx, c.tenant, c.user, access.ManageWorkflows)
 		if err != nil {
 			return err
 		}
+		departments := allowed[access.ManageWorkflows]
 		if !everywhere && len(departments) == 0 {
 			return errForbidden
 		}

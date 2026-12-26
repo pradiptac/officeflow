@@ -102,14 +102,11 @@ const current = `CASE WHEN n.kind IN ('finished', 'ending', 'ending_own', 'destr
 // about no single document tells nothing about any; one about a request for destruction only
 // interests people who still have to do with that.
 func visible(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, args *[]any) (string, error) {
-	documents, err := access.Documents(ctx, tx, tenant, user, access.ViewDocuments)
+	scopes, err := access.Scopes(ctx, tx, tenant, user, access.ViewDocuments, access.ManageWorkflows)
 	if err != nil {
 		return "", err
 	}
-	workflows, err := access.Documents(ctx, tx, tenant, user, access.ManageWorkflows)
-	if err != nil {
-		return "", err
-	}
+	documents, workflows := scopes[access.ViewDocuments], scopes[access.ManageWorkflows]
 	destroy, err := access.Can(ctx, tx, tenant, user, access.DestroyDocuments, nil)
 	if err != nil {
 		return "", err

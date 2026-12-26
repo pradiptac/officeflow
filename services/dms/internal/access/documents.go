@@ -3,6 +3,8 @@ package access
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -20,32 +22,51 @@ type Scope struct {
 
 // Documents returns the scope for one of the permissions for documents.
 func Documents(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permission string) (Scope, error) {
-	s := Scope{permission: permission, user: user, in: []uuid.UUID{}, notIn: []uuid.UUID{}, member: []uuid.UUID{}}
-	all, err := effects(ctx, tx, tenant, user, permission)
+	all, err := Scopes(ctx, tx, tenant, user, permission)
+	return all[permission], err
+}
+
+// Scopes is Documents for several permissions at once.
+func Scopes(ctx context.Context, tx pgx.Tx, tenant, user uuid.UUID, permissions ...string) (map[string]Scope, error) {
+	scopes := map[string]Scope{}
+	// If something fails, nobody may do anything, also if a caller forgets to look at the error.
+	for _, permission := range permissions {
+		scopes[permission] = Scope{permission: permission, user: user, denied: true, in: []uuid.UUID{}, notIn: []uuid.UUID{}, member: []uuid.UUID{}}
+	}
+	all, err := effects(ctx, tx, tenant, user, permissions)
 	if err != nil {
-		return s, err
+		return scopes, err
 	}
-	for _, e := range all {
-		if e.department == nil {
-			s.allowed, s.denied = e.allowed, e.denied
-			continue
+	member := []uuid.UUID{}
+	if slices.Contains(permissions, ViewDocuments) {
+		rows, err := tx.Query(ctx, `SELECT department_id FROM department_members WHERE tenant_id = $1 AND user_id = $2`, tenant, user)
+		if err != nil {
+			return scopes, err
 		}
-		if e.allowed {
-			s.in = append(s.in, *e.department)
-		}
-		if e.denied {
-			s.notIn = append(s.notIn, *e.department)
+		if member, err = pgx.AppendRows(member, rows, pgx.RowTo[uuid.UUID]); err != nil {
+			return scopes, err
 		}
 	}
-	if permission != ViewDocuments {
-		return s, nil
+	for permission, s := range scopes {
+		s.denied = false
+		for _, e := range all[permission] {
+			if e.department == nil {
+				s.allowed, s.denied = e.allowed, e.denied
+				continue
+			}
+			if e.allowed {
+				s.in = append(s.in, *e.department)
+			}
+			if e.denied {
+				s.notIn = append(s.notIn, *e.department)
+			}
+		}
+		if permission == ViewDocuments {
+			s.member = member
+		}
+		scopes[permission] = s
 	}
-	rows, err := tx.Query(ctx, `SELECT department_id FROM department_members WHERE tenant_id = $1 AND user_id = $2`, tenant, user)
-	if err != nil {
-		return s, err
-	}
-	s.member, err = pgx.AppendRows(s.member, rows, pgx.RowTo[uuid.UUID])
-	return s, err
+	return scopes, nil
 }
 
 // ShareCounts is the condition for a row s of document_shares that has not ended.
@@ -106,6 +127,50 @@ func (s Scope) where(args *[]any, ofShare string) string {
 	// Without a department some comparisons are unknown; that must mean "no".
 	return `coalesce(NOT ` + p(s.denied) + ` AND (d.department_id IS NULL OR d.department_id <> ALL (` + p(s.notIn) + `)) AND (` + p(s.allowed) +
 		` OR d.owner_id = ` + user + ` OR d.department_id = ANY (` + p(s.in) + `) OR (d.classification = 'internal' AND d.department_id = ANY (` + p(s.member) + `)) OR ` + shared + ` OR ` + tasks + `), false)`
+}
+
+// Source is a place in which to look for documents: From gives rows s, and Match says which rows
+// d of documents belong to one of them.
+type Source struct{ From, Match string }
+
+// Everywhere looks at all documents of the tenant.
+var Everywhere = Source{`(SELECT) s`, `true`}
+
+// Single looks at those whose ID a query gives as "id". They are read one after the other: that is fast
+// also if the tenant has very many, and does not depend on what PostgreSQL expects.
+func Single(query string) Source { return Source{`(` + query + `) s`, `d.id = s.id`} }
+
+// Sources returns places that together have every document for which Where can be true. For most
+// people these are few of all documents. Where still has to be asked.
+func (s Scope) Sources(args *[]any) []Source {
+	if s.allowed || s.denied {
+		return []Source{Everywhere}
+	}
+	first := len(*args) + 1
+	*args = append(*args, s.user, append(slices.Clone(s.in), s.member...))
+	user := fmt.Sprintf("$%d", first)
+	out := []Source{{`(SELECT) s`, `d.owner_id = ` + user}, {fmt.Sprintf(`(SELECT DISTINCT unnest($%d::uuid[]) AS id) s`, first+1), `d.department_id = s.id`}}
+	if s.permission != ManageDocuments {
+		single := `SELECT s.document_id AS id FROM document_shares s WHERE ` + SharedWith("$1", user)
+		if s.permission == ViewDocuments {
+			single += ` UNION SELECT i.document_id ` + hasTask("$1", user)
+		} else {
+			single = strings.Replace(single, `SELECT `, `SELECT DISTINCT `, 1)
+		}
+		out = append(out, Single(single))
+	}
+	return out
+}
+
+// Newest is a query for the IDs of the newest documents d in these places that fulfil a
+// condition. $1 must be the tenant. joins can add rows to d for the condition.
+func Newest(from []Source, joins, condition, most string) string {
+	parts := make([]string, len(from))
+	for i, s := range from {
+		parts[i] = `SELECT x.id FROM ` + s.From + ` CROSS JOIN LATERAL (SELECT d.id FROM documents d ` + joins + `
+			WHERE d.tenant_id = $1 AND ` + s.Match + ` AND ` + condition + ` ORDER BY d.id DESC LIMIT ` + most + `) x`
+	}
+	return `SELECT id FROM (` + strings.Join(parts, ` UNION `) + `) x ORDER BY id DESC LIMIT ` + most
 }
 
 // Rules is the condition of Where for the permission to see documents, in parts. The search

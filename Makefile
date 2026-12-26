@@ -11,7 +11,7 @@ MONITORING := docker compose --env-file .env -f deployments/monitoring/compose.y
 IN_REPO := docker run --rm -v "$(CURDIR):/repo:ro" -w /repo
 WITH_DOCKER := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
 
-.PHONY: help dev storage tenants stop reset smoke contract e2e drill rotation monitoring monitoring-stop test-monitoring check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
+.PHONY: help dev storage tenants stop reset smoke contract e2e drill rotation monitoring monitoring-stop test-monitoring load check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
 	vulnerabilities vulnerabilities-api vulnerabilities-web secrets scan-images licences sbom
 
 help: ## Show this list
@@ -78,6 +78,11 @@ monitoring-stop: ## Stop the charts, keep their numbers
 
 test-monitoring: ## Test that the running programs give numbers for every chart
 	scripts/monitoring.py
+
+load: ## Measure how fast the pages are for 300 people at once; first scripts/load.py prepare
+	scripts/load.py run
+	scripts/load.py admin
+	scripts/load.py uploads
 
 check: lint test vulnerabilities secrets ## Everything that needs no running stack
 

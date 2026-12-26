@@ -982,7 +982,7 @@ password, a manipulated backup. One chain is enough for all organizations, and s
 - Changing `DMS_AUDIT_SECRET` breaks all old seals at the moment. A way to change secrets follows in the second half of part C.
 - The bucket must not remove what is under `audit/` after some time.
 
-## ADR-043: Encrypted connections between the programs — Proposed (2026-12-26)
+## ADR-043: Encrypted connections between the programs — Accepted (owner, 2026-12-26)
 **Decision.**
 - *Every connection between two containers is encrypted* (TLS 1.3 between our own programs; exceptions below), and the certificate is checked each time, also in development. The one rule
   in the code: without encryption only to this computer (`localhost`). There is no setting to switch it off for a real address.
@@ -1001,7 +1001,7 @@ A service mesh or HashiCorp Vault would do the same with much more to run. Encry
 - Whoever has full access to the server can read the keys. Encryption protects the way, not the server.
 - A database, S3 service or mail server from a provider needs a certificate from a known authority, or its authority in the folder `trust`.
 
-## ADR-044: Changing passwords and keys — Proposed (2026-12-26)
+## ADR-044: Changing passwords and keys — Accepted (owner, 2026-12-26)
 **Decision.** `scripts/secrets.sh` changes everything that is in `.env` and `.tenants`, in the right order. If it is interrupted it can go on.
 - *`passwords`*: database, Valkey, Solr, S3 with the keys of all organizations, Keycloak, charts. The old ones are worthless at once. People stay signed in.
 - *`keys`*: what sessions, codes and settings are encrypted with, how the DMS proves itself to Keycloak and OpenCloud, and the seals of the logs. The old keys still
@@ -1017,10 +1017,24 @@ A service mesh or HashiCorp Vault would do the same with much more to run. Encry
   uses only inside its own container.
 - Recommended: once a year, and at once when somebody with access to the server leaves.
 
-## ADR-045: The administration of Keycloak has an address of its own — Proposed (2026-12-26)
+## ADR-045: The administration of Keycloak has an address of its own — Accepted (owner, 2026-12-26)
 **Decision.** The public address of Keycloak only knows the pages for signing in. Its administration, its realm `master` and everything else get 404 there. The administration
 is at port 8081, which is open only on the server itself. From elsewhere it is reached through SSH.
 **Why.** Whoever administers Keycloak can become anybody in any organization. Such a login page does not belong on the internet. Our own programs do not need the public address for it.
 **Consequence.**
 - The realm `master` has this address too, otherwise its login page would lead to the public one. `tenantctl sync` sets it (`DMS_KEYCLOAK_ADMIN_URL`).
 - Operators need access to the server for it. In daily work nobody does: organizations and operators are made with our own pages and `tenantctl`.
+
+## ADR-046: What the DMS must carry — Proposed
+**Decision.** One server with 4 cores carries 100 organizations, 1 million documents and 300 people who work at the same time, each with a new page about every 10 seconds.
+95 of 100 pages are there within 1 second, 99 within 3 seconds, and nothing fails. `docs/LOAD.md` has the results and says what a larger installation needs.
+- *Measured with invented data*, made directly in the database, because a million real uploads would take days. `scripts/load.py` can repeat it at any time.
+- *Not in CI*, because its computers are too different. A slow query is found when the numbers are measured again before a release.
+**Why.** Without a goal nobody can say whether the DMS is fast enough. This one fits a first year; the owner should change it if other customers are expected.
+**What the test has changed.**
+- Lists first look for the right documents and only then for everything about them. They look only where a person can have some: own, department, shared, tasks.
+  That is a new way to find them, but the same condition decides (`access.Scope`), and `TestAccessAgreesWithTheRules` compares it with the written rules.
+- Permissions are read together, not one by one: 2 questions for a page, not 28.
+- PostgreSQL no longer compiles queries (`jit`), which took up to 3 seconds, and has 1 GB of cache (`DMS_POSTGRES_CACHE`).
+- The website runs in 2 processes (`DMS_WEB_PROCESSES`, `apps/web/start.mjs`).
+- The S3 service gets `init`. Its health check left a dead process behind every 5 seconds, until after some days no new one could have started.
