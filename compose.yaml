@@ -140,7 +140,8 @@ services:
     volumes: ["./deployments/clamav/freshclam.conf:/etc/freshclam.conf:ro", "signatures:/var/lib/clamav"]
     tmpfs: [/tmp]
     depends_on: { clamav: { condition: service_started } } # it fills the volume
-    healthcheck: { disable: true } # the one in the image asks for clamd; the worker looks how old the signatures are
+    # The one in the image asks for clamd. How old the signatures are is checked by the worker.
+    healthcheck: { test: [CMD, pidof, freshclam], interval: 5s, timeout: 3s, retries: 12 }
 
   # Reads the text in files. It gets files from strangers, so it reaches nothing but the
   # worker, keeps nothing and has limits for everything.

@@ -35,7 +35,7 @@ console.log(JSON.stringify({ own: await call(a, a), other: await call(a, b), wri
 print("## Services")
 running = {c["Service"]: c for c in map(json.loads, compose("ps", "--format", "json").splitlines())}
 check(set(running) == SERVICES, "all services run", SERVICES ^ set(running))
-sick = {k: c["Health"] for k, c in running.items() if c["Health"] != "healthy" and k != "freshclam"}  # that one has no check
+sick = {k: c["Health"] for k, c in running.items() if c["Health"] != "healthy"}
 check(not sick, "all services are healthy", sick)
 published = {(s, p["URL"]) for s, c in running.items() for p in c["Publishers"] or [] if p["PublishedPort"]}
 files = [json.loads(subprocess.run(["docker", "compose", "-p", f"dms-files-{t}", "ps", "--format", "json"], check=True, capture_output=True, text=True, cwd="/").stdout) for t in ("dev", "demo")]
