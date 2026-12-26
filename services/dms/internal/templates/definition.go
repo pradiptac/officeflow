@@ -23,6 +23,7 @@ type Definition struct {
 	Classification string      `json:"classification"` // suggested for new documents
 	Tags           []uuid.UUID `json:"tags"`           // suggested for new documents
 	Workflow       *uuid.UUID  `json:"workflow"`       // suggested when somebody starts one
+	Retention      *uuid.UUID  `json:"retention"`      // the rule that new documents get
 	Fields         []Field     `json:"fields"`
 }
 

@@ -12,8 +12,8 @@ export const states: Record<WorkflowState, string> = {
 export const hasEnded = (state: WorkflowState) => state !== "running" && state !== "returned";
 
 /** The workflows that can be started for documents with this template, or without one. */
-export const usableFor = (workflows: Workflow[], template: string | undefined): (Named & { description: string })[] =>
-  workflows.flatMap(({ id, name, definition }) => (definition && (definition.template_id === null || definition.template_id === template) ? [{ id, name, description: definition.description }] : []));
+export const usableFor = (workflows: Workflow[], template: string | undefined): (Named & { description: string; archive: boolean })[] =>
+  workflows.flatMap(({ id, name, definition }) => (definition && (definition.template_id === null || definition.template_id === template) ? [{ id, name, description: definition.description, archive: definition.archive }] : []));
 
 /** What a list of documents says about a workflow. An approval only counts for the version it was given for. */
 export function mark(workflow: { state: WorkflowState; document_version: number } | null, version: number): string | null {

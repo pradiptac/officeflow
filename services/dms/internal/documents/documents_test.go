@@ -32,6 +32,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/testdb"
+	"github.com/pradiptac/officeflow/services/dms/internal/retention"
 	"github.com/pradiptac/officeflow/services/dms/internal/search"
 	"github.com/pradiptac/officeflow/services/dms/internal/tags"
 	"github.com/pradiptac/officeflow/services/dms/internal/templates"
@@ -73,7 +74,7 @@ func start(t *testing.T) *system {
 	s.shelf = &shelf{pictures: map[string]string{}}
 	pictures := pages.New(db, s.shelf, slog.New(slog.DiscardHandler))
 	s.routes = documents.New(db, content, pictures).Routes()
-	more := slices.Concat(templates.New(db).Routes(), workflows.New(db).Routes(), tags.New(db).Routes(), notifications.New(db).Routes(), search.New(db, index, keys, slog.New(slog.DiscardHandler)).Routes(), organization.New(db, base, kc.RealmsURL(), keys, log).Routes(), links.New(db, content, pictures, base, keys).Routes())
+	more := slices.Concat(templates.New(db).Routes(), workflows.New(db).Routes(), tags.New(db).Routes(), notifications.New(db).Routes(), retention.New(db).Routes(), search.New(db, index, keys, slog.New(slog.DiscardHandler)).Routes(), organization.New(db, base, kc.RealmsURL(), keys, log).Routes(), links.New(db, content, pictures, base, keys).Routes())
 	s.api = httpapi.NewHandler(log, users.Guard, slices.Concat(users.Routes(), s.routes, more))
 	return s
 }
@@ -997,6 +998,12 @@ func TestNobodyReachesDocumentsOfOtherTenants(t *testing.T) {
 			}
 			if strings.HasSuffix(path, "/shares") {
 				body = obj{"user_id": b.person("someone " + method).id}
+			}
+			if strings.HasSuffix(path, "/retention-policy") {
+				body = obj{"policy_id": nil}
+			}
+			if strings.HasSuffix(path, "/legal-holds") {
+				body = obj{"hold_id": b.admin.hold("Case")}
 			}
 			b.admin.want("404", method, path, body)
 		}

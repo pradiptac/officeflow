@@ -4,9 +4,9 @@ import { useState } from "react";
 import styles from "./ui.module.css";
 
 /** Which workflow to start. */
-export function WorkflowChoice({ workflows, suggested }: { workflows: { id: string; name: string; description: string }[]; suggested?: string }) {
+export function WorkflowChoice({ workflows, suggested }: { workflows: { id: string; name: string; description: string; archive: boolean }[]; suggested?: string }) {
   const [id, setId] = useState(suggested ?? (workflows.length === 1 ? workflows[0]!.id : ""));
-  const description = workflows.find((w) => w.id === id)?.description;
+  const chosen = workflows.find((w) => w.id === id);
   return (
     <label className={styles.field}>
       Workflow
@@ -14,7 +14,8 @@ export function WorkflowChoice({ workflows, suggested }: { workflows: { id: stri
         <option value="" disabled>Choose a workflow</option>
         {workflows.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
       </select>
-      {description && <small className={styles.hint}>{description}</small>}
+      {chosen?.description && <small className={styles.hint}>{chosen.description}</small>}
+      {chosen?.archive && <small className={styles.hint}>When the document is approved or completed, it goes into the archive.</small>}
     </label>
   );
 }

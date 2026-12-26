@@ -51,7 +51,7 @@ export default async function BuildWorkflow({ params, searchParams }: Props) {
       <>
         <Link href={`/workflows/build/${id}`} className={styles.back}>Change {workflow.name}</Link>
         <h1>{workflow.name}, version {version.number}</h1>
-        <p className={styles.intro}>Published by {version.published_by}, <LocalDate value={version.published_at} />. {kind ? `For documents with the template ${kind.name}.` : "For all documents."}</p>
+        <p className={styles.intro}>Published by {version.published_by}, <LocalDate value={version.published_at} />. {kind ? `For documents with the template ${kind.name}.` : "For all documents."}{definition.archive && " It puts the document into the archive when it is approved or completed."}</p>
         {definition.description && <p className={styles.text}>{definition.description}</p>}
         <div className={`${styles.section} ${styles.drawing}`}><WorkflowPlan steps={definition.steps} names={names} /></div>
       </>

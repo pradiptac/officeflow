@@ -24,6 +24,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/text"
+	"github.com/pradiptac/officeflow/services/dms/internal/retention"
 	"github.com/pradiptac/officeflow/services/dms/internal/tags"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
@@ -49,6 +50,12 @@ func (s *Service) Routes() []httpapi.Route {
 		{Pattern: "PATCH /api/v1/documents/{id}", Handler: s.change},
 		{Pattern: "DELETE /api/v1/documents/{id}", Handler: s.trash},
 		{Pattern: "POST /api/v1/documents/{id}/restore", Handler: s.restore},
+		{Pattern: "POST /api/v1/documents/{id}/archive", Handler: s.archive},
+		{Pattern: "DELETE /api/v1/documents/{id}/archive", Handler: s.unarchive},
+		{Pattern: "PUT /api/v1/documents/{id}/retention-policy", Handler: s.setRetention},
+		{Pattern: "GET /api/v1/documents/{id}/legal-holds", Handler: s.listDocumentHolds},
+		{Pattern: "POST /api/v1/documents/{id}/legal-holds", Handler: s.addHold},
+		{Pattern: "DELETE /api/v1/documents/{id}/legal-holds/{hold}", Handler: s.endHold},
 		{Pattern: "GET /api/v1/documents/{id}/content", Handler: s.download},
 		{Pattern: "GET /api/v1/documents/{id}/versions", Handler: s.listVersions},
 		{Pattern: "POST /api/v1/documents/{id}/versions", Handler: s.addVersion},
@@ -106,30 +113,34 @@ type person struct {
 
 // Document is what a person sees in lists and on the page of a document.
 type Document struct {
-	ID             uuid.UUID  `json:"id"`
-	Number         string     `json:"number"`
-	Title          string     `json:"title"`
-	Description    string     `json:"description"`
-	Classification string     `json:"classification"`
-	Department     *named     `json:"department"`
-	Owner          person     `json:"owner"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
-	DeletedAt      *time.Time `json:"deleted_at"`
-	Revision       int        `json:"revision"`
-	Version        Version    `json:"version"` // the current one
-	Template       *template  `json:"template"`
-	Tags           []named    `json:"tags"`
-	Workflow       *workflow  `json:"workflow"` // the newest one
+	ID             uuid.UUID          `json:"id"`
+	Number         string             `json:"number"`
+	Title          string             `json:"title"`
+	Description    string             `json:"description"`
+	Classification string             `json:"classification"`
+	Department     *named             `json:"department"`
+	Owner          person             `json:"owner"`
+	CreatedAt      time.Time          `json:"created_at"`
+	UpdatedAt      time.Time          `json:"updated_at"`
+	DeletedAt      *time.Time         `json:"deleted_at"`
+	ArchivedAt     *time.Time         `json:"archived_at"`
+	LegalHold      bool               `json:"legal_hold"` // why, is only for people who manage holds
+	Retention      *retention.Keeping `json:"retention"`
+	Revision       int                `json:"revision"`
+	Version        Version            `json:"version"` // the current one
+	Template       *template          `json:"template"`
+	Tags           []named            `json:"tags"`
+	Workflow       *workflow          `json:"workflow"` // the newest one
 	// Only for a single document. References are the names of what the fields point to;
 	// one is missing if it no longer exists or if the user may not see that document.
 	Fields     map[string]any       `json:"fields,omitempty"`
 	References map[uuid.UUID]string `json:"references,omitempty"`
 	// For the website, to show only what works. Every request is checked again.
-	CanDownload bool `json:"can_download"` // false: only the pages as pictures
-	CanComment  bool `json:"can_comment"`
-	CanEdit     bool `json:"can_edit"`
-	CanManage   bool `json:"can_manage"`
+	CanDownload     bool `json:"can_download"` // false: only the pages as pictures
+	CanComment      bool `json:"can_comment"`
+	CanEdit         bool `json:"can_edit"`
+	CanManage       bool `json:"can_manage"`
+	CanSetRetention bool `json:"can_set_retention"`
 }
 
 type named struct {
@@ -193,9 +204,15 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 		}
 	}
 	manage := may[access.ManageDocuments]
+	retain, err := access.Documents(c, c.Tx, c.tenant, c.user, access.ManageRetention)
+	if err != nil {
+		return nil, err
+	}
+	keep := retain.Granted(&args)
 	rows, err := c.Query(c, `
 		SELECT d.id, d.number, d.title, d.description, d.classification, d.department_id, p.name, d.owner_id, coalesce(nullif(o.display_name, ''), o.email),
 			d.created_at, d.updated_at, d.deleted_at, d.revision, `+download+`, `+comment+`, `+may[access.EditDocuments]+`, `+manage+`,
+			d.archived_at, `+retention.Held+`, `+retention.Column+`, `+keep+`,
 			d.template_id, t.name, d.template_version, t.current_version, d.fields,
 			(SELECT coalesce(json_agg(json_build_object('id', x.tag_id, 'name', n.name) ORDER BY lower(n.name)), '[]') FROM document_tags x
 				JOIN tag_names n ON n.tenant_id = x.tenant_id AND n.tag_id = x.tag_id AND n.main WHERE x.tenant_id = d.tenant_id AND x.document_id = d.id),
@@ -208,6 +225,7 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 		LEFT JOIN document_templates t ON t.tenant_id = d.tenant_id AND t.id = d.template_id
 		JOIN document_versions v ON v.tenant_id = d.tenant_id AND v.document_id = d.id AND v.number = d.current_version
 		`+versionJoins+`
+		`+retention.Joins+`
 		WHERE d.tenant_id = $1 AND `+may[access.ViewDocuments]+` AND (d.deleted_at IS NULL OR `+manage+`) AND `+filter, args...)
 	if err != nil {
 		return nil, err
@@ -218,6 +236,7 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 		var version, latest *int
 		err = row.Scan(append([]any{&d.ID, &d.Number, &d.Title, &d.Description, &d.Classification, &dep, &name, &d.Owner.ID, &d.Owner.Name,
 			&d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Revision, &d.CanDownload, &d.CanComment, &d.CanEdit, &d.CanManage,
+			&d.ArchivedAt, &d.LegalHold, &d.Retention, &d.CanSetRetention,
 			&kind, &kindName, &version, &latest, &d.Fields, &d.Tags, &d.Workflow}, d.Version.fields()...)...)
 		d.CanDownload = d.CanDownload || d.CanEdit || d.CanManage // they could replace or share it
 		d.CanComment = d.CanComment || d.CanEdit || d.CanManage
@@ -300,6 +319,32 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return httpapi.Invalid("trash must be true or false.")
 	}
+	hold, err := httpapi.QueryID(r, "hold")
+	if err != nil {
+		return err
+	}
+	only := `true`
+	if hold != nil { // also in the trash
+		deleted = `NOT DISTINCT FROM d.deleted_at`
+	}
+	policy, err := httpapi.QueryID(r, "retention_policy")
+	if err != nil {
+		return err
+	}
+	switch q.Get("retention") {
+	case "":
+	case "over":
+		only += ` AND ` + retention.Over
+	default:
+		return httpapi.Invalid("retention must be over.")
+	}
+	switch q.Get("archive") {
+	case "", "false":
+	case "true":
+		only += ` AND d.archived_at IS NOT NULL`
+	default:
+		return httpapi.Invalid("archive must be true or false.")
+	}
 	template, err := httpapi.QueryID(r, "template")
 	if err != nil {
 		return err
@@ -331,7 +376,12 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 	}
 	var found []Document
 	err = s.in(r, func(c call) error { //nolint:contextcheck // call carries the context
-		args := []any{c.tenant, last, department, owner, strings.TrimSpace(q.Get("q")), limit + 1, c.user, template, tag}
+		args := []any{c.tenant, last, department, owner, strings.TrimSpace(q.Get("q")), limit + 1, c.user, template, tag, hold, policy}
+		if hold != nil {
+			if err := c.allowed(access.Can(c, c.Tx, c.tenant, c.user, access.ManageHolds, nil)); err != nil {
+				return err
+			}
+		}
 		if q.Get("shared") == "outside" {
 			manage, err := access.Documents(c, c.Tx, c.tenant, c.user, access.ManageDocuments)
 			if err != nil {
@@ -343,7 +393,8 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 		found, err = c.find(`d.deleted_at IS `+deleted+` AND ($2::uuid IS NULL OR d.id < $2) AND ($3::uuid IS NULL OR d.department_id = $3)
 			AND ($4::uuid IS NULL OR d.owner_id = $4) AND ($5 = '' OR strpos(lower(d.title), lower($5)) > 0 OR strpos(lower(d.number), lower($5)) > 0)
 			AND ($8::uuid IS NULL OR d.template_id = $8) AND ($9::uuid IS NULL OR d.id IN (SELECT document_id FROM document_tags WHERE tenant_id = $1 AND tag_id = $9))
-			AND $7::uuid IS NOT NULL AND `+shared+` ORDER BY d.id DESC LIMIT $6`, args[1:]...)
+			AND $7::uuid IS NOT NULL AND ($10::uuid IS NULL OR d.id IN (SELECT document_id FROM legal_hold_documents WHERE tenant_id = $1 AND hold_id = $10 AND removed_at IS NULL))
+			AND ($11::uuid IS NULL OR r.policy_id = $11) AND `+only+` AND `+shared+` ORDER BY d.id DESC LIMIT $6`, args[1:]...)
 		return err
 	})
 	if err != nil {
@@ -648,6 +699,11 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 		if len(changes) == 0 {
 			return nil
 		}
+		if edits > 0 || changes["tags"] != nil {
+			if err := c.unprotected(d.ID, true); err != nil {
+				return err
+			}
+		}
 		kind, version := d.Template.pin()
 		tag, err := c.Exec(c, `UPDATE documents SET title = $4, description = $5, classification = $6, department_id = $7, owner_id = $8,
 				template_id = $9, template_version = $10, fields = $11, revision = revision + 1, updated_at = now()
@@ -669,6 +725,15 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 		if _, err := c.Exec(c, `DELETE FROM document_shares WHERE tenant_id = $1 AND document_id = $2 AND user_id = $3`, c.tenant, d.ID, d.Owner.ID); err != nil {
 			return err
 		}
+		if changes["department_id"] != nil || changes["template"] != nil {
+			given, err := retention.Give(c, c.Tx, c.tenant, d.ID)
+			if err != nil {
+				return err
+			}
+			if given != nil {
+				changes["retention_policy_id"] = given
+			}
+		}
 		return c.audit("document.changed", d.ID, changes)
 	})
 	return noContent(w, err)
@@ -686,9 +751,10 @@ func (c call) notInWorkflow(id uuid.UUID, returned bool) error {
 
 func same(a, b *uuid.UUID) bool { return a == b || a != nil && b != nil && *a == *b }
 
-// trash hides a document. Its files stay, until rules for destruction exist (M9).
+// trash hides a document. Its files stay, until destruction exists (M9). A document in the
+// archive or under a legal hold cannot go there.
 func (s *Service) trash(w http.ResponseWriter, r *http.Request) error {
-	return s.move(w, r, "document.trashed", `deleted_at = now(), deleted_by = $3`, `deleted_at IS NULL`)
+	return s.move(w, r, "document.trashed", `deleted_at = now(), deleted_by = $3`, `deleted_at IS NULL AND archived_at IS NULL`)
 }
 
 func (s *Service) restore(w http.ResponseWriter, r *http.Request) error {
@@ -706,6 +772,11 @@ func (s *Service) move(w http.ResponseWriter, r *http.Request, action, set, unle
 		}
 		if err := c.notInWorkflow(d.ID, true); err != nil {
 			return err
+		}
+		if action == "document.trashed" {
+			if err := c.unprotected(d.ID, true); err != nil {
+				return err
+			}
 		}
 		tag, err := c.Exec(c, `UPDATE documents SET `+set+`, revision = revision + 1, updated_at = now() WHERE tenant_id = $1 AND id = $2 AND $3::uuid IS NOT NULL AND `+unless,
 			c.tenant, d.ID, c.user)

@@ -22,6 +22,8 @@ const fixed: Record<string, { name: string; query: Record<string, string>; empty
   shared: { name: "Shared with me", query: { shared: "with_me" }, empty: "Nobody has shared a document with you yet." },
   given: { name: "Shared by me", query: { shared: "by_me" }, empty: "You are not sharing any documents. Open one of your documents to share it." },
   outside: { name: "Shared by link", query: { shared: "outside" }, empty: "There is no link for people outside to any document that you manage." },
+  archive: { name: "Archive", query: { archive: "true" }, empty: "There are no archived documents that you can see." },
+  over: { name: "Period over", query: { retention: "over" }, empty: "There is no document that you can see whose retention period is over." },
   trash: { name: "Trash", query: { trash: "true" }, empty: "There is nothing in the trash that you could restore." },
 };
 
@@ -53,7 +55,7 @@ export default async function Documents({ searchParams }: Props) {
         {upload && <Link className={styles.primary} href={department?.can_create ? `/documents/upload?department=${place}` : "/documents/upload"}>Upload documents</Link>}
       </div>
       <div className={styles.split}>
-        <Places departments={nodes.map(({ id, name, depth }) => ({ id, name, depth }))} current={place} />
+        <Places departments={nodes.map(({ id, name, depth }) => ({ id, name, depth }))} current={place} over={may("retention.manage") || departments.some((d) => d.can_set_retention)} />
         <section aria-labelledby="place">
           <h2 id="place" className={styles.place}>{where.name}</h2>
           {tag && (

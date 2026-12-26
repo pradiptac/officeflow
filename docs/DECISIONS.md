@@ -378,7 +378,7 @@ organization, comments and view without download follow in M8.
 **Why.** Versions keep old documents readable and provable when the rules change. Values as
 JSON in the row of the document avoid a table per template; the definition is the schema.
 **Consequence.** Templates count for the whole tenant; departments have none of their own.
-Default workflows and retention rules join the definition when they exist (M6, M9). Searching
+Default workflows joined the definition with M6, retention rules with M9 (ADR-032). Searching
 by the values of fields follows in M7.
 
 ## ADR-022: Tags — Accepted (owner, 2026-12-25)
@@ -668,7 +668,7 @@ is a large program of its own; part D decides about it.
   `DMS_PAGES_PARALLEL` says more.
 - Whoever destroys a file (M9) must also remove its pictures.
 
-## ADR-031: Comments on documents — Proposed
+## ADR-031: Comments on documents — Accepted (owner, 2026-12-26)
 **Decision.**
 - *Everybody who can see a document can read its comments.* There are no private comments. Visitors of external links
   see none, not even that there are some.
@@ -693,3 +693,36 @@ understand. Without changes nobody can put other words under an answer that was 
 - There are no answers to a single comment, no marks on a place in the page and no mentions of people.
 - The search does not look into comments.
 - Whoever destroys a document (M9) must also delete its comments. A legal hold must keep them from being removed.
+
+## ADR-032: Retention rules, archive and legal holds — Proposed
+**Decision.**
+- *Rules say how long documents are kept*: a time counted from when a document was added or archived, or from a date in
+  its template; from that day, or from the end of that calendar or financial year; or forever. The end is calculated when it
+  is needed and never stored, so a change of a rule counts at once for all documents that have it. If the date is unknown, there
+  is no end and the document is kept.
+- *The end of a period destroys nothing.* It only puts the document into the list "Period over".
+- *A document gets a rule by itself, once.* When it is added, the rule of its template counts, otherwise the one of
+  the nearest department. A document without one looks again when it moves, gets a template or is archived. After that only
+  people with `retention.manage` change it, so nobody shortens the time by moving a document. Older documents get
+  a rule when somebody gives it to all that have none.
+- *Rules are switched off, not deleted.* Documents that have one keep it.
+- *Archive.* Whoever manages a document can archive it, and a workflow can do it when it ends well. Then
+  title, fields, tags, versions and comments cannot change, no workflow starts, and it cannot go into the trash. Department, owner,
+  visibility and sharing can still change. Everybody who could see it still can. Taking it out needs `retention.manage`.
+- *A legal hold is a case* with a name, a reason and any number of documents; a document can be in several. While
+  one of them lasts, the document cannot go into the trash, its details do not change and no comment is removed. New
+  versions and comments can be added, because they take nothing away.
+- *Holds have a permission of their own*, `legal_holds.manage`, which counts only for the whole tenant. Whoever sets retention
+  periods can thus not end holds. Everybody who sees a document sees that there is a hold; only these people see which one and why.
+- *Releasing a hold* needs a reason, counts for all its documents and cannot be undone. A single document can be taken out.
+**Why.** The time a document must be kept follows from its kind, not from who moves it. Rules that count at once can be
+corrected when a law changes. Two permissions make it harder for one person to make evidence disappear.
+**Consequence.**
+- A shorter period in a rule can end the time of many documents at once. The audit log keeps the old and the new
+  period and how many documents had the rule. Destroying them (part B) will still need two people.
+- Administrators have both permissions at first. Tenants that want to separate them make roles for that.
+- Documents under a running period can still go into the trash, from where they can be restored. Part B must
+  not destroy them there.
+- Merging or renaming tags in the library also reaches archived and held documents.
+- A department that is moved or gets another rule changes nothing for documents that already have one.
+- This is not storage that nobody can change (WORM). The protection is in the DMS, not in the object storage.

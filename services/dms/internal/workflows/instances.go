@@ -20,6 +20,7 @@ var (
 	errEnded     = problem(http.StatusConflict, "WORKFLOW_ENDED", "This workflow has ended.")
 	errClosed    = problem(http.StatusConflict, "TASK_CLOSED", "This task is already done or no longer needed.")
 	errNotYet    = problem(http.StatusConflict, "NOT_YOUR_TURN", "Others have to decide first.")
+	errArchived  = problem(http.StatusConflict, "ARCHIVED", "This document is in the archive. No workflow can start there.")
 	errInTrash   = problem(http.StatusConflict, "DOCUMENT_IN_TRASH", "This document is in the trash. Restore it first.")
 	errHasTask   = problem(http.StatusConflict, "HAS_TASK", "This person already has a part in this step. Everybody has one voice.")
 	errUnable    = httpapi.Invalid("This person cannot do this: they are not active, may not see the document, or are its author.")
@@ -134,6 +135,8 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) error {
 			return errForbidden
 		case d.DeletedAt != nil:
 			return errInTrash
+		case d.ArchivedAt != nil:
+			return errArchived
 		}
 		t, err := c.template(in.WorkflowID, "")
 		if errors.Is(err, httpapi.ErrNotFound) || err == nil && (!t.Active || t.Version == nil || t.Definition.TemplateID != nil && (d.Template == nil || d.Template.ID != *t.Definition.TemplateID)) {

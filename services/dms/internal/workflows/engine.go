@@ -15,6 +15,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/retention"
 )
 
 // facts are what a workflow knows about its document.
@@ -492,6 +493,11 @@ func (r *run) finish(state string) error {
 	}
 	if err := r.set(state); err != nil {
 		return err
+	}
+	if r.workflow.Archive && (state == "approved" || state == "completed") {
+		if err := retention.Archive(r, r.Tx, r.tenant, r.document, r.actor, map[string]any{"workflow_id": r.id}); err != nil {
+			return err
+		}
 	}
 	if err := r.tell(notifications.Finished, notifications.About{}, r.startedBy, r.facts.owner); err != nil {
 		return err

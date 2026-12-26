@@ -17,8 +17,10 @@ export type Department = {
   code: string | null;
   managers: string[];
   members: number;
+  retention_policy_id: string | null;
   can_manage: boolean;
   can_create: boolean;
+  can_set_retention: boolean;
 };
 
 export type Group = { id: string; name: string; members: number };
@@ -58,6 +60,9 @@ export type Document = {
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+  archived_at: string | null; // then nobody edits it, whatever can_edit says
+  legal_hold: boolean;
+  retention: (Named & { starts: Period["starts"]; forever: boolean; begins_on: string | null; ends_on: string | null; over: boolean }) | null;
   revision: number;
   version: Version;
   template: { id: string; name: string; version: number; latest: number; fields?: Field[] } | null;
@@ -69,6 +74,40 @@ export type Document = {
   can_comment: boolean;
   can_edit: boolean;
   can_manage: boolean;
+  can_set_retention: boolean;
+};
+
+export type Period = {
+  starts: "registered" | "archived" | "field";
+  template_id: string | null;
+  field: string | null;
+  counts_from: "day" | "year" | "financial_year";
+  amount: number | null; // null: forever
+  unit: "day" | "month" | "year" | null;
+};
+
+export type RetentionRule = {
+  id: string;
+  name: string;
+  description: string;
+  period: Period;
+  template: Named | null;
+  field_label: string | null; // null: the field no longer exists
+  active: boolean;
+  revision: number;
+  usage?: { documents: number; departments: Named[]; templates: Named[] }; // only for a single rule
+};
+
+export type LegalHold = {
+  id: string;
+  name: string;
+  reason: string;
+  created_by: string;
+  created_at: string;
+  released_at: string | null;
+  released_by: string;
+  release_reason: string;
+  documents: number;
 };
 
 /** How far the pictures of the pages are. */
@@ -110,6 +149,7 @@ export type Definition = {
   classification: Document["classification"];
   tags: string[];
   workflow: string | null; // suggested when somebody starts one
+  retention: string | null; // the rule for new documents
   fields: Field[];
 };
 
@@ -157,7 +197,7 @@ export type Condition = {
   values?: string[];
 };
 
-export type WorkflowDefinition = { description: string; template_id: string | null; steps: Step[] };
+export type WorkflowDefinition = { description: string; template_id: string | null; archive: boolean; steps: Step[] };
 
 export type Workflow = {
   id: string;

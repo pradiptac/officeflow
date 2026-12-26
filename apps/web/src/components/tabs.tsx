@@ -5,12 +5,13 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import styles from "./ui.module.css";
 
-const tabs = [
+const tabs: { href: string; label: string; needs?: string | string[] }[] = [
   { href: "/", label: "Start" },
   { href: "/tasks", label: "Tasks" },
   { href: "/documents", label: "Documents" },
   { href: "/templates", label: "Templates", needs: "templates.manage" },
   { href: "/workflows", label: "Workflows", needs: "workflows.manage" },
+  { href: "/retention", label: "Retention", needs: ["retention.manage", "legal_holds.manage"] },
   { href: "/tags", label: "Tags" },
   { href: "/people", label: "People" },
   { href: "/departments", label: "Departments" },
@@ -18,7 +19,7 @@ const tabs = [
   { href: "/roles", label: "Roles", needs: "roles.manage" },
   { href: "/storage", label: "Storage", needs: "storage.view" },
   { href: "/settings", label: "Settings", needs: "settings.manage" },
-] as const;
+];
 
 /** The register: the open tab belongs to the sheet below it. */
 export function Tabs({ permissions }: { permissions: string[] }) {
@@ -33,7 +34,7 @@ export function Tabs({ permissions }: { permissions: string[] }) {
   return (
     <nav ref={nav} aria-label="Main" className={styles.tabs}>
       {tabs.map((tab) => {
-        if ("needs" in tab && !permissions.includes(tab.needs)) {
+        if (tab.needs && ![tab.needs].flat().some((p) => permissions.includes(p))) {
           return null;
         }
         const open = path === tab.href || (tab.href !== "/" && path.startsWith(`${tab.href}/`));

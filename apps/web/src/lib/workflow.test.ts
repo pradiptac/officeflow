@@ -5,6 +5,7 @@ import { instanceMarks, isLate, list, mark, progress, request, sentence, usableF
 const workflow: InstanceDetails["workflow"] = {
   description: "",
   template_id: null,
+  archive: false,
   steps: [
     { key: "check", name: "Check", type: "review", mode: "any" },
     { key: "way", name: "Amount", type: "choice", branches: [{ name: "Large", steps: [{ key: "boss", name: "Boss", type: "approval", mode: "quorum", quorum: 2 }] }, { name: "Otherwise", steps: [] }] },
@@ -51,9 +52,9 @@ it("tells the history in sentences", () => {
 });
 
 it("offers only workflows that fit the document", () => {
-  const one = (id: string, template_id: string | null): Workflow => ({ id, name: id, active: true, version: 1, has_draft: false, revision: 1, definition: { description: "", template_id, steps: [] } });
+  const one = (id: string, template_id: string | null): Workflow => ({ id, name: id, active: true, version: 1, has_draft: false, revision: 1, definition: { description: "", template_id, archive: id === "bills", steps: [] } });
   const all = [one("any", null), one("bills", "t1"), one("other", "t2"), { ...one("draft", null), definition: null }];
-  expect(usableFor(all, "t1")).toEqual([{ id: "any", name: "any", description: "" }, { id: "bills", name: "bills", description: "" }]);
+  expect(usableFor(all, "t1")).toEqual([{ id: "any", name: "any", description: "", archive: false }, { id: "bills", name: "bills", description: "", archive: true }]);
   expect(usableFor(all, undefined).map((w) => w.id)).toEqual(["any"]);
 });
 

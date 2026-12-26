@@ -8,7 +8,7 @@ import styles from "./ui.module.css";
 type Place = { id: string; name: string; depth: number };
 
 /** Where documents can be. On a narrow screen it opens on demand. */
-export function Places({ departments, current }: { departments: Place[]; current: string }) {
+export function Places({ departments, current, over }: { departments: Place[]; current: string; over: boolean }) {
   const [open, setOpen] = useState(false);
   const item = (id: string, name: string, depth = 0) => (
     <li key={id} data-depth={Math.min(depth, 5)}>
@@ -25,6 +25,8 @@ export function Places({ departments, current }: { departments: Place[]; current
           {item("shared", "Shared with me")}
           {item("given", "Shared by me")}
           {item("outside", "Shared by link")}
+          {item("archive", "Archive")}
+          {over && item("over", "Period over")}
           {item("trash", "Trash")}
         </ul>
         {departments.length > 0 && (

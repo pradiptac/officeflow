@@ -12,6 +12,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/retention"
 	"github.com/pradiptac/officeflow/services/dms/internal/tags"
 )
 
@@ -116,6 +117,9 @@ func (s *Service) addVersion(w http.ResponseWriter, r *http.Request) error {
 			return q, errForbidden
 		}
 		if err := c.notInWorkflow(d.ID, false); err != nil {
+			return q, err
+		}
+		if err := c.unprotected(d.ID, false); err != nil {
 			return q, err
 		}
 		q = request{Document: &d.ID, Owner: d.Owner.ID, Fields: map[string]any{}}
@@ -225,6 +229,15 @@ func register(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, q request, file 
 	if err := tags.Add(ctx, tx, tenant, d.ID, q.Tags); err != nil {
 		return nil, err
 	}
-	return &d, audit.Write(ctx, tx, audit.Event{Tenant: tenant, Actor: audit.User(q.User), Action: action, ResourceType: "document", ResourceID: d.ID.String(),
-		Details: map[string]any{"number": d.Number, "version": d.Version, "file_id": file}})
+	details := map[string]any{"number": d.Number, "version": d.Version, "file_id": file}
+	if q.Document == nil {
+		given, err := retention.Give(ctx, tx, tenant, d.ID)
+		if err != nil {
+			return nil, err
+		}
+		if given != nil {
+			details["retention_policy_id"] = given
+		}
+	}
+	return &d, audit.Write(ctx, tx, audit.Event{Tenant: tenant, Actor: audit.User(q.User), Action: action, ResourceType: "document", ResourceID: d.ID.String(), Details: details})
 }

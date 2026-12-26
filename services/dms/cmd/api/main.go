@@ -26,6 +26,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
+	"github.com/pradiptac/officeflow/services/dms/internal/retention"
 	"github.com/pradiptac/officeflow/services/dms/internal/search"
 	"github.com/pradiptac/officeflow/services/dms/internal/staging"
 	"github.com/pradiptac/officeflow/services/dms/internal/tags"
@@ -88,7 +89,7 @@ func run() error {
 	org := organization.New(db, cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
 	uploads := files.New(db, area, files.NewPlatforms(cfg.RealmsURL, cfg.FileKeys), cfg.MaxUpload, log)
 	pictures := pages.New(db, area, log)
-	docs := slices.Concat(documents.New(db, uploads, pictures).Routes(), templates.New(db).Routes(), tags.New(db).Routes(), workflows.New(db).Routes(), notifications.New(db).Routes(),
+	docs := slices.Concat(documents.New(db, uploads, pictures).Routes(), templates.New(db).Routes(), tags.New(db).Routes(), workflows.New(db).Routes(), notifications.New(db).Routes(), retention.New(db).Routes(),
 		search.New(db, index, cfg.Keys, log).Routes(), links.New(db, uploads, pictures, cfg.BaseURL, cfg.FileKeys).Routes())
 	users := identity.New(db, tenancy.NewDirectory(db, cfg.BaseURL), cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
 	public := newServer(cfg.ListenAddr, httpapi.NewHandler(log, users.Guard, routes(monitor, users, org, uploads, docs)))

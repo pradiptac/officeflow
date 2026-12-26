@@ -358,6 +358,9 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 			if err := c.checkWorkflow(in.Draft.Workflow, id); err != nil {
 				return err
 			}
+			if err := c.checkRetention(in.Draft.Retention, id); err != nil {
+				return err
+			}
 			t.Draft = in.Draft
 			changes["draft"] = "changed"
 		}
@@ -400,6 +403,22 @@ func (c call) checkWorkflow(id *uuid.UUID, template uuid.UUID) error {
 	}
 	if !fits {
 		return httpapi.Invalid("The suggested workflow does not exist, is not published, or is for another kind of document.")
+	}
+	return nil
+}
+
+// checkRetention refuses a rule that documents with this template could never get. One that is
+// switched off stays, because it can be switched on again.
+func (c call) checkRetention(id *uuid.UUID, template uuid.UUID) error {
+	if id == nil {
+		return nil
+	}
+	var fits bool
+	if err := c.QueryRow(c, `SELECT EXISTS (SELECT FROM retention_policies WHERE tenant_id = $1 AND id = $2 AND coalesce(template_id, $3) = $3)`, c.tenant, id, template).Scan(&fits); err != nil {
+		return err
+	}
+	if !fits {
+		return httpapi.Invalid("The retention rule does not exist, or is for another kind of document.")
 	}
 	return nil
 }

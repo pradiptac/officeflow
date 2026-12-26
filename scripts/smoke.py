@@ -618,6 +618,28 @@ code, _ = a.api("smoke-a", "DELETE", f"{notes}/{answered['id']}")
 gone = a.api("smoke-a", "GET", notes)[1]["comments"][0]
 check(code == 204 and gone["text"] == "" and gone["removed_by"] and a.api("smoke-a", "GET", f"/notifications?document={talk}")[1]["notifications"][0]["unread"] is False, "the owner removes it, and only the trace stays", gone)
 
+print("\n## Retention, archive and legal holds")
+kept = settle(upload(b"kept", "kept.txt"))["document_id"]
+a.api("smoke-a", "POST", f"/documents/{kept}/shares", {"user_id": me, "can_edit": True})
+code, rule = a.api("smoke-a", "POST", "/retention-policies", {"name": f"{MARK} tax", "period": {"starts": "archived", "counts_from": "year", "amount": 10, "unit": "year"}})
+check(code == 201 and a.api("smoke-a", "PUT", f"/documents/{kept}/retention-policy", {"policy_id": rule["id"]})[0] == 204, "administrators say how long a document is kept", rule)
+check(user.api("smoke-a", "POST", "/retention-policies", {"name": "x", "period": rule["period"]})[0] == 403 and user.api("smoke-a", "PUT", f"/documents/{kept}/retention-policy", {"policy_id": None})[0] == 403, "people who may edit it do not")
+code, hold = a.api("smoke-a", "POST", "/legal-holds", {"name": f"{MARK} case", "reason": "A lawsuit"})
+a.api("smoke-a", "POST", f"/documents/{kept}/legal-holds", {"hold_id": hold["id"]})
+code, out = a.api("smoke-a", "DELETE", f"/documents/{kept}")
+check((code, out["error"]["code"]) == (409, "LEGAL_HOLD"), "under a legal hold not even administrators delete it", out)
+check(get(user, f"/{kept}")[1]["legal_hold"] is True and user.api("smoke-a", "GET", f"/documents/{kept}/legal-holds")[0] == 403, "others learn that there is one, but not which")
+check(a.api("smoke-a", "POST", f"/documents/{kept}/archive")[0] == 204, "it can go into the archive")
+seen = get(user, f"/{kept}")[1]
+check(seen["retention"]["ends_on"] == f"{int(seen['archived_at'][:4]) + 10}-12-31", "from then on the period counts", seen["retention"])
+code, out = user.api("smoke-a", "PATCH", f"/documents/{kept}", {"revision": seen["revision"], "title": "x"})
+check(code == 409, "nobody edits it there", out)
+a.api("smoke-a", "POST", f"/legal-holds/{hold['id']}/release", {"reason": "Settled"})
+code, out = a.api("smoke-a", "DELETE", f"/documents/{kept}")
+check((code, out["error"]["code"]) == (409, "ARCHIVED"), "after the hold the archive still protects it", out)
+check(all(b.api("smoke-b", "GET", path)[0] == 404 for path in (f"/retention-policies/{rule['id']}", f"/legal-holds/{hold['id']}", f"/documents/{kept}/legal-holds")), "another tenant sees none of this")
+check(a.api("smoke-a", "DELETE", f"/documents/{kept}/archive")[0] == 204 and a.api("smoke-a", "DELETE", f"/documents/{kept}")[0] == 204, "taken out of the archive, it can go into the trash")
+
 print("\n## Quota and daily check")
 storage = lambda: a.api("smoke-a", "GET", "/storage")[1]
 now = storage()
@@ -694,7 +716,7 @@ for name, u in (("scanner", unchecked), ("OpenCloud", early), ("object storage",
     check(same(u), f"no file is lost: {name}", u)
 check(same(first), "the first file is still unchanged")
 got = sql(f"SELECT count(*), count(DISTINCT file_id) FROM uploads WHERE name LIKE '{MARK}%' AND state = 'stored'")
-check(got == "13|13", "every file is registered exactly once", got)
+check(got == "14|14", "every file is registered exactly once", got)
 got = sql("SELECT count(*) FROM files f LEFT JOIN uploads u ON u.file_id = f.id WHERE u.id IS NULL")
 check(got == "0", "no file is registered without its upload", got)
 docker("stop", FILES)

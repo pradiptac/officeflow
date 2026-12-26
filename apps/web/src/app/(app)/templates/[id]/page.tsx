@@ -9,8 +9,9 @@ import styles from "@/components/ui.module.css";
 import { load } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import { loadPlaces } from "@/lib/places";
+import { rulesFor } from "@/lib/retention";
 import { usableFor } from "@/lib/workflow";
-import type { Definition, Template, Workflow } from "@/lib/types";
+import type { Definition, RetentionRule, Template, Workflow } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Template" };
 
@@ -21,10 +22,11 @@ export default async function TemplatePage({ params, searchParams }: Props) {
   if (!(await signedIn()).may("templates.manage")) {
     redirect("/templates");
   }
-  const [template, places, { workflows }] = await Promise.all([
+  const [template, places, { workflows }, { policies }] = await Promise.all([
     load<Template>(`/document-templates/${id}`),
     loadPlaces(),
     load<{ workflows: Workflow[] }>("/workflow-templates"),
+    load<{ policies: RetentionRule[] }>("/retention-policies"),
   ]);
   const versions = template.versions ?? [];
   const wanted = (await searchParams).version;
@@ -47,7 +49,7 @@ export default async function TemplatePage({ params, searchParams }: Props) {
     <>
       <Link href="/templates" className={styles.back}>All templates</Link>
       <h1>{template.name}</h1>
-      <TemplateEditor key={id} template={template} workflows={usableFor(workflows, id)} {...places} />
+      <TemplateEditor key={id} template={template} workflows={usableFor(workflows, id)} rules={rulesFor(policies, id)} {...places} />
       {versions.length > 0 ? (
         <PublishedVersions path={`/templates/${id}`} versions={versions} current={template.version} />
       ) : (

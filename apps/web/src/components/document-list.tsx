@@ -19,6 +19,8 @@ export function DocumentList({ documents, extra }: { documents: Document[]; extr
           </span>
           {mark(d.workflow, d.version.number) && <span className={styles.mark}>{mark(d.workflow, d.version.number)}</span>}
           {d.classification === "confidential" && <span className={styles.mark}>Confidential</span>}
+          {d.archived_at && <span className={styles.mark}>Archived</span>}
+          {d.legal_hold && <span className={styles.mark}>Legal hold</span>}
           <span className={styles.aside}>{d.department?.name ?? "No department"}<small>{d.owner.name}</small></span>
           <span className={styles.when}><LocalDate value={d.deleted_at ?? d.updated_at} /></span>
           {extra?.(d)}

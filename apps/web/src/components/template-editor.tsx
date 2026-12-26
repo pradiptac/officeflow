@@ -10,7 +10,7 @@ import { FieldInputs, type Places } from "./field-inputs";
 import { TagField } from "./tag-field";
 import styles from "./ui.module.css";
 
-const empty: Definition = { description: "", classification: "internal", tags: [], workflow: null, fields: [] };
+const empty: Definition = { description: "", classification: "internal", tags: [], workflow: null, retention: null, fields: [] };
 
 const start = (t: Template) => ({ name: t.name, code: t.code ?? "", draft: toDraft(t.draft ?? t.definition ?? empty, t.suggested_tags ?? []) });
 
@@ -18,7 +18,7 @@ const start = (t: Template) => ({ name: t.name, code: t.code ?? "", draft: toDra
  * Changes a template. The name, the code and whether it is offered count at once; the rest
  * is a draft until it is published.
  */
-export function TemplateEditor({ template: loaded, workflows, ...places }: Places & { template: Template; workflows: Named[] }) {
+export function TemplateEditor({ template: loaded, workflows, rules, ...places }: Places & { template: Template; workflows: Named[]; rules: Named[] }) {
   const path = `/document-templates/${loaded.id}`;
   const editor = useDraft(loaded, path, start);
   const { item: template, form, edit } = editor;
@@ -93,6 +93,17 @@ export function TemplateEditor({ template: loaded, workflows, ...places }: Place
               <small className={styles.hint}>It is already chosen when somebody starts a workflow for a document with this template. It does not start by itself.</small>
             </label>
           )}
+          {(rules.length > 0 || draft.retention) && (
+            <label className={styles.field}>
+              Retention rule
+              <select value={draft.retention} onChange={(event) => editDraft({ retention: event.target.value })}>
+                <option value="">The one of the department</option>
+                {draft.retention && !rules.some((r) => r.id === draft.retention) && <option value={draft.retention}>One that is switched off</option>}
+                {rules.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+              <small className={styles.hint}>It says how long new documents are kept.</small>
+            </label>
+          )}
 
           <h2 className={styles.heading}>Fields</h2>
           {draft.fields.length === 0 && <p>No fields yet. Without fields a template only gives new documents a code, tags and a visibility.</p>}
@@ -145,7 +156,7 @@ function FieldSettings({ field: f, earlier, fixedType, focus, places, onChange }
   const other = possible.find((o) => o.uid === f.show_if?.uid);
   const answers = other?.type === "checkbox" ? ["true", "false"] : lines(other?.options ?? "");
   // A default is entered with the field itself. It must not be required there.
-  const [sample] = toDefinition({ description: "", classification: "internal", tags: [], workflow: "", fields: [{ ...f, show_if: null }] }, {}).fields;
+  const [sample] = toDefinition({ description: "", classification: "internal", tags: [], workflow: "", retention: "", fields: [{ ...f, show_if: null }] }, {}).fields;
   return (
     <div className={styles.form}>
       {text("label", "Name of the field", { required: true, maxLength: 100, autoFocus: focus })}

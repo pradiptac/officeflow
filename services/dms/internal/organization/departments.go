@@ -15,15 +15,17 @@ import (
 )
 
 type department struct {
-	ID       uuid.UUID   `json:"id"`
-	ParentID *uuid.UUID  `json:"parent_id"`
-	Name     string      `json:"name"`
-	Code     *string     `json:"code"` // in document numbers
-	Managers []uuid.UUID `json:"managers"`
-	Members  int         `json:"members"`
+	ID                uuid.UUID   `json:"id"`
+	ParentID          *uuid.UUID  `json:"parent_id"`
+	Name              string      `json:"name"`
+	Code              *string     `json:"code"` // in document numbers
+	Managers          []uuid.UUID `json:"managers"`
+	Members           int         `json:"members"`
+	RetentionPolicyID *uuid.UUID  `json:"retention_policy_id"` // for its new documents and those below
 	// For the website, to show only what works. Every request is checked again.
-	CanManage bool `json:"can_manage" db:"-"`
-	CanCreate bool `json:"can_create" db:"-"` // documents
+	CanManage       bool `json:"can_manage" db:"-"`
+	CanCreate       bool `json:"can_create" db:"-"` // documents
+	CanSetRetention bool `json:"can_set_retention" db:"-"`
 }
 
 // listDepartments returns all of them, because a tree cannot be shown in parts.
@@ -31,7 +33,7 @@ func (s *Service) listDepartments(w http.ResponseWriter, r *http.Request) error 
 	var departments []department
 	err := s.read(r, func(c call) error {
 		rows, err := c.Query(c, `
-			SELECT d.id, d.parent_id, d.name, d.code, coalesce(array_agg(m.user_id ORDER BY m.user_id) FILTER (WHERE m.manager), '{}'), count(m.user_id)
+			SELECT d.id, d.parent_id, d.name, d.code, coalesce(array_agg(m.user_id ORDER BY m.user_id) FILTER (WHERE m.manager), '{}'), count(m.user_id), d.retention_policy_id
 			FROM departments d LEFT JOIN department_members m ON m.tenant_id = d.tenant_id AND m.department_id = d.id
 			WHERE d.tenant_id = $1 GROUP BY d.id ORDER BY lower(d.name), d.id`, c.tenant)
 		if err != nil {
@@ -45,8 +47,12 @@ func (s *Service) listDepartments(w http.ResponseWriter, r *http.Request) error 
 			return err
 		}
 		create, err := access.Departments(c, c.Tx, c.tenant, c.user, access.CreateDocuments)
-		for i := range departments {
-			departments[i].CanManage, departments[i].CanCreate = manage[departments[i].ID], create[departments[i].ID]
+		if err != nil {
+			return err
+		}
+		keep, err := access.Departments(c, c.Tx, c.tenant, c.user, access.ManageRetention)
+		for i, d := range departments {
+			departments[i].CanManage, departments[i].CanCreate, departments[i].CanSetRetention = manage[d.ID], create[d.ID], keep[d.ID]
 		}
 		return err
 	})
@@ -85,6 +91,9 @@ func (s *Service) createDepartment(w http.ResponseWriter, r *http.Request) error
 			return err
 		}
 		if d.CanCreate, err = access.Can(c, c.Tx, c.tenant, c.user, access.CreateDocuments, &d.ID); err != nil {
+			return err
+		}
+		if d.CanSetRetention, err = access.Can(c, c.Tx, c.tenant, c.user, access.ManageRetention, &d.ID); err != nil {
 			return err
 		}
 		return c.audit("department.created", "department", d.ID, map[string]any{"name": name, "code": code, "parent_id": in.ParentID})

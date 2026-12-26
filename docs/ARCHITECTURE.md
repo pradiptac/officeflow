@@ -1,6 +1,6 @@
 # Architecture
 
-State: M8, part C. What is built is listed in `docs/STATUS.md`.
+State: M9, part A. What is built is listed in `docs/STATUS.md`.
 Reasons for each choice are in `docs/DECISIONS.md`; threats are in `docs/SECURITY.md`.
 
 ## Overview
@@ -134,6 +134,15 @@ sequenceDiagram
   still matters and whether the person may see the document.
 - A message about comments stands for all that come until it is read (ADR-031). It keeps only the first comment; how many
   there are is counted when somebody looks. Writing a comment locks the document, so that nobody gets two messages or none.
+
+## Retention, archive and legal holds
+
+- `internal/retention` owns rules and holds (ADR-032). The first day and the end of a period are functions in PostgreSQL,
+  `retention_start` and `retention_end`, because lists filter by them. Neither is stored.
+- `retention.Give` gives a document its rule in the transaction that adds, moves or archives it. API and worker use it.
+- `internal/documents/keeping.go` checks archive and holds after it has locked the document. Whatever takes
+  something away from a document must call `unprotected` there.
+- The worker cannot read the table of holds yet. Destruction (part B) will need that.
 
 ## Search
 

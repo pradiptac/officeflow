@@ -32,7 +32,7 @@ export type EditingCondition = { uid: number; about: string; is: Condition["is"]
 
 export type EditingWay = { uid: number; name: string; conditions: EditingCondition[]; steps: EditingStep[] };
 
-export type WorkflowDraft = { description: string; template: string; steps: EditingStep[] };
+export type WorkflowDraft = { description: string; template: string; archive: boolean; steps: EditingStep[] };
 
 export type Uid = () => number;
 
@@ -55,7 +55,7 @@ export function withType(step: EditingStep, type: Step["type"], uid: Uid): Parti
   return { type, ways: type === "choice" ? [newWay(uid, type), { ...newWay(uid, "parallel"), name: "Otherwise" }] : [newWay(uid, type), newWay(uid, type)] };
 }
 
-export function toDraft({ description, template_id, steps }: WorkflowDefinition, uid: Uid): WorkflowDraft {
+export function toDraft({ description, template_id, archive, steps }: WorkflowDefinition, uid: Uid): WorkflowDraft {
   const uids = new Map<string, number>(); // a step only points to those before it
   const rules = (list: Rule[] = []) => list.map((r): EditingRule => ({ uid: uid(), type: r.type, id: r.id ?? "", up: r.up ?? 0, field: r.field ?? "" }));
   const row = (list: Step[]): EditingStep[] =>
@@ -85,7 +85,7 @@ export function toDraft({ description, template_id, steps }: WorkflowDefinition,
         until: s.until ?? "",
       };
     });
-  return { description, template: template_id ?? "", steps: row(steps) };
+  return { description, template: template_id ?? "", archive: archive ?? false, steps: row(steps) };
 }
 
 /** The keys of all steps. New ones get theirs from the name; "author" has a meaning of its own. */
@@ -100,10 +100,10 @@ export function withKeys(steps: EditingStep[], keys = keysOf(steps)): EditingSte
   return steps.map((s) => ({ ...s, key: keys.get(s.uid) ?? s.key, ways: s.ways.map((w) => ({ ...w, steps: withKeys(w.steps, keys) })) }));
 }
 
-export function toDefinition({ description, template, steps }: WorkflowDraft): WorkflowDefinition {
+export function toDefinition({ description, template, archive, steps }: WorkflowDraft): WorkflowDefinition {
   const keys = keysOf(steps);
   const row = (list: EditingStep[]): Step[] => list.map((s) => ({ key: keys.get(s.uid)!, name: s.name, type: s.type, ...settings(s, keys, row) }));
-  return { description, template_id: template || null, steps: row(steps) };
+  return { description, template_id: template || null, archive, steps: row(steps) };
 }
 
 function settings(s: EditingStep, keys: Map<number, string>, row: (steps: EditingStep[]) => Step[]): Partial<Step> {

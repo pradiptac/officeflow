@@ -50,7 +50,7 @@ func (c call) comments(d Document, filter string, args ...any) ([]Comment, error
 		if by != nil {
 			out.RemovedBy = &person{*by, name}
 		}
-		out.CanRemove = out.RemovedAt == nil && d.DeletedAt == nil && (out.Author.ID == c.user || d.CanManage)
+		out.CanRemove = out.RemovedAt == nil && d.DeletedAt == nil && d.ArchivedAt == nil && !d.LegalHold && (out.Author.ID == c.user || d.CanManage)
 		return out, err
 	})
 }
@@ -106,7 +106,7 @@ func (s *Service) addComment(w http.ResponseWriter, r *http.Request) error {
 			return errForbidden
 		}
 		// One after the other, so that nobody gets two messages, or none.
-		if err := c.lock(d.ID); err != nil {
+		if err := c.unprotected(d.ID, false); err != nil {
 			return err
 		}
 		id, version := uuid.NewV7(), d.Version.Number
@@ -199,8 +199,11 @@ func (s *Service) removeComment(w http.ResponseWriter, r *http.Request) error {
 			return httpapi.ErrNotFound
 		case found[0].RemovedAt != nil: // a second click, or somebody else was faster
 			return nil
-		case !found[0].CanRemove:
+		case found[0].Author.ID != c.user && !d.CanManage:
 			return errForbidden
+		}
+		if err := c.unprotected(d.ID, true); err != nil {
+			return err
 		}
 		if _, err := c.Exec(c, `UPDATE document_comments SET text = '', removed_at = now(), removed_by = $3 WHERE tenant_id = $1 AND id = $2`, c.tenant, id, c.user); err != nil {
 			return err

@@ -24,6 +24,7 @@ import (
 type Definition struct {
 	Description string     `json:"description"`
 	TemplateID  *uuid.UUID `json:"template_id"` // only for documents with this template, whose fields it can use
+	Archive     bool       `json:"archive"`     // the document, when the workflow has ended well
 	Steps       []Step     `json:"steps"`
 }
 

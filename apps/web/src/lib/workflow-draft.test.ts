@@ -12,6 +12,7 @@ const counter = () => {
 const definition: WorkflowDefinition = {
   description: "Bills",
   template_id: "t1",
+  archive: true,
   steps: [
     { key: "check", name: "Check", type: "review", people: [{ type: "group", id: "g1" }, { type: "field", field: "boss" }], mode: "quorum", quorum: 3, allow_author: true },
     {
@@ -36,7 +37,7 @@ it("sends only what fits the type, and gives new steps their own key", () => {
   const first: EditingStep = { ...newStep(uid), name: "Author", due_days: "", escalate_to: [{ uid: 90, type: "user", id: "x", up: 0, field: "" }] };
   const second: EditingStep = { ...newStep(uid), name: "Prüfung", type: "review", mode: "quorum", quorum: "2", send_back: first.uid };
   const third: EditingStep = { ...newStep(uid), name: "ख", send_back: second.uid, can_reject: false };
-  const { steps } = toDefinition({ description: "", template: "", steps: [first, second, third, { ...third, uid: 91 }] });
+  const { steps } = toDefinition({ description: "", template: "", archive: false, steps: [first, second, third, { ...third, uid: 91 }] });
   expect(steps.map((s) => s.key)).toEqual(["author_2", "prufung", "step", "step_2"]); // "author" has a meaning of its own
   expect(steps[0]).toEqual({ key: "author_2", name: "Author", type: "approval", people: [{ type: "user", id: "" }], mode: "any", can_reject: true, send_back: "author" });
   expect(steps[1]).toEqual({ key: "prufung", name: "Prüfung", type: "review", people: [{ type: "user", id: "" }], mode: "quorum", quorum: 2 });
@@ -150,7 +151,7 @@ group("what is missing", () => {
 it("asks the owner only together with authors", () => {
   const step = { ...newStep(counter()), name: "A" };
   const owner = { uid: 9, type: "owner" as const, id: "", up: 0, field: "" };
-  const sent = (s: EditingStep) => toDefinition({ description: "", template: "", steps: [s] }).steps[0]!.allow_author;
+  const sent = (s: EditingStep) => toDefinition({ description: "", template: "", archive: false, steps: [s] }).steps[0]!.allow_author;
   expect(sent(step)).toBeUndefined();
   expect(sent({ ...step, people: [owner] })).toBe(true);
   expect(sent({ ...step, escalate_to: [owner] })).toBeUndefined();

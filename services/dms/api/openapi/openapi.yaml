@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.18.0
+  version: 0.19.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -157,6 +157,20 @@ paths:
       operationId: deleteDepartment
       summary: Delete an empty department
       description: DEPARTMENT_IN_USE if it still has documents (also in the trash), departments, members or roles.
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/departments/{id}/retention-policy:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    put:
+      operationId: setDepartmentRetention
+      summary: Choose the retention rule for new documents of a department
+      description: |
+        Needs retention.manage for the department. It also counts for the departments below
+        that have none, and only if the template of a document has none. Documents that are
+        there already keep what they have.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [policy_id], properties: { policy_id: { type: [string, "null"], format: uuid, description: "null: none. Not a rule that begins with a field" } } } } } }
       responses:
         "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
@@ -383,6 +397,10 @@ paths:
         - { name: template, in: query, description: Only documents of this template, schema: { type: string, format: uuid } }
         - { name: tag, in: query, description: Only documents with this tag, schema: { type: string, format: uuid } }
         - { name: trash, in: query, description: "true: only documents in the trash that the user may restore", schema: { type: boolean, default: false } }
+        - { name: archive, in: query, description: "true: only archived documents. Otherwise both", schema: { type: boolean, default: false } }
+        - { name: retention, in: query, description: "over: only documents whose retention period has ended", schema: { enum: [over] } }
+        - { name: retention_policy, in: query, description: Only documents with this retention rule, schema: { type: string, format: uuid } }
+        - { name: hold, in: query, description: "Only documents of this legal hold, also those in the trash. Needs legal_holds.manage for the whole tenant", schema: { type: string, format: uuid } }
       responses:
         "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/DocumentPage" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -506,7 +524,8 @@ paths:
       summary: Change details
       description: |
         Title, description, template, fields and tags need documents.edit, the rest documents.manage, and another
-        department also documents.create there. The number never changes.
+        department also documents.create there. The number never changes. 409 LEGAL_HOLD and
+        409 ARCHIVED for everything that needs documents.edit; the rest still works then.
       requestBody:
         required: true
         content:
@@ -530,7 +549,7 @@ paths:
     delete:
       operationId: trashDocument
       summary: Put a document into the trash
-      description: Needs documents.manage. Nothing is destroyed.
+      description: Needs documents.manage. Nothing is destroyed. 409 LEGAL_HOLD under a legal hold, and 409 ARCHIVED in the archive.
       responses:
         "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
@@ -541,6 +560,69 @@ paths:
       operationId: restoreDocument
       summary: Take a document out of the trash
       description: Needs documents.manage.
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/archive:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: archiveDocument
+      summary: Put a document into the archive
+      description: |
+        Needs documents.manage, and no unfinished workflow or upload. From then on only
+        owner, department, classification and sharing change. Everybody who could see it
+        still can. A workflow can do the same when it has ended well.
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unarchiveDocument
+      summary: Take a document out of the archive
+      description: Needs retention.manage for its department. A period that began with archiving begins again next time.
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/retention-policy:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    put:
+      operationId: setDocumentRetention
+      summary: Choose the retention rule of a document
+      description: Needs retention.manage for its department. Also for archived documents and those in the trash.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [policy_id], properties: { policy_id: { type: [string, "null"], format: uuid, description: "null: none" } } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/legal-holds:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: listDocumentHolds
+      summary: The legal holds that a document belongs to
+      description: Needs legal_holds.manage for the whole tenant. Without those that were released.
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [holds], properties: { holds: { type: array, items: { $ref: "#/components/schemas/LegalHold" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: placeHold
+      summary: Put a document under a legal hold
+      description: |
+        Needs legal_holds.manage for the whole tenant. Until the last hold ends, the document
+        cannot go into the trash, its details do not change, and no comment is removed. New
+        versions and comments can be added.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [hold_id], properties: { hold_id: { type: string, format: uuid } } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/{id}/legal-holds/{hold}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+      - { name: hold, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: endHold
+      summary: Take a document out of a legal hold
+      description: Needs legal_holds.manage for the whole tenant. The hold goes on for its other documents.
       responses:
         "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
@@ -1444,6 +1526,112 @@ paths:
       responses:
         "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/retention-policies:
+    get:
+      operationId: listRetentionPolicies
+      summary: Rules that say how long documents are kept
+      description: For everybody. The end of a period never destroys a document by itself.
+      parameters:
+        - { name: all, in: query, description: "true: also those that are switched off", schema: { type: boolean, default: false } }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [policies], properties: { policies: { type: array, items: { $ref: "#/components/schemas/RetentionPolicy" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createRetentionPolicy
+      summary: Add a retention rule
+      description: Needs retention.manage for the whole tenant.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name, period], properties: { name: { $ref: "#/components/schemas/Name" }, description: { type: string, maxLength: 1000 }, period: { $ref: "#/components/schemas/RetentionPeriod" } } } } } }
+      responses:
+        "201": { description: Added, content: { application/json: { schema: { $ref: "#/components/schemas/RetentionPolicy" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/retention-policies/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: getRetentionPolicy
+      summary: One retention rule
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/RetentionPolicy" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: changeRetentionPolicy
+      summary: Change a retention rule
+      description: Needs retention.manage for the whole tenant. It counts at once for all documents that have the rule. A rule cannot be deleted, only switched off.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              properties:
+                revision: { type: integer, description: "The one that was loaded. If somebody has changed the rule since, the answer is 409 CHANGED_MEANWHILE" }
+                name: { $ref: "#/components/schemas/Name" }
+                description: { type: string, maxLength: 1000 }
+                period: { $ref: "#/components/schemas/RetentionPeriod" }
+                active: { type: boolean, description: "false: no document gets it any more. Those that have it keep it" }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/retention-policies/{id}/documents:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: spreadRetentionPolicy
+      summary: Give a rule to documents that have none
+      description: Needs retention.manage for the whole tenant. It reaches all documents, also those that the user cannot see and those in the trash.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                department_id: { type: [string, "null"], format: uuid, description: Only this department and those below it }
+                template_id: { type: [string, "null"], format: uuid, description: Only documents with this template }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [documents], properties: { documents: { type: integer, description: How many got it } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/legal-holds:
+    get:
+      operationId: listHolds
+      summary: Legal holds, the newest first
+      description: Needs legal_holds.manage for the whole tenant, like everything about them.
+      parameters:
+        - { name: released, in: query, description: "true: only those that were released. Otherwise only the others", schema: { type: boolean, default: false } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { type: object, required: [holds, next_cursor], properties: { holds: { type: array, items: { $ref: "#/components/schemas/LegalHold" } }, next_cursor: { type: [string, "null"] } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createHold
+      summary: Begin a legal hold
+      description: It has no documents yet. Neither name nor reason can be changed.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name, reason], properties: { name: { $ref: "#/components/schemas/Name" }, reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses:
+        "201": { description: Begun, content: { application/json: { schema: { $ref: "#/components/schemas/LegalHold" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/legal-holds/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    get:
+      operationId: getHold
+      summary: One legal hold
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/LegalHold" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/legal-holds/{id}/release:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    post:
+      operationId: releaseHold
+      summary: Release a legal hold for all its documents
+      description: It cannot be undone. Documents that belong to another hold stay protected.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/notifications:
     get:
       operationId: listNotifications
@@ -1568,7 +1756,7 @@ components:
         mail_sent: { type: boolean, description: false if the person already has a password }
     Department:
       type: object
-      required: [id, parent_id, name, code, managers, members, can_manage, can_create]
+      required: [id, parent_id, name, code, managers, members, retention_policy_id, can_manage, can_create, can_set_retention]
       properties:
         id: { type: string, format: uuid }
         parent_id: { type: [string, "null"], format: uuid }
@@ -1576,8 +1764,10 @@ components:
         code: { type: [string, "null"], pattern: "^[A-Z0-9]{1,10}$", description: "Used in document numbers. null: the code of the department above" }
         managers: { type: array, items: { type: string, format: uuid } }
         members: { type: integer, description: Number of direct members }
+        retention_policy_id: { type: [string, "null"], format: uuid, description: "For new documents. null: the one of the department above" }
         can_manage: { type: boolean, description: Whether the logged-in user may change it }
         can_create: { type: boolean, description: Whether the logged-in user may add documents }
+        can_set_retention: { type: boolean, description: Whether the logged-in user may choose the retention rule }
     Group:
       type: object
       required: [id, name, members]
@@ -1735,7 +1925,7 @@ components:
         created_at: { type: string, format: date-time }
     Document:
       type: object
-      required: [id, number, title, description, classification, department, owner, created_at, updated_at, deleted_at, revision, version, template, tags, workflow, can_download, can_comment, can_edit, can_manage]
+      required: [id, number, title, description, classification, department, owner, created_at, updated_at, deleted_at, archived_at, legal_hold, retention, revision, version, template, tags, workflow, can_download, can_comment, can_edit, can_manage, can_set_retention]
       properties:
         id: { type: string, format: uuid }
         number: { type: string, description: Unique in the tenant and never changed or used again }
@@ -1752,6 +1942,20 @@ components:
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         deleted_at: { type: [string, "null"], format: date-time, description: "null: not in the trash" }
+        archived_at: { type: [string, "null"], format: date-time, description: "null: not in the archive. In the archive nobody edits it, whatever can_edit and can_comment say" }
+        legal_hold: { type: boolean, description: "Whether at least one legal hold protects it. Which one, only people who manage them can see" }
+        retention:
+          type: [object, "null"]
+          description: How long it is kept. null without a rule
+          required: [id, name, starts, forever, begins_on, ends_on, over]
+          properties:
+            id: { type: string, format: uuid, description: The rule }
+            name: { type: string }
+            starts: { enum: [registered, archived, field] }
+            forever: { type: boolean }
+            begins_on: { type: [string, "null"], format: date, description: "null: not yet, because it is not archived or the field is empty" }
+            ends_on: { type: [string, "null"], format: date, description: The last day of the period }
+            over: { type: boolean, description: Whether that day has passed. Nothing happens by itself then }
         revision: { type: integer }
         version: { $ref: "#/components/schemas/Version" }
         template:
@@ -1782,6 +1986,50 @@ components:
         can_comment: { type: boolean, description: "false: the document is only shared with the user without that" }
         can_edit: { type: boolean }
         can_manage: { type: boolean }
+        can_set_retention: { type: boolean, description: "Choose the retention rule, and take it out of the archive" }
+    RetentionPeriod:
+      type: object
+      required: [starts, counts_from]
+      properties:
+        starts: { enum: [registered, archived, field], description: What it begins with }
+        template_id: { type: [string, "null"], format: uuid, description: "Only for field: documents with this template" }
+        field: { type: [string, "null"], description: "Only for field: the key of a field with a date in the published version of the template" }
+        counts_from: { enum: [day, year, financial_year], description: "That day, or the last day of its calendar or financial year. The time zone and the financial year are those of the document settings" }
+        amount: { type: [integer, "null"], minimum: 1, description: "Up to 100 years, 1200 months or 36500 days. null: forever, the rest does not matter then" }
+        unit: { enum: [day, month, year, null] }
+    RetentionPolicy:
+      type: object
+      required: [id, name, description, period, template, field_label, active, revision]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        period: { $ref: "#/components/schemas/RetentionPeriod" }
+        template: { anyOf: [{ $ref: "#/components/schemas/Reference" }, { type: "null" }], description: "For a period that begins with a field" }
+        field_label: { type: [string, "null"], description: "null: the template does not have the field any more" }
+        active: { type: boolean }
+        revision: { type: integer }
+        usage:
+          type: object
+          description: Only for a single rule, and for people who manage them
+          required: [documents, departments, templates]
+          properties:
+            documents: { type: integer, description: "Also those in the trash and those that the user cannot see" }
+            departments: { type: array, items: { $ref: "#/components/schemas/Reference" }, description: Whose new documents get it }
+            templates: { type: array, items: { $ref: "#/components/schemas/Reference" } }
+    LegalHold:
+      type: object
+      required: [id, name, reason, created_by, created_at, released_at, released_by, release_reason, documents]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        reason: { type: string }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        released_at: { type: [string, "null"], format: date-time }
+        released_by: { type: string }
+        release_reason: { type: string }
+        documents: { type: integer, description: "Also those that the user cannot see. If it was released, those that it protected until then" }
     DocumentPage:
       type: object
       required: [documents, next_cursor]
@@ -1834,6 +2082,7 @@ components:
         classification: { enum: [internal, confidential], description: Suggested for new documents }
         tags: { type: array, maxItems: 20, items: { type: string, format: uuid }, description: Suggested for new documents }
         workflow: { type: [string, "null"], format: uuid, description: "Suggested when somebody starts a workflow. It must be published and not for another template" }
+        retention: { type: [string, "null"], format: uuid, description: "The retention rule that new documents get. Not one for another template" }
         fields: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Field" } }
     Field:
       type: object
@@ -1895,6 +2144,7 @@ components:
       properties:
         description: { type: string, maxLength: 1000 }
         template_id: { type: [string, "null"], format: uuid, description: "Only for documents with this template, whose fields can then be used" }
+        archive: { type: boolean, default: false, description: "Put the document into the archive when the workflow ends as approved or completed" }
         steps: { type: array, items: { $ref: "#/components/schemas/WorkflowStep" }, description: Up to 50 with those inside of others }
     WorkflowStep:
       type: object

@@ -1,14 +1,15 @@
 # Status
 
-**Current milestone:** M8, sharing, external links and comments (`docs/milestones/M08-sharing.md`)
+**Current milestone:** M9, retention, archive and legal hold (`docs/milestones/M09-retention.md`)
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
 M4, document registry and file explorer (`docs/milestones/M04-documents.md`);
 M5, templates and tags (`docs/milestones/M05-templates-and-tags.md`);
 M6, workflows (`docs/milestones/M06-workflows.md`);
-M7, search, OCR and processing (`docs/milestones/M07-search.md`)
-**Last updated:** 2026-12-25
+M7, search, OCR and processing (`docs/milestones/M07-search.md`);
+M8, sharing, external links and comments (`docs/milestones/M08-sharing.md`)
+**Last updated:** 2026-12-26
 
 ## Done in M1
 - Go API skeleton: settings, logs, health, standard errors, clean shutdown.
@@ -131,13 +132,19 @@ M7, search, OCR and processing (`docs/milestones/M07-search.md`)
   now needs `email_comments`, and `instance_id` of a message can be null.
 - Texts with several lines accept special spaces and invisible joiners, which word processors and several languages use.
 
+## Done in M9, part A
+- Retention rules for templates and departments, with the last day on every document and the list "Period over" (ADR-032).
+- Archive, by hand or at the end of a workflow. Legal holds with their own page and permission.
+- New permissions `retention.manage` and `legal_holds.manage`, only for administrators by default. Pages under "Retention".
+- Nothing is destroyed yet, and nobody is reminded before a period ends.
+
 ## Blockers
 - The backup lifetime (ADR-010) must be chosen
   before production use.
 
 ## Next smallest task
-After approval of ADR-031: the owner decides whether M8 gets part D, editing Office files in the browser. Without it M8 is
-finished and M9 (retention, archive and legal hold) begins.
+After approval of ADR-032: M9 part B, reminders before a period ends, and destruction with a request, an approval by a
+second person and a certificate. The certificate needs the backup lifetime (ADR-010).
 
 ## Environment notes
 - `README.md` explains setup and daily work.

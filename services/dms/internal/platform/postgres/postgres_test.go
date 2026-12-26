@@ -321,6 +321,10 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`INSERT INTO notification_emails (tenant_id, notification_id) VALUES ($1, $2)`,
 		`INSERT INTO notification_preferences (tenant_id, user_id, email_tasks, email_results) VALUES ($1, $2, true, true)`,
 		`INSERT INTO document_comments (id, tenant_id, document_id, version, text, author_id) VALUES ($2, $1, $2, 1, 'secret', $2)`,
+		`INSERT INTO retention_policies (id, tenant_id, name, starts, counts_from) VALUES ($2, $1, 'r', 'registered', 'day')`,
+		`INSERT INTO document_retention (tenant_id, document_id, policy_id) VALUES ($1, $2, $2)`,
+		`INSERT INTO legal_holds (id, tenant_id, name, reason, created_by) VALUES ($2, $1, 'h', 'r', $2)`,
+		`INSERT INTO legal_hold_documents (id, tenant_id, hold_id, document_id, added_by) VALUES ($2, $1, $2, $2, $2)`,
 		`WITH deputy AS (INSERT INTO users (id, tenant_id, email) VALUES (gen_random_uuid(), $1, 'deputy@example.org') RETURNING id)
 			INSERT INTO absences (tenant_id, user_id, deputy_id, first_day, last_day) SELECT $1, $2, id, now(), now() FROM deputy`,
 		`INSERT INTO external_link_settings (tenant_id) SELECT tenant_id FROM users WHERE tenant_id = $1 AND id = $2`,
@@ -369,7 +373,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 			}
 		}
 	}
-	if err := rows.Err(); err != nil || tables < 44 {
+	if err := rows.Err(); err != nil || tables < 48 {
 		t.Fatalf("%d tables, %v", tables, err)
 	}
 	err = roles[0].InTenant(t.Context(), a, func(tx pgx.Tx) error {
@@ -402,6 +406,10 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 	d.Exec(t, `INSERT INTO notifications (id, tenant_id, user_id, kind, document_id, instance_id) VALUES ($1, $1, $1, 'finished', $1, $1)`, id)
 	d.Exec(t, `INSERT INTO notification_emails (tenant_id, notification_id) VALUES ($1, $1)`, id)
 	d.Exec(t, `INSERT INTO document_comments (id, tenant_id, document_id, version, text, author_id) VALUES ($1, $1, $1, 1, 'secret', $1)`, id)
+	d.Exec(t, `INSERT INTO retention_policies (id, tenant_id, name, starts, counts_from) VALUES ($1, $1, 'r', 'registered', 'day')`, id)
+	d.Exec(t, `INSERT INTO document_retention (tenant_id, document_id, policy_id) VALUES ($1, $1, $1)`, id)
+	d.Exec(t, `INSERT INTO legal_holds (id, tenant_id, name, reason, created_by) VALUES ($1, $1, 'h', 'r', $1)`, id)
+	d.Exec(t, `INSERT INTO legal_hold_documents (id, tenant_id, hold_id, document_id, added_by) VALUES ($1, $1, $1, $1, $1)`, id)
 	d.Exec(t, `INSERT INTO search_checks VALUES ($1, 0, now())`, id)
 	d.Exec(t, `INSERT INTO external_links (id, tenant_id, document_id, token_hash, expires_at, created_by) VALUES ($1, $1, $1, sha256('x'), now(), $1)`, id)
 	d.Exec(t, `INSERT INTO external_link_visits (id, tenant_id, link_id, token_hash, expires_at) VALUES ($1, $1, $1, sha256('x'), now())`, id)
@@ -432,6 +440,8 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`UPDATE notifications SET user_id = id`, `DELETE FROM notifications`, `SELECT * FROM notification_emails`, `UPDATE notification_emails SET state = 'waiting'`,
 			`SELECT notification_emails_due()`, `SELECT * FROM claim_notification_email(gen_random_uuid(), interval '1 hour')`,
 			`UPDATE document_comments SET author_id = id`, `UPDATE document_comments SET version = 2`, `UPDATE document_comments SET created_at = now()`, `DELETE FROM document_comments`,
+			`DELETE FROM retention_policies`, `UPDATE document_retention SET document_id = policy_id`, `DELETE FROM legal_holds`, `UPDATE legal_holds SET reason = 'x'`, `UPDATE legal_holds SET name = 'x'`,
+			`DELETE FROM legal_hold_documents`, `UPDATE legal_hold_documents SET document_id = hold_id`, `UPDATE legal_hold_documents SET added_by = document_id`,
 			`SELECT * FROM search_entries`, `UPDATE search_entries SET wanted = 9`, `DELETE FROM search_entries`, `SELECT * FROM search_checks`,
 			`SELECT * FROM file_texts`, `SELECT text FROM file_texts`, `UPDATE file_texts SET state = 'read'`, `UPDATE file_texts SET text = 'x'`, `DELETE FROM file_texts`, `SELECT * FROM claim_file_text(gen_random_uuid(), gen_random_uuid(), interval '1 hour')`,
 			`UPDATE external_links SET expires_at = now()`, `UPDATE external_links SET emails = '{}'`, `UPDATE external_links SET password = NULL`, `UPDATE external_links SET version = 1`,
@@ -451,6 +461,7 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`SELECT email FROM users`, `UPDATE users SET status = 'active'`, `DELETE FROM role_grants`, `DELETE FROM group_members`,
 			`UPDATE workflow_template_versions SET definition = '[]'`, `SELECT * FROM workflow_templates`, `DELETE FROM workflow_events`, `UPDATE workflow_events SET kind = 'x'`,
 			`INSERT INTO workflow_instances SELECT * FROM workflow_instances`, `UPDATE workflow_tasks SET user_id = for_user_id`, `DELETE FROM absences`,
+			`UPDATE retention_policies SET amount = NULL`, `UPDATE document_retention SET policy_id = document_id`, `DELETE FROM document_retention`, `SELECT * FROM legal_holds`, `SELECT * FROM legal_hold_documents`,
 			`SELECT * FROM storage_usage`, `DELETE FROM storage_findings`, `DELETE FROM storage_checks`,
 			`SELECT * FROM find_active_tenant('tenant-a')`,
 			`UPDATE notifications SET read_at = now()`, `DELETE FROM notifications`, `DELETE FROM notification_emails`, `UPDATE notification_emails SET attempts = 0`,

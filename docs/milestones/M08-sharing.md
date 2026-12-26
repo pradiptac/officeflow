@@ -4,7 +4,7 @@
 |---|---|---|
 | Permission and expiry tests pass | Done for links; internal shares since M4 | `TestExternalLinks`, `TestWhenLinksStop`, `TestWhoMayMakeLinks`, `TestShares`, `TestReadingWithoutDownload`, `TestWhoMayDownload`, `TestWhoMayComment` |
 | External access is auditable | Done | `TestExternalLinks`, `make e2e` (`links.spec.ts`) |
-| An editor saves only a new, controlled version | Open, part D (optional) | |
+| An editor saves only a new, controlled version | Does not apply: no editor, by decision of the owner (2026-12-26) | |
 
 ## Parts
 | Part | Content | State |
@@ -12,7 +12,7 @@
 | A | Links for people outside: password or code by email, last day, limit, revocation, log of visits, settings (ADR-029) | Done |
 | B | Viewing without download, for shares and links: the server turns pages into pictures with a watermark (ADR-030) | Done |
 | C | Comments on documents, and who may write them (ADR-031) | Done |
-| D | Editing Office files in the browser, optional: the owner decides whether it is wanted | Waits for the decision |
+| D | Editing Office files in the browser, optional: the owner decides whether it is wanted | Left out for now by decision of the owner (2026-12-26) |
 
 ## Criteria for part A
 | Criterion | Evidence |

@@ -14,6 +14,8 @@ const names: Record<string, string> = {
   "templates.manage": "Create templates and publish new versions",
   "tags.manage": "Create, change, merge and delete tags",
   "workflows.manage": "Create workflows, and look after running ones, with the titles of all their documents",
+  "retention.manage": "Say how long documents are kept, and take them out of the archive",
+  "legal_holds.manage": "Protect documents with legal holds, and release them. Only for the whole company",
   "settings.manage": "Change how documents are numbered, and what links for people outside may do",
   "storage.view": "See used storage, and the names of all infected and damaged files",
 };

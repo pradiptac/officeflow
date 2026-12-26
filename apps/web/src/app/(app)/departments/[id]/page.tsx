@@ -2,12 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ApiButton, ApiForm } from "@/components/api-form";
 import { PersonField } from "@/components/person-field";
+import { RuleSelect } from "@/components/rule-select";
 import styles from "@/components/ui.module.css";
 import { load, loadAll } from "@/lib/api";
 import { listPath } from "@/lib/documents";
 import { signedIn } from "@/lib/me";
+import { rulesFor } from "@/lib/retention";
 import { branch, inTreeOrder } from "@/lib/tree";
-import type { Department, User } from "@/lib/types";
+import type { Department, RetentionRule, User } from "@/lib/types";
 
 export default async function DepartmentPage({ params }: { params: Promise<{ id: string }> }) {
   const id = encodeURIComponent((await params).id);
@@ -17,7 +19,10 @@ export default async function DepartmentPage({ params }: { params: Promise<{ id:
   if (!department) {
     notFound();
   }
-  const members = await loadAll<"users", User>(`/users?department=${id}`, "users");
+  const [members, { policies }] = await Promise.all([
+    loadAll<"users", User>(`/users?department=${id}`, "users"),
+    department.can_set_retention ? load<{ policies: RetentionRule[] }>("/retention-policies?all=true") : { policies: [] },
+  ]);
   const manage = department.can_manage;
   const everywhere = may("departments.manage");
   // Moving also takes it away from where it is now.
@@ -59,6 +64,19 @@ export default async function DepartmentPage({ params }: { params: Promise<{ id:
           </ul>
         )}
       </section>
+
+      {department.can_set_retention && policies.length > 0 && (
+        <section className={styles.section}>
+          <h2>Retention</h2>
+          <ApiForm method="PUT" path={`${path}/retention-policy`} submit="Save rule" done="Saved. It counts for new documents." keep inline>
+            <label className={styles.field}>
+              How long new documents are kept
+              <RuleSelect rules={rulesFor(policies)} current={policies.find((r) => r.id === department.retention_policy_id) ?? null} none={parent ? "As in the department above" : "No rule"} />
+            </label>
+          </ApiForm>
+          <p className={styles.hint}>A rule in the template of a document goes first. Documents that are here already keep theirs.</p>
+        </section>
+      )}
 
       {manage && (
         <>

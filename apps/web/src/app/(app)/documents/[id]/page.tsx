@@ -12,6 +12,7 @@ import { MarkRead } from "@/components/mark-read";
 import { Pages } from "@/components/pages";
 import { PersonField } from "@/components/person-field";
 import { Preview } from "@/components/preview";
+import { RuleSelect } from "@/components/rule-select";
 import { ShareFields } from "@/components/share-fields";
 import { TagLinks } from "@/components/tag-links";
 import { TaskAnswer } from "@/components/task-answer";
@@ -23,10 +24,11 @@ import { load, loadAll, tryLoad } from "@/lib/api";
 import { classifications, listPath } from "@/lib/documents";
 import { describeLink, linkProblems } from "@/lib/links";
 import { signedIn } from "@/lib/me";
+import { rulesFor, withoutEnd } from "@/lib/retention";
 import { textNote } from "@/lib/search";
 import { size } from "@/lib/storage";
 import { inTreeOrder } from "@/lib/tree";
-import type { Comment, Department, Document, Group, Instance, InstanceDetails, LinkSettings, Message, MyTask, OutsideLink, Page, Share, Template, Version, Workflow } from "@/lib/types";
+import type { Comment, Department, Document, Group, Instance, InstanceDetails, LegalHold, LinkSettings, Message, MyTask, OutsideLink, Page, RetentionRule, Share, Template, Version, Workflow } from "@/lib/types";
 import { hasEnded, request, usableFor } from "@/lib/workflow";
 
 export const metadata: Metadata = { title: "Document" };
@@ -35,7 +37,7 @@ type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ version?
 
 export default async function DocumentPage({ params, searchParams }: Props) {
   const path = `/documents/${encodeURIComponent((await params).id)}`;
-  await signedIn();
+  const { may } = await signedIn();
   const [document, { versions }, { departments }] = await Promise.all([
     load<Document>(path),
     load<{ versions: Version[] }>(`${path}/versions`),
@@ -46,7 +48,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   if (!shown) {
     notFound();
   }
-  const { title, department, classification, revision } = document;
+  const { title, department, classification, revision, retention } = document;
   if (document.deleted_at) {
     return (
       <>
@@ -63,17 +65,22 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   }
   const current = document.workflow && !hasEnded(document.workflow.state) ? document.workflow : null;
   const locked = current?.state === "running"; // only tags and shares can change
-  const [{ shares }, groups, { templates }, { tasks }, { instances }, instance, { workflows }, messages, outside, comments] = await Promise.all([
+  const archived = document.archived_at !== null;
+  const holder = may("legal_holds.manage");
+  const [{ shares }, groups, { templates }, { tasks }, { instances }, instance, { workflows }, messages, outside, comments, { policies }, { holds }, open] = await Promise.all([
     document.can_manage ? load<{ shares: Share[] }>(`${path}/shares`) : { shares: [] },
     document.can_manage || document.can_edit ? loadAll<"groups", Group>("/groups", "groups") : [],
     document.can_edit ? load<{ templates: Template[] }>("/document-templates") : { templates: [] },
     current ? load<Page<"tasks", MyTask>>(`/workflow-tasks?document=${document.id}`) : { tasks: [] },
     document.workflow ? load<{ instances: Instance[] }>(`${path}/workflows`) : { instances: [] },
     current ? load<InstanceDetails>(`/workflow-instances/${current.id}`) : null,
-    document.can_edit && !current ? load<{ workflows: Workflow[] }>("/workflow-templates") : { workflows: [] },
+    document.can_edit && !current && !archived ? load<{ workflows: Workflow[] }>("/workflow-templates") : { workflows: [] },
     tryLoad<Page<"notifications", Message>>(`/notifications?show=unread&limit=1&document=${document.id}`),
     document.can_manage ? load<{ links: OutsideLink[]; can_create: boolean; settings: LinkSettings }>(`${path}/external-links`) : null,
     load<Page<"comments", Comment>>(`${path}/comments?${new URLSearchParams({ cursor: String(before) })}`),
+    document.can_set_retention ? load<{ policies: RetentionRule[] }>("/retention-policies") : { policies: [] },
+    holder ? load<{ holds: LegalHold[] }>(`${path}/legal-holds`) : { holds: [] },
+    holder ? loadAll<"holds", LegalHold>("/legal-holds", "holds") : [],
   ]);
   const tree = inTreeOrder(departments);
   const old = shown.number !== document.version.number;
@@ -88,6 +95,10 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   const earlier = instances.filter((i) => i.id !== current?.id);
   const note = textNote(shown.text);
   const places = tree.filter((d) => d.can_create || d.id === department?.id);
+  const rules = rulesFor(policies, template?.id);
+  const others = open.filter((h) => !holds.some((own) => own.id === h.id));
+  const mayArchive = document.can_manage && !archived && !current;
+  const keeping = mayArchive || archived || document.legal_hold || retention !== null || rules.length > 0 || others.length > 0;
   return (
     <>
       <Link href={listPath({ place: department?.id })} className={styles.back}>{department?.name ?? "All documents"}</Link>
@@ -97,6 +108,9 @@ export default async function DocumentPage({ params, searchParams }: Props) {
       </div>
       {messages !== null && messages.notifications.length > 0 && <MarkRead document={document.id} />}
       {old && <p className={styles.intro}>This is version {shown.number}, not the current one. <Link href={path}>Show the current version</Link></p>}
+
+      {archived && <p className={styles.intro}>In the archive since <LocalDate value={document.archived_at!} />. Everybody who could see it still can, but nobody can edit it.</p>}
+      {document.legal_hold && <p className={styles.intro}>Under a legal hold. It cannot be deleted, and its details cannot be changed.</p>}
 
       {tasks.map((t) => (
         <section key={t.id} className={styles.task} aria-label={request(t)}>
@@ -130,6 +144,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
             <div><dt>Department</dt><dd>{department?.name ?? "None"}</dd></div>
             <div><dt>Seen by</dt><dd>{department ? classifications[classification] : "The owner"}</dd></div>
             <div><dt>Added</dt><dd><LocalDate value={document.created_at} /></dd></div>
+            {retention && <div><dt>Kept until</dt><dd>{retention.ends_on ? <><LocalDate value={`${retention.ends_on}T00:00:00`} />{retention.over && " (over)"}</> : withoutEnd(retention)}</dd></div>}
             <div><dt>File</dt><dd>{shown.name} ({size(shown.size)})</dd></div>
           </dl>
           {note && <p className={`${styles.hint} ${styles.after}`}>{note}</p>}
@@ -195,7 +210,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
         </section>
       )}
 
-      <Comments document={document} version={shown.number} found={comments} earlier={before !== ""} />
+      <Comments document={{ ...document, can_comment: document.can_comment && !archived }} version={shown.number} found={comments} earlier={before !== ""} />
 
       <section className={styles.section}>
         <h2>Versions</h2>
@@ -286,13 +301,68 @@ export default async function DocumentPage({ params, searchParams }: Props) {
         </section>
       )}
 
-      {(document.can_edit || document.can_manage) && (
+      {keeping && (
+        <section className={styles.section} aria-labelledby="keeping">
+          <h2 id="keeping">Archive and retention</h2>
+          <p className={`${styles.intro} ${styles.before}`}>
+            {retention ? <>The rule <strong>{retention.name}</strong> says how long this document is kept. When the time is over, it is not deleted by itself.</> : "No rule says how long this document is kept."}
+          </p>
+          {holds.length > 0 && (
+            <ul className={styles.list} aria-label="Legal holds">
+              {holds.map((h) => (
+                <li key={h.id} className={styles.row}>
+                  <span className={styles.what}><Link href={`/retention/holds/${h.id}`}>{h.name}</Link><small>{h.reason}</small></span>
+                  <span className={styles.mark}>Legal hold</span>
+                  <ApiButton method="DELETE" path={`${path}/legal-holds/${h.id}`} label="Take out" about={h.name} question={`Take ${title} out of ${h.name}?`} detail="This hold does not protect it any more. It goes on for the other documents." />
+                </li>
+              ))}
+            </ul>
+          )}
+          {document.can_set_retention && (rules.length > 0 || retention) && (
+            <Fold title={retention ? "Choose another rule" : "Choose a rule"}>
+              <ApiForm method="PUT" path={`${path}/retention-policy`} submit="Save rule" done="Saved." keep>
+                <label className={styles.field}>
+                  Rule
+                  <RuleSelect rules={rules} current={retention} none="No rule" />
+                </label>
+              </ApiForm>
+            </Fold>
+          )}
+          {others.length > 0 && (
+            <Fold title="Put it under a legal hold">
+              <ApiForm method="POST" path={`${path}/legal-holds`} submit="Add to this hold" done="The document is under the legal hold.">
+                <label className={styles.field}>
+                  Legal hold
+                  <select name="hold_id" required defaultValue="">
+                    <option value="" disabled>Choose a legal hold</option>
+                    {others.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+                  </select>
+                </label>
+                <p>Until the hold ends, nobody can delete the document or change its details. Everybody who can see the document learns that there is a legal hold, but not which one.</p>
+              </ApiForm>
+            </Fold>
+          )}
+          {(mayArchive || (archived && document.can_set_retention)) && (
+            <div className={styles.actions}>
+              {archived ? (
+                <ApiButton method="DELETE" path={`${path}/archive`} label="Take out of the archive" about={title} question={`Take ${title} out of the archive?`} detail="Then it can be edited again." />
+              ) : (
+                <ApiButton method="POST" path={`${path}/archive`} label="Archive" about={title} question={`Archive ${title}?`} detail="Then nobody can edit it, add versions or write comments. Only people who look after retention can take it out again." />
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {((document.can_edit && !archived) || document.can_manage) && (
         <section className={styles.section}>
           <h2>Change</h2>
+          {archived && <p className={`${styles.intro} ${styles.before}`}>In the archive only its place, its owner and sharing can be changed.</p>}
+          {document.legal_hold && !archived && !locked && <p className={`${styles.intro} ${styles.before}`}>During the legal hold you can add versions, but not change title, fields and tags.</p>}
           {locked && <p className={`${styles.intro} ${styles.before}`}>While the workflow is running, only tags and sharing can be changed.</p>}
-          {document.can_edit && !locked && (
+          {document.can_edit && !locked && !archived && <Fold title="Add a new version"><VersionForm document={document.id} /></Fold>}
+          {document.can_edit && !locked && !archived && !document.legal_hold && (
             <>
-              <Fold title="Add a new version"><VersionForm document={document.id} /></Fold>
               <Fold title="Title and description">
                 <ApiForm method="PATCH" path={path} fixed={{ revision }} submit="Save" done="Saved." keep>
                   <label className={styles.field}>
@@ -308,7 +378,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
               {(template || templates.length > 0) && <Fold title="Fields"><DocumentFields document={document} templates={templates} departments={paths} groups={groups} /></Fold>}
             </>
           )}
-          {document.can_edit && <Fold title="Tags"><DocumentTags key={tags.map((t) => t.id).join()} document={document} /></Fold>}
+          {document.can_edit && !archived && !document.legal_hold && <Fold title="Tags"><DocumentTags key={tags.map((t) => t.id).join()} document={document} /></Fold>}
           {document.can_manage && !locked && (
             <>
               <Fold title="Department and who can see it">
@@ -336,7 +406,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
                   <p>{document.owner.name} may lose access.</p>
                 </ApiForm>
               </Fold>
-              {!current && <div className={styles.actions}>
+              {!current && !archived && !document.legal_hold && <div className={styles.actions}>
                 <ApiButton
                   method="DELETE"
                   path={path}

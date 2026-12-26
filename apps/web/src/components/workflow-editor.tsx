@@ -11,7 +11,7 @@ import { WorkflowPlan } from "./workflow-plan";
 
 const mostSteps = 50, mostRows = 5; // as in the API
 
-const empty: WorkflowDefinition = { description: "", template_id: null, steps: [] };
+const empty: WorkflowDefinition = { description: "", template_id: null, archive: false, steps: [] };
 
 let last = 0; // never shown and never used twice, so that no input keeps what belongs to another step
 const uid = () => ++last;
@@ -128,6 +128,9 @@ export function WorkflowEditor({ workflow, kinds, departments, groups }: Props) 
               {kinds.map((k) => <option key={k.id} value={k.id}>Only with the template {k.name}</option>)}
             </select>
             <small className={styles.hint}>With a template, the workflow can use its fields: for example, a larger amount needs another signature.</small>
+          </label>
+          <label className={styles.check}>
+            <input type="checkbox" checked={draft.archive} onChange={(event) => editDraft(() => ({ archive: event.target.checked }))} /> Archive the document when it is approved or completed
           </label>
         </div>
         <div className={styles.sheets}>

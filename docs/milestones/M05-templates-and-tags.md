@@ -13,8 +13,7 @@
 | B | Pages: template builder, fields when uploading and on a document, tag library | Done |
 
 ## Limits
-- The blueprint wants default workflows and retention rules in templates. Neither exists yet.
-  They are added with M6 and M9, not before, because a setting without effect would mislead.
+- Suggested workflows came with M6 and retention rules with M9.
 - Lists can be filtered by template and tag, but not by the values of fields. That is M7.
 - The pattern of a text field is checked when the form is sent, not while typing.
 - A template can only suggest tags that count for all departments, chosen on its page.

@@ -25,19 +25,20 @@ export type Editing = {
   show_if: { uid: number; is: string[] } | null;
 };
 
-export type Draft = { description: string; classification: Definition["classification"]; tags: Named[]; workflow: string; fields: Editing[] };
+export type Draft = { description: string; classification: Definition["classification"]; tags: Named[]; workflow: string; retention: string; fields: Editing[] };
 
 export const newField = (uid: number): Editing => ({
   uid, label: "", type: "text", help: "", required: false, options: "", max_length: "", pattern: "", min: "", max: "", decimals: "2", currency: "", default: "", show_if: null,
 });
 
-export function toDraft({ description, classification, workflow, fields }: Definition, tags: Named[]): Draft {
+export function toDraft({ description, classification, workflow, retention, fields }: Definition, tags: Named[]): Draft {
   const uid = new Map(fields.map((f, i) => [f.key, i + 1]));
   return {
     description,
     classification,
     tags,
     workflow: workflow ?? "",
+    retention: retention ?? "",
     fields: fields.map((f) => ({
       ...newField(uid.get(f.key)!),
       key: f.key,
@@ -59,7 +60,7 @@ export function toDraft({ description, classification, workflow, fields }: Defin
 }
 
 /** taken are the keys of all published versions: a new field must not get the key of an old one. */
-export function toDefinition({ description, classification, tags, workflow, fields }: Draft, taken: Record<string, FieldType>): Definition {
+export function toDefinition({ description, classification, tags, workflow, retention, fields }: Draft, taken: Record<string, FieldType>): Definition {
   const used = new Set([...Object.keys(taken), ...fields.flatMap((f) => f.key ?? [])]);
   const keys = new Map(fields.map((f) => [f.uid, f.key ?? newKey(f.label, used)]));
   return {
@@ -67,6 +68,7 @@ export function toDefinition({ description, classification, tags, workflow, fiel
     classification,
     tags: tags.map((t) => t.id),
     workflow: workflow || null,
+    retention: retention || null,
     fields: fields.map((f) => toField(f, keys)),
   };
 }
