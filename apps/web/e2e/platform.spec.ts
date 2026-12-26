@@ -148,13 +148,11 @@ test("an operator suspends an organization, lets it in again, and creates anothe
   await page.getByRole("button", { name: "Export as a table" }).click();
   expect((await saving).suggestedFilename()).toMatch(/^usage-\d{4}-\d\d\.csv$/);
   await page.getByRole("row").filter({ hasText: `New ${run}` }).getByRole("link").click();
+  await expect(page.getByRole("heading", { name: `New ${run}`, level: 1 })).toBeVisible(); // the page before has such a chart too
   const chart = page.getByRole("group", { name: "Storage by day" });
-  await expect(async () => { // the first time there was perhaps only one person
-    await page.reload();
-    await chart.focus();
-    await chart.press("Home");
-    await expect(page.getByText("0 bytes in 0 files, 2 people")).toBeVisible({ timeout: 1000 });
-  }).toPass({ timeout: 90_000 });
+  await chart.focus();
+  await chart.press("Home");
+  await expect(page.getByText("0 bytes in 0 files, 2 people")).toBeVisible();
 
   await page.getByLabel("Name of the organization").fill(`Renamed ${run}`);
   await page.getByRole("button", { name: "Save name" }).click();

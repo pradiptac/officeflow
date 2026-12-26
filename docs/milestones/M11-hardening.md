@@ -52,6 +52,7 @@
 - The limits for alerts were chosen without real traffic.
 - A dead server or database is only noticed by a watcher outside, which the owner must set up (part E).
 - Emails are the only way: no text messages, no choice for single operators.
+- Prometheus and Grafana are not part of the images that CI scans. Whoever uses them must update them regularly.
 - The charts have no numbers of PostgreSQL, Solr, Keycloak and OpenCloud themselves, only how they answer to the DMS.
 
 ## Known limits of part A

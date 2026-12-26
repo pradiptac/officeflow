@@ -56,6 +56,8 @@ ssh -L 3300:localhost:3300 YOUR-SERVER
 `make monitoring-stop` stops them and keeps the numbers, which are deleted after 30 days. `make test-monitoring` checks that every chart gets
 its numbers.
 
+CI does not scan these two programs for vulnerabilities. Update their versions in `deployments/monitoring/compose.yaml` about once a month.
+
 You can use another monitoring system instead. It must reach port 9090 of `api`, `worker` and `platform` (`DMS_METRICS_ADDR`), and send
 the header `Authorization: Bearer` with `DMS_METRICS_TOKEN`. Without this setting the port is closed.
 
