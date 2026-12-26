@@ -16,6 +16,7 @@ import (
 
 	"github.com/pradiptac/officeflow/services/dms/internal/keycloak"
 	"github.com/pradiptac/officeflow/services/dms/internal/opencloud"
+	"github.com/pradiptac/officeflow/services/dms/internal/tenants"
 )
 
 const (
@@ -26,11 +27,6 @@ const (
 // ConnectFiles links a tenant with its own OpenCloud. It proves with a real file that
 // everything works before the DMS uses it, and it can be repeated.
 func (s *Service) ConnectFiles(ctx context.Context, slug, endpoint string) error {
-	return s.connect(ctx, slug, endpoint, nil, nil)
-}
-
-// connect also sets the first limits. Later they are left alone.
-func (s *Service) connect(ctx context.Context, slug, endpoint string, quotaGB, maxFileMB *int64) error {
 	endpoint = strings.TrimRight(endpoint, "/")
 	if u, err := url.Parse(endpoint); err != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.User != nil {
 		return errors.New("the address must look like https://files.example")
@@ -72,10 +68,16 @@ func (s *Service) connect(ctx context.Context, slug, endpoint string, quotaGB, m
 		return fmt.Errorf("test with a file at %s: %w", endpoint, err)
 	}
 	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		// Whoever changes the limits at this moment waits, and then finds the new storage.
+		if err := tenants.Lock(ctx, tx, tenant); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO file_platforms (id, tenant_id, endpoint, space_id, quota, max_file_size) VALUES ($1, $2, $3, $4, coalesce($5::bigint, 10) << 30, coalesce($6::bigint, 1024) << 20)
+			INSERT INTO file_platforms (id, tenant_id, endpoint, space_id, quota, max_file_size)
+			SELECT $1, t.id, $3, $4, coalesce(o.quota_gb, 10) << 30, coalesce(o.max_file_mb, 1024) << 20
+			FROM tenants t LEFT JOIN tenant_setups o ON o.tenant_id = t.id WHERE t.id = $2
 			ON CONFLICT (tenant_id) DO UPDATE SET endpoint = excluded.endpoint, updated_at = now()
-			WHERE file_platforms.endpoint <> excluded.endpoint`, uuid.NewV7(), tenant, endpoint, space, quotaGB, maxFileMB)
+			WHERE file_platforms.endpoint <> excluded.endpoint`, uuid.NewV7(), tenant, endpoint, space)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}

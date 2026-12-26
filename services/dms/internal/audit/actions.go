@@ -52,7 +52,7 @@ var Groups = []Group{
 		"file.stored", "upload.infected", "upload.unchecked", "upload.quarantine_ended",
 		"storage.missing", "storage.changed", "storage.unknown",
 		"files.connected", "files.limits_changed", "files.check_requested", "files.reread_requested", "search.reindex_requested",
-		"tenant.created", "tenant.activated", "tenant.suspended", "tenant.renamed", "tenant.setup_continued", "tenant.setup_stopped", "tenant.invitation_repeated",
+		"tenant.created", "tenant.activated", "tenant.suspended", "tenant.renamed", "tenant.setup_continued", "tenant.setup_stopped", "tenant.invitation_repeated", "tenant.subscription_changed",
 	}},
 }
 

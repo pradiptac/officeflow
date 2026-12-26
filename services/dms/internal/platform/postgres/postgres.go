@@ -50,12 +50,21 @@ func (db *DB) InTenant(ctx context.Context, tenant uuid.UUID, fn func(pgx.Tx) er
 		return ErrNoTenant
 	}
 	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		// The setting ends with the transaction, so it cannot leak through the pool.
-		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenant.String()); err != nil {
-			return fmt.Errorf("set tenant: %w", err)
+		if err := Enter(ctx, tx, tenant); err != nil {
+			return err
 		}
 		return fn(tx)
 	})
+}
+
+// Enter lets a transaction see one tenant from now on, and no longer another one. It is only
+// for the administration of the platform, where one change can concern many tenants.
+func Enter(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) error {
+	// The setting ends with the transaction, so it cannot leak through the pool.
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenant.String()); err != nil {
+		return fmt.Errorf("set tenant: %w", err)
+	}
+	return nil
 }
 
 // InPlatform runs fn in a transaction that belongs to no tenant. Only the administration of the

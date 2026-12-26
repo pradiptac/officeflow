@@ -408,8 +408,8 @@ func (s *Service) export(w http.ResponseWriter, r *http.Request) error {
 			if e.Details != nil {
 				details = string(e.Details)
 			}
-			_ = out.Write([]string{e.OccurredAt.UTC().Format("2006-01-02 15:04:05.000000"), e.Actor.Kind, harmless(e.Actor.Name), who, e.Action, e.Outcome,
-				e.Resource.Type, harmless(names[e.Resource.ID]), harmless(e.Resource.ID), details, e.RequestID, e.ID.String()})
+			_ = out.Write([]string{e.OccurredAt.UTC().Format("2006-01-02 15:04:05.000000"), e.Actor.Kind, httpapi.Cell(e.Actor.Name), who, e.Action, e.Outcome,
+				e.Resource.Type, httpapi.Cell(names[e.Resource.ID]), httpapi.Cell(e.Resource.ID), details, e.RequestID, e.ID.String()})
 		}
 		out.Flush()
 		if err := out.Error(); err != nil { // the browser has gone away
@@ -420,12 +420,4 @@ func (s *Service) export(w http.ResponseWriter, r *http.Request) error {
 		}
 		after = key(events[len(events)-1])
 	}
-}
-
-// harmless keeps a spreadsheet from running names that somebody has written like a formula.
-func harmless(s string) string {
-	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
-		return "'" + s
-	}
-	return s
 }

@@ -29,6 +29,7 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 			Schemas struct {
 				Action struct{ Enum []string } `yaml:"PlatformAction"`
 				Kind   struct{ Enum []string } `yaml:"ProblemKind"`
+				Notice struct{ Enum []string } `yaml:"NoticeKind"`
 			}
 		}
 	}
@@ -60,6 +61,9 @@ func TestRoutesMatchOpenAPI(t *testing.T) {
 	}
 	if !slices.Equal(spec.Components.Schemas.Kind.Enum, provisioning.ProblemKinds) {
 		t.Errorf("documented %v\nknown      %v", spec.Components.Schemas.Kind.Enum, provisioning.ProblemKinds)
+	}
+	if !slices.Equal(spec.Components.Schemas.Notice.Enum, tenants.NoticeKinds) {
+		t.Errorf("documented %v\nknown      %v", spec.Components.Schemas.Notice.Enum, tenants.NoticeKinds)
 	}
 	if !slices.Equal(spec.Components.Schemas.Action.Enum, platformlog.Actions) {
 		t.Errorf("documented %v\nknown      %v", spec.Components.Schemas.Action.Enum, platformlog.Actions)

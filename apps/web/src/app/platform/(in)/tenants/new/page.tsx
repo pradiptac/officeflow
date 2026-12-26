@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ApiForm } from "@/components/api-form";
+import { PlanOrLimits } from "@/components/limits";
 import styles from "@/components/ui.module.css";
+import { load } from "@/lib/api";
+import type { Plan } from "@/lib/platform";
 
 export const metadata: Metadata = { title: "New organization" };
 
-export default function NewTenant() {
+export default async function NewTenant() {
+  const { plans } = await load<{ plans: Plan[] }>("/platform/plans");
   return (
     <>
       <Link href="/platform/tenants" className={styles.back}>All organizations</Link>
@@ -26,14 +30,7 @@ export default function NewTenant() {
           <input type="email" name="admin_email" data-as="text" required maxLength={254} autoComplete="off" />
           <span className={styles.hint}>This person can do everything in the organization. Check the address twice.</span>
         </label>
-        <label className={styles.field}>
-          Storage in GB
-          <input type="number" name="quota_gb" data-as="number" required min={0} max={1048576} step={1} defaultValue={10} />
-        </label>
-        <label className={styles.field}>
-          Largest file in MB
-          <input type="number" name="max_file_mb" data-as="number" required min={1} max={1024} step={1} defaultValue={1024} />
-        </label>
+        <PlanOrLimits plans={plans.filter((p) => p.offered)} />
       </ApiForm>
     </>
   );

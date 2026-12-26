@@ -6,7 +6,10 @@ import { operator } from "@/lib/operator";
 export const metadata: Metadata = { title: { default: "Platform administration", template: "%s · Platform administration" } };
 
 const tabs = [
+  { href: "/platform/overview", label: "Overview" },
   { href: "/platform/tenants", label: "Organizations" },
+  { href: "/platform/plans", label: "Plans" },
+  { href: "/platform/usage", label: "Usage" },
   { href: "/platform/health", label: "Health" },
   { href: "/platform/log", label: "Log" },
 ];

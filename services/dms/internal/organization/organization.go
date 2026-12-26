@@ -46,6 +46,7 @@ func (s *Service) accounts(tenant tenancy.Tenant) *keycloak.Admin {
 func (s *Service) Routes() []httpapi.Route {
 	return []httpapi.Route{
 		{Pattern: "GET /api/v1/users", Handler: s.listUsers},
+		{Pattern: "GET /api/v1/users/count", Handler: s.countPeople},
 		{Pattern: "POST /api/v1/users/invitations", Handler: s.invite},
 		{Pattern: "GET /api/v1/users/{id}", Handler: s.getUser},
 		{Pattern: "PATCH /api/v1/users/{id}", Handler: s.changeUser},

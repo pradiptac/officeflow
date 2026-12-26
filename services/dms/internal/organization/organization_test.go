@@ -270,6 +270,53 @@ func TestDisablingLocksOutAtOnce(t *testing.T) {
 	a.admin.want("404", "PATCH", "/users/"+uuid.NewV7().String(), obj{"status": "active"})
 }
 
+func TestLimitOfPeople(t *testing.T) {
+	s := start(t)
+	a, b := s.tenant("acme"), s.tenant("globex")
+	ada := a.person("ada")
+	count := func(people, most any) {
+		t.Helper()
+		if _, got := a.admin.call("GET", "/users/count", nil); got["people"] != people || got["most_people"] != most {
+			t.Errorf("counted %v, want %v of %v", got, people, most)
+		}
+	}
+	count(2.0, nil)
+	ada.want("403", "GET", "/users/count", nil)
+	s.db.Exec(t, `UPDATE tenants SET most_people = 3 WHERE id = $1`, a.id.String())
+
+	// One place is left, and eight invitations come at the same time.
+	var wg sync.WaitGroup
+	codes := make([]int, 8)
+	for i := range codes {
+		wg.Go(func() {
+			codes[i], _ = a.admin.call("POST", "/users/invitations", obj{"email": fmt.Sprintf("p%d@acme.example", i)})
+		})
+	}
+	wg.Wait()
+	slices.Sort(codes)
+	if fmt.Sprint(codes) != "[201 409 409 409 409 409 409 409]" || len(s.kc.Accounts["acme"]) != 1 {
+		t.Errorf("answers %v, accounts %v", codes, s.kc.Accounts)
+	}
+	count(3.0, 3.0)
+	if s.db.Count(t, `SELECT count(*) FROM users WHERE tenant_id = $1`, a.id.String()) != 3 {
+		t.Error("a refused invitation left somebody")
+	}
+	b.admin.want("201", "POST", "/users/invitations", obj{"email": "free@globex.example"}) // has no limit
+
+	// Who is disabled makes room, and needs a place to come back.
+	path := "/users/" + ada.id.String()
+	a.admin.want("204", "PATCH", path, obj{"status": "disabled"})
+	a.admin.want("201", "POST", "/users/invitations", obj{"email": "next@acme.example"})
+	a.admin.want("409 PEOPLE_LIMIT", "PATCH", path, obj{"status": "active"})
+	a.admin.want("409 PEOPLE_LIMIT", "POST", "/users/invitations", obj{"email": "another@acme.example"})
+	// Fewer than there are: nobody is locked out, and people can still be disabled.
+	s.db.Exec(t, `UPDATE tenants SET most_people = 1 WHERE id = $1`, a.id.String())
+	a.admin.want("200", "GET", "/me", nil)
+	s.db.Exec(t, `UPDATE audit_logs SET occurred_at = now() - interval '2 minutes'`)
+	a.admin.want("201", "POST", "/users/invitations", obj{"email": "next@acme.example"}) // is in already
+	a.admin.want("204", "PATCH", path, obj{"status": "disabled"})
+}
+
 func TestDepartmentTree(t *testing.T) {
 	s := start(t)
 	a := s.tenant("acme")

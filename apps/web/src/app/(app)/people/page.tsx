@@ -16,6 +16,7 @@ export default async function People({ searchParams }: Props) {
   const [{ me, may }, { users, next_cursor }] = await Promise.all([signedIn(), load<Page<"users", User>>(`/users?${query}`)]);
   const q = query.get("q") ?? "";
   const manage = may("users.manage");
+  const places = manage ? await load<{ people: number; most_people: number | null }>("/users/count") : null;
   return (
     <>
       <h1>People</h1>
@@ -24,6 +25,7 @@ export default async function People({ searchParams }: Props) {
       {manage && (
         <section className={styles.section}>
           <h2>Invite a person</h2>
+          {places?.most_people != null && <p className={`${styles.intro} ${styles.before}`}>{places.people.toLocaleString("en")} of {places.most_people.toLocaleString("en")} places are taken. Disabled people need none. The operator of this system can change the number.</p>}
           <ApiForm method="POST" path="/users/invitations" submit="Send invitation" done="Invitation sent. The link in it works for three days." inline>
             <label className={styles.field}>
               Email address

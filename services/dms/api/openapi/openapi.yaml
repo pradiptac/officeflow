@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.22.0
+  version: 0.23.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -101,11 +101,28 @@ paths:
       responses:
         "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/UserPage" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/users/count:
+    get:
+      operationId: countUsers
+      summary: How many people there are and may be
+      description: Needs users.manage. Disabled people do not count.
+      responses:
+        "200":
+          description: Now
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [people, most_people]
+                properties:
+                  people: { type: integer }
+                  most_people: { type: [integer, "null"], description: "null: no limit" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/users/invitations:
     post:
       operationId: inviteUser
       summary: Add a person and send the link to set a password
-      description: Needs users.manage. Can be repeated after a minute until the person has signed in. Errors include USER_EXISTS, TOO_MANY_INVITATIONS and INVITATION_NOT_SENT.
+      description: Needs users.manage. Can be repeated after a minute until the person has signed in. Errors include USER_EXISTS, PEOPLE_LIMIT, TOO_MANY_INVITATIONS and INVITATION_NOT_SENT.
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email], properties: { email: { type: string, format: email } } } } } }
       responses:
         "201": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Invitation" } } } }
@@ -122,7 +139,7 @@ paths:
     patch:
       operationId: changeUser
       summary: Disable or enable a person
-      description: Needs users.manage, and roles.manage too if the person has a role. Disabling ends all sessions at once.
+      description: Needs users.manage, and roles.manage too if the person has a role. Disabling ends all sessions at once. Enabling gives 409 PEOPLE_LIMIT if there would be too many people.
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [status], properties: { status: { enum: [active, disabled] } } } } } }
       responses:
         "204": { description: Done }
@@ -2284,6 +2301,7 @@ components:
         - tenant.setup_continued
         - tenant.setup_stopped
         - tenant.invitation_repeated
+        - tenant.subscription_changed
     AuditEvent:
       type: object
       required: [id, occurred_at, actor, action, resource, document_id, can_open, outcome, request_id, details]

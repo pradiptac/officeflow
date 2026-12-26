@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** M10, administration of the platform (`docs/milestones/M10-platform-administration.md`): parts A and B are done, part C follows
+**Current milestone:** M10, administration of the platform (`docs/milestones/M10-platform-administration.md`): all three parts are done; M11, hardening and production release, follows
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
@@ -171,11 +171,20 @@ M9, retention, archive and legal hold (`docs/milestones/M09-retention.md`)
 - `make storage` starts the file storage of what was ordered in development; `tenantctl waiting` lists it.
 - **Servers from before need the new program** with the settings of `tenantctl` and `DMS_OPENCLOUD_URL`.
 
+## Done in M10, part C
+- Plans with limits for storage, largest file and people; subscriptions with a last day and a customer number (ADR-037).
+  The code is in `internal/tenants/plans.go`; `SetLimits` is the only place that changes limits, always under `tenants.Lock`.
+- The provisioner writes the highest values of each day into `tenant_usage_daily`. Pages "Overview", "Plans" and "Usage", and the
+  table for invoices, also as `tenantctl usage MONTH`. `tenantctl plans` and `subscribe` are for other systems.
+- Inviting or enabling somebody over the limit gives `409 PEOPLE_LIMIT`; managers of people see how many places are taken.
+- A new kind of notice must be added in `tenants.NoticeKinds`, `platform.yaml` and `apps/web/src/lib/platform.ts`; tests fail otherwise.
+- `PATCH /platform/tenants/{id}` now only changes the name; limits have their own address, `PUT /platform/tenants/{id}/limits`.
+
 ## Blockers
 - The backup lifetime (ADR-010) must be chosen before production use. The certificates need it as `DMS_BACKUP_DAYS`.
 
 ## Next smallest task
-After approval of ADR-036: M10, part C, use of storage per day, plans and subscriptions.
+After approval of ADR-037: M11, hardening and production release. It begins with a plan that divides it into parts.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

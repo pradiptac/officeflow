@@ -276,7 +276,7 @@ if 'name="firstName"' in olga.body:
 code, me = olga.api("platform", "GET", "/platform/me")
 check((code, me.get("email"), me.get("name")) == (200, OPERATOR, "Olga Smoke"), "the operator signs in", (code, me))
 olga.open(f"http://platform.{HOST}/")
-check(olga.url.endswith("/platform/tenants") and "Company smoke-b" in olga.body, "and sees the organizations", olga.url)
+check(olga.url.endswith("/platform/overview") and "What needs attention" in olga.body, "and sees the overview", olga.url)
 check(http("/realms/platform/account/", AUTH)[0] in (400, 403, 404), "Keycloak has no page where an operator could remove the second factor")
 check(olga.open(f"http://platform.{HOST}/documents").code == 404 and http("/platform", f"smoke-a.{HOST}")[0] == 404 and http("/platform/tenants")[0] == 404,
       "neither website has the pages of the other")
@@ -298,7 +298,10 @@ seen = json.dumps(b.api("smoke-b", "GET", "/audit-events?limit=20")[1])
 check("tenant.suspended" in seen and "Smoke test" not in seen and OPERATOR not in seen and "Olga" not in seen, "the tenant sees the suspension, but not the reason or by whom", seen[:400])
 
 NEW = f"smoke-{int(time.time()):x}"  # a tenant can be ordered only once
-code, ordered = olga.api("platform", "POST", "/platform/tenants", {"slug": NEW, "name": "Ordered", "admin_email": f"admin@{NEW}.example", "quota_gb": 3, "max_file_mb": 20})
+PLAN = {"name": f"Plan of {NEW}", "quota_gb": 3, "max_file_mb": 20, "most_people": 1}
+code, answer = olga.api("platform", "POST", "/platform/plans", PLAN)
+plan = next((p for p in answer.get("plans", []) if p["name"] == PLAN["name"]), {})
+code, ordered = olga.api("platform", "POST", "/platform/tenants", {"slug": NEW, "name": "Ordered", "admin_email": f"admin@{NEW}.example", "plan_id": plan.get("id")})
 of_new = f"/platform/tenants/{ordered.get('id')}"
 check((code, ordered.get("status")) == (201, "provisioning") and olga.api("platform", "POST", "/platform/tenants", {"slug": NEW, "name": "x", "admin_email": "x@x.example", "quota_gb": 1, "max_file_mb": 1})[0] == 409,
       "an operator orders a tenant on the website, once", (code, ordered))
@@ -317,16 +320,33 @@ check(ok and http("/api/v1/auth/login", f"{NEW}.{HOST}")[0] == 404, "it waits fo
 subprocess.run(["scripts/files.sh", "pending"], cwd=ROOT, check=True, capture_output=True)
 check(olga.api("platform", "POST", of_new + "/setup/continue", {})[0] == 200, "the operator does not have to wait for the next try")
 ok, state = setup(lambda t: t["status"] == "active" and t["setup"]["todo"] == [], 120)
-check(ok and (state["quota_gb"], state["max_file_mb"], state["setup"]["problem"]) == (3, 20, ""), "then it is ready, with its limits", state)
+check(ok and (state["quota_gb"], state["max_file_mb"], state["setup"]["problem"]) == (3, 20, ""), "then it is ready, with the limits of its plan", state)
 n = enter(NEW, f"admin@{NEW}.example")
 seen = json.dumps(n.api(NEW, "GET", "/audit-events?limit=20")[1])
 check(n.api(NEW, "GET", "/users")[0] == 200 and "tenant.created" in seen and "files.connected" in seen and "Olga" not in seen, "the first administrator can begin", seen[:400])
+second = {"email": f"second@{NEW}.example"}
+check(n.api(NEW, "POST", "/users/invitations", second)[1].get("error", {}).get("code") == "PEOPLE_LIMIT", "nobody can invite more people than the plan allows")
+check(olga.api("platform", "PUT", f"/platform/plans/{plan.get('id')}", {**PLAN, "most_people": 2, "offered": True})[0] == 200 and n.api(NEW, "POST", "/users/invitations", second)[0] == 201,
+      "a change of the plan counts at once")
 check(olga.api("platform", "PATCH", of_new, {"name": "Renamed & Co"})[0] == 200 and setup(lambda t: t["setup"]["todo"] == [])[0] and "Renamed &amp; Co" in Browser().open(f"http://{NEW}.{HOST}/api/v1/auth/login").body,
       "a new name reaches the login page")
 code, health = olga.api("platform", "GET", "/platform/health")
 check(code == 200 and [p["name"] for p in health["programs"]] == ["api", "worker", "provisioner", "platform"] and all(p["status"] == "ok" and p["services"] and all(p["services"].values()) for p in health["programs"]),
       "all programs give signs of life", health)
 check("@" not in json.dumps(health["problems"]), "problems name nobody", health["problems"])
+month = time.strftime("%Y-%m", time.gmtime())
+end, used = time.time() + 90, []
+while not used and time.time() < end:
+    time.sleep(1)
+    table = olga.open(f"http://platform.{HOST}/api/v1/platform/usage/export?month={month}").body.lstrip("\ufeff")
+    used = [r for r in csv.DictReader(io.StringIO(table)) if r["short_name"] == NEW and r["people"] == "2"]
+check(used and used[-1]["plan"] == PLAN["name"], "the use of the day is noted, with the plan", used)
+r = subprocess.run(["docker", "compose", "run", "--rm", "-T", "tenantctl", "usage", month], cwd=ROOT, capture_output=True, text=True)
+check(list(csv.DictReader(io.StringIO(r.stdout)))[0].keys() == used[-1].keys() and NEW in r.stdout, "the command for other systems gives the same table", r.stdout[:200])
+tenantctl("subscribe", NEW, PLAN["name"], "2020-01-31")
+check({"tenant_name": "Renamed & Co", "kind": "subscription_ended"}.items() <= next((x for x in olga.api("platform", "GET", "/platform/overview")[1]["notices"] if x["tenant_id"] == ordered.get("id")), {}).items(),
+      "the overview tells that a subscription has ended")
+check(n.api(NEW, "GET", "/users")[0] == 200, "and nothing happens by itself")
 tenantctl("operator-remove", OPERATOR)
 check(olga.api("platform", "GET", "/platform/me")[0] == 401, "a removed operator is out at once")
 

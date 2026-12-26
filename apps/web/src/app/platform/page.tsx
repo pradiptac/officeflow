@@ -17,7 +17,7 @@ type Props = { searchParams: Promise<{ sign_in?: string | string[] }> };
 export default async function Platform({ searchParams }: Props) {
   const [operator, { sign_in: reason }] = await Promise.all([currentOperator(), searchParams]);
   if (operator !== null && operator !== "unavailable") {
-    redirect("/platform/tenants");
+    redirect("/platform/overview");
   }
   const problem = operator === "unavailable" ? "The administration does not work right now. The organizations are not affected by this. Please try again in a few minutes." : problems.get(String(reason));
   return (

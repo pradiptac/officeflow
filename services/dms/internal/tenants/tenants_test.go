@@ -117,7 +117,9 @@ func TestOnlyOperatorsGetIn(t *testing.T) {
 	id := s.operator()
 	acme := s.customer("acme")
 	b := s.browser()
-	paths := [][3]string{{"GET", "/me"}, {"GET", "/events"}, {"GET", "/tenants"}, {"GET", "/tenants/" + acme}, {"PATCH", "/tenants/" + acme, `{"quota_gb":0,"max_file_mb":1}`},
+	paths := [][3]string{{"GET", "/me"}, {"GET", "/events"}, {"GET", "/tenants"}, {"GET", "/tenants/" + acme}, {"PATCH", "/tenants/" + acme, `{"name":"x"}`}, {"PUT", "/tenants/" + acme + "/limits", `{"quota_gb":0,"max_file_mb":1}`},
+		{"PUT", "/tenants/" + acme + "/subscription", `{"plan_id":null}`}, {"GET", "/plans"}, {"POST", "/plans", `{"name":"x","quota_gb":1,"max_file_mb":1}`}, {"PUT", "/plans/" + acme, `{"name":"x","quota_gb":1,"max_file_mb":1}`},
+		{"GET", "/overview"}, {"GET", "/usage/days?days=1"}, {"GET", "/usage/month?month=2026-12"}, {"GET", "/usage/export?month=2026-12"},
 		{"POST", "/tenants/" + acme + "/suspend", `{"reason":"x"}`}, {"POST", "/tenants/" + acme + "/activate", `{"reason":"x"}`},
 		{"POST", "/tenants", `{"slug":"x","name":"X","admin_email":"a@example.org","quota_gb":1,"max_file_mb":1}`}, {"POST", "/tenants/" + acme + "/setup/continue", `{}`},
 		{"POST", "/tenants/" + acme + "/setup/stop"}, {"POST", "/tenants/" + acme + "/invitation"}, {"GET", "/health"}}
@@ -278,36 +280,6 @@ func TestSuspendingAtTheSameTime(t *testing.T) {
 	}
 	if done != 1 || s.logged("tenant.suspended") != 1 {
 		t.Errorf("suspended %d times", done)
-	}
-}
-
-func TestLimits(t *testing.T) {
-	s := start(t)
-	s.operator()
-	acme, globex := s.customer("acme"), s.customer("globex")
-	b := s.browser()
-	b.login("olga")
-	limits := func(quota, largest int64) string {
-		return fmt.Sprintf(`{"quota_gb":%d,"max_file_mb":%d}`, quota, largest)
-	}
-	for _, body := range []string{limits(-1, 1), limits(1, 0), limits(1, 1025), limits(1<<20+1, 1), `{"quota_gb":1.5,"max_file_mb":1}`, `{}`, `{"quota_gb":0}`, `{"status":"active"}`} {
-		b.want(400, "PATCH", "/tenants/"+acme, body)
-	}
-	for range 2 { // the second time changes nothing
-		if got := b.want(200, "PATCH", "/tenants/"+acme, limits(25, 100)); got["quota_gb"] != 25.0 || got["max_file_mb"] != 100.0 {
-			t.Errorf("limits: %v", got)
-		}
-	}
-	if s.logged("files.limits_changed") != 1 || s.db.Count(t, `SELECT count(*) FROM file_platforms WHERE quota = 25::bigint << 30`) != 1 {
-		t.Error("not exactly one tenant and one entry changed")
-	}
-	if s.db.Count(t, `SELECT count(*) FROM audit_logs WHERE action = 'files.limits_changed' AND details = '{"quota_gb": 25, "max_file_mb": 100}'`) != 1 {
-		t.Error("the log of the tenant is wrong")
-	}
-	s.db.Exec(t, `DELETE FROM file_platforms WHERE tenant_id = $1`, globex)
-	b.want(409, "PATCH", "/tenants/"+globex, limits(25, 100))
-	if got := b.want(200, "GET", "/tenants/"+globex, ""); got["quota_gb"] != nil {
-		t.Errorf("without files: %v", got)
 	}
 }
 

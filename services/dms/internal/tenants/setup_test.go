@@ -28,7 +28,7 @@ func TestCreate(t *testing.T) {
 	got := b.want(201, "POST", "/tenants", order)
 	id, _ := got["id"].(string)
 	setup, _ := got["setup"].(map[string]any)
-	if got["name"] != "Acme & Söhne" || got["status"] != "provisioning" || got["address"] != "https://acme.dms.example" || got["quota_gb"] != nil ||
+	if got["name"] != "Acme & Söhne" || got["status"] != "provisioning" || got["address"] != "https://acme.dms.example" || got["quota_gb"] != 20.0 || got["connected"] != false ||
 		fmt.Sprint(setup["todo"]) != "[login storage administrator]" || setup["admin_email"] != "boss@acme.example" || setup["stopped"] != false {
 		t.Errorf("ordered: %v", got)
 	}
@@ -90,7 +90,7 @@ func TestRename(t *testing.T) {
 	b := s.browser()
 	b.login("olga")
 	path := "/tenants/" + acme
-	for _, body := range []string{`{}`, `{"name":""}`, `{"name":" "}`, `{"name":"x","quota_gb":1}`, `{"quota_gb":1}`, `{"name":"x","slug":"y"}`} {
+	for _, body := range []string{`{}`, `{"name":""}`, `{"name":" "}`, `{"name":"x","quota_gb":1}`, `{"name":"x","slug":"y"}`} {
 		b.want(400, "PATCH", path, body)
 	}
 	b.want(404, "PATCH", "/tenants/"+uuid.NewV7().String(), `{"name":"x"}`)

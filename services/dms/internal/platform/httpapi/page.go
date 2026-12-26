@@ -4,11 +4,22 @@ import (
 	"encoding/base64"
 	"net/http"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 	"uuid"
 )
 
 // Page reads "limit" and "cursor". The cursor is the sort key of the last entry seen.
 func Page(r *http.Request) (limit int, after string, err error) {
+	limit, after, err = SealedPage(r)
+	if err == nil && (!utf8.ValidString(after) || strings.ContainsRune(after, 0)) { // no text for PostgreSQL
+		return 0, "", Invalid("cursor is not valid.")
+	}
+	return limit, after, err
+}
+
+// SealedPage is Page for a cursor that may have any bytes. The caller checks what they are.
+func SealedPage(r *http.Request) (limit int, sealed string, err error) {
 	limit = 50
 	if v := r.URL.Query().Get("limit"); v != "" {
 		if limit, err = strconv.Atoi(v); err != nil || limit < 1 || limit > 200 {
@@ -42,4 +53,12 @@ func QueryID(r *http.Request, name string) (*uuid.UUID, error) {
 		return nil, Invalid(name + " must be an ID.")
 	}
 	return &id, nil
+}
+
+// Cell keeps a spreadsheet from running a text that somebody has written like a formula.
+func Cell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }

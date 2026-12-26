@@ -1411,3 +1411,107 @@ button.node:hover strong {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+
+/* Numbers side by side. On a narrow screen the table moves, not the page. */
+.wide {
+  overflow-x: auto;
+}
+
+form + .wide {
+  margin-top: 1.5rem;
+}
+
+.wide table {
+  min-width: 100%;
+  border-collapse: collapse;
+}
+
+.wide th,
+.wide td {
+  padding: 0.5rem 1.5rem 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wide :is(th, td):last-child {
+  padding-right: 0;
+}
+
+.wide :is(th, td):is(:first-child, [data-text]) {
+  text-align: left;
+}
+
+.wide tbody th {
+  font-weight: 400;
+}
+
+.wide thead th {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.spans {
+  display: flex;
+  gap: 1.25rem;
+  margin-bottom: 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.spans a[aria-current] {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.chart {
+  max-width: 48rem;
+}
+
+.readout span {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.chart svg {
+  display: block;
+  width: 100%;
+  margin: 0.5rem 0 1rem;
+  touch-action: pan-y;
+}
+
+.chart text {
+  fill: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.grid,
+.cross {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.cross {
+  stroke: var(--field);
+}
+
+.line {
+  fill: none;
+  stroke: var(--action);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.area {
+  fill: var(--action);
+  opacity: 0.1;
+}
+
+.dot {
+  fill: var(--action);
+  stroke: var(--sheet);
+  stroke-width: 2;
+}

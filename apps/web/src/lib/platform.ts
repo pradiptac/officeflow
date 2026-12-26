@@ -9,13 +9,29 @@ export type Tenant = {
   name: string;
   status: "provisioning" | "active" | "suspended";
   created_at: string;
-  quota_gb: number | null; // null: no file storage yet
+  connected: boolean; // it has a file storage
+  quota_gb: number | null; // null: nobody has decided yet
   max_file_mb: number | null;
+  most_people: number | null; // null: no limit
   files: number;
   stored: number; // bytes
+  people: number | null; // the most of the last measured day
+  subscription: Subscription | null;
   address: string;
   suspension: { since: string; by: string; reason: string } | null;
   setup: Setup | null; // null: it was set up at the command line
+};
+
+export type Limits = { quota_gb: number; max_file_mb: number; most_people: number | null };
+export type Plan = Limits & { id: string; name: string; offered: boolean; tenants: number; follow: number };
+export type Subscription = { plan_id: string; plan_name: string; own_limits: boolean; since: string; ends_on: string | null; reference: string };
+
+export type UsedDay = { day: string; stored: number; files: number; people: number; tenants: number };
+export type UsedMonth = { tenant_id: string; slug: string; name: string; plans: string[]; days: number; stored_average: number; stored_most: number; people_most: number };
+export type Notice = { tenant_id: string; tenant_name: string; kind: string; ends_on: string | null };
+export type Overview = {
+  active: number; suspended: number; provisioning: number; stored: number; quota_gb: number; people: number;
+  notices: Notice[]; notices_total: number; problems: number; programs_down: number;
 };
 
 export type Step = "login" | "storage" | "administrator" | "invitation";
@@ -58,14 +74,18 @@ export const actions: Record<string, string> = {
   "tenant.setup_continued": "went on with setting up an organization",
   "tenant.setup_stopped": "stopped setting up an organization",
   "tenant.invitation_repeated": "sent the invitation of the first administrator again",
+  "tenant.subscription_changed": "changed the plan of an organization",
   "user.invited": "invited an administrator",
   "role.granted": "gave somebody the administrator role",
   "files.connected": "connected the file storage",
-  "files.limits_changed": "changed the storage limits",
+  "files.limits_changed": "changed the limits",
   "files.check_requested": "asked for a check of the files",
   "files.reread_requested": "asked to read files again",
   "file.destruction_confirmed": "confirmed that a file is destroyed",
   "search.reindex_requested": "asked for a new search index",
+  "plan.created": "added a plan",
+  "plan.changed": "changed a plan",
+  "usage.exported": "exported the use of a month",
 };
 
 export function actor(e: Pick<PlatformEvent, "actor_kind" | "actor_name">): string {
@@ -85,15 +105,51 @@ const asNumber = (value: unknown, unit: string) => (typeof value === "number" ? 
 export function facts({ details: d }: Pick<PlatformEvent, "details">): string[] {
   const changed = (name: string, now: string | null, before: string | null) => (now === null || now === before ? null : before === null ? `${name}: ${now}` : `${name}: ${before} → ${now}`);
   const name = d.name as { from?: unknown; to?: unknown } | undefined;
+  const people = (value: unknown) => (typeof value === "number" ? value.toLocaleString("en") : "no limit");
   return [
+    typeof d.plan === "string" ? changed("Plan", d.plan || "none", typeof d.old_plan === "string" ? d.old_plan || "none" : null) : null,
     typeof name?.from === "string" && typeof name.to === "string" ? `Name: ${name.from} → ${name.to}` : null,
     d.administrator_corrected === true ? "With another address for the first administrator" : null,
     typeof d.reason === "string" ? `Reason: ${d.reason}` : null,
     changed("Storage", asNumber(d.quota_gb, "GB"), asNumber(d.old_quota_gb, "GB")),
     changed("Largest file", asNumber(d.max_file_mb, "MB"), asNumber(d.old_max_file_mb, "MB")),
+    "most_people" in d ? changed("People", people(d.most_people), "old_most_people" in d ? people(d.old_most_people) : null) : null,
+    d.own_limits === true ? "With limits of its own" : null,
+    typeof d.ends_on === "string" ? `Until ${day(d.ends_on)}` : null,
+    typeof d.reference === "string" && d.reference ? `Customer number: ${d.reference}` : null,
+    typeof d.offered === "boolean" ? (d.offered ? "Offered again" : "Not offered any more") : null,
+    typeof d.month === "string" ? `Month: ${monthName(d.month)}` : null,
     typeof d.endpoint === "string" ? `Address: ${d.endpoint}` : null,
     typeof d.files === "number" ? `Files: ${d.files}` : null,
   ].filter((text) => text !== null);
+}
+
+const inWords = (date: string, options: Intl.DateTimeFormatOptions) => new Date(date).toLocaleDateString("en-GB", { ...options, timeZone: "UTC" });
+
+/** A day such as 2027-03-31, which is the same everywhere. */
+export const day = (date: string) => inWords(date, { dateStyle: "medium" });
+export const monthName = (month: string) => inWords(`${month}-01`, { month: "long", year: "numeric" });
+
+/** This month and those before it, such as 2026-12. */
+export const lastMonths = (count: number, now = new Date()) => Array.from({ length: count }, (_, i) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)).toISOString().slice(0, 7));
+
+/** What a plan allows, in one line. */
+export const allows = (l: Limits) => [
+  `${l.quota_gb.toLocaleString("en")} GB`, `files up to ${l.max_file_mb.toLocaleString("en")} MB`,
+  l.most_people === null ? "any number of people" : l.most_people === 1 ? "1 person" : `up to ${l.most_people.toLocaleString("en")} people`,
+].join(", ");
+
+export const noticeKinds: Record<string, string> = {
+  storage_full: "The storage is full. Nobody there can upload files.",
+  subscription_ended: "The subscription has ended",
+  storage_almost_full: "The storage is almost full",
+  people_full: "All places for people are taken",
+  subscription_ending: "The subscription ends soon",
+};
+
+export function notice({ kind, ends_on }: Pick<Notice, "kind" | "ends_on">): string {
+  const words = noticeKinds[kind] ?? kind;
+  return ends_on ? `${words}: ${day(ends_on)}` : words;
 }
 
 /** The share of the space that is used, from 0 to 1. */

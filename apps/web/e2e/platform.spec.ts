@@ -18,7 +18,7 @@ async function reason(page: Page, text: string, button: string) {
 }
 
 test("an operator suspends an organization, lets it in again, and creates another one", async ({ page, browser }) => {
-  test.setTimeout(150_000); // a file storage has to start
+  test.setTimeout(240_000); // a file storage has to start
   const [olga, tenant, administrator] = [`olga-${run}@host.example`, "smoke-ops", `odo-${run}@ops.example`];
   command("docker", "compose", "run", "--rm", "-T", "tenantctl", "operator-add", olga);
   command("docker", "compose", "run", "--rm", "-T", "tenantctl", "create", tenant, `Company ${tenant}`, administrator);
@@ -48,7 +48,16 @@ test("an operator suspends an organization, lets it in again, and creates anothe
   await page.locator("#lastName").fill(`Test${run}`);
   await page.locator("[type=submit]").first().click();
 
-  await expect(page.getByRole("heading", { name: "Organizations" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await openTab(page, "Plans");
+  await page.getByLabel("Name of the plan").fill(`Plan ${run}`);
+  await page.getByLabel("Storage in GB").fill("4");
+  await page.getByLabel("Most people").fill("1");
+  await page.getByRole("button", { name: "Add plan" }).click();
+  await expect(row(page, `Plan ${run}`)).toContainText("4 GB, files up to 1,024 MB, 1 person");
+  await expect(row(page, `Plan ${run}`)).toContainText("Nobody has it");
+
+  await openTab(page, "Organizations");
   await page.getByLabel("Name").fill(tenant);
   await page.getByRole("button", { name: "Search" }).click();
   await expect(page).toHaveURL(/q=smoke-ops/);
@@ -76,7 +85,8 @@ test("an operator suspends an organization, lets it in again, and creates anothe
   await page.getByLabel("Name of the organization").fill(`New ${run}`);
   await page.getByLabel("Short name").fill("dev");
   await page.getByLabel("Email address").fill(`wrong-${run}@new.example`);
-  await page.getByLabel("Storage in GB").fill("5");
+  await page.getByLabel("Plan").selectOption(`Plan ${run}`);
+  await expect(page.getByLabel("Storage in GB")).toHaveCount(0);
   await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page.getByText("Another organization has this short name already.")).toBeVisible();
   await page.getByLabel("Short name").fill(slug);
@@ -89,9 +99,59 @@ test("an operator suspends an organization, lets it in again, and creates anothe
   command("scripts/files.sh", "pending");
   await page.getByRole("button", { name: "Try again now" }).click();
   await expect(page.getByRole("heading", { name: "First administrator" })).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator("#used")).toHaveText("0 bytes of 5 GB");
+  await expect(page.locator("#used")).toHaveText("0 bytes of 4 GB");
   await expect(page.getByRole("button", { name: "Send invitation again" })).toBeVisible({ timeout: 20_000 });
-  await (await accept(browser, slug, mia, "Mia")).close();
+  const boss = await accept(browser, slug, mia, "Mia");
+  await openTab(boss, "People");
+  await expect(boss.getByText("1 of 1 places are taken.")).toBeVisible();
+  await boss.getByLabel("Email address", { exact: true }).fill(`ned-${run}@new.example`);
+  await boss.getByRole("button", { name: "Send invitation" }).click();
+  await expect(boss.getByText("no more than")).toBeVisible();
+
+  // Everybody with the plan gets the new limits.
+  await openTab(page, "Plans");
+  await openItem(page, `Plan ${run}`);
+  await expect(page.getByText("1 organization follows this plan")).toBeVisible();
+  await page.getByLabel("Most people").fill("2");
+  await page.getByLabel("Storage in GB").fill("6");
+  await page.getByRole("button", { name: "Save plan" }).click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+  await boss.getByRole("button", { name: "Send invitation" }).click();
+  await expect(boss.getByText("Invitation sent.")).toBeVisible();
+  await boss.close();
+  await openTab(page, "Plans");
+  await page.getByRole("link", { name: `Who has the plan Plan ${run}` }).click();
+  await expect(page.getByText("Only those with one plan.")).toBeVisible();
+  await openItem(page, `New ${run}`);
+  await expect(page.locator("#used")).toHaveText("0 bytes of 6 GB");
+
+  // One organization gets something else, until a certain day.
+  await page.getByLabel("Last day").fill("2020-01-31");
+  await page.getByLabel("Customer number").fill("C-17");
+  await page.getByRole("button", { name: "Save plan" }).click();
+  await expect(row(page, "changed the plan of an organization").first()).toContainText("Customer number: C-17");
+  await page.getByLabel("Storage in GB").fill("7");
+  await page.getByRole("button", { name: "Save limits" }).click();
+  await expect(page.locator("#used")).toHaveText("0 bytes of 7 GB");
+  await expect(page.getByText(`do not follow the plan Plan ${run}`)).toBeVisible();
+  await expect(page.getByLabel("Keep its present limits")).toBeChecked();
+  await openTab(page, "Overview");
+  await expect(row(page, `New ${run}`)).toContainText("The subscription has ended: 31 Jan 2020");
+
+  // The program for setting up measures about once a minute.
+  await openTab(page, "Usage");
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByRole("row").filter({ hasText: `New ${run}` })).toContainText(`Plan ${run}`, { timeout: 1000 });
+  }).toPass({ timeout: 90_000 });
+  const saving = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export as a table" }).click();
+  expect((await saving).suggestedFilename()).toMatch(/^usage-\d{4}-\d\d\.csv$/);
+  await page.getByRole("row").filter({ hasText: `New ${run}` }).getByRole("link").click();
+  const chart = page.getByRole("group", { name: "Storage by day" });
+  await chart.focus();
+  await chart.press("Home");
+  await expect(page.getByText("0 bytes in 0 files, 2 people")).toBeVisible();
 
   await page.getByLabel("Name of the organization").fill(`Renamed ${run}`);
   await page.getByRole("button", { name: "Save name" }).click();

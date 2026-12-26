@@ -29,6 +29,9 @@ const usage = `usage:
   tenantctl activate SLUG                  end a suspension
   tenantctl sync                           bring all realms up to date, for example after a secret changed
   tenantctl limit SLUG QUOTA_GB MAX_FILE_MB  how much it can store, and the largest file
+  tenantctl plans                          all plans with their limits
+  tenantctl subscribe SLUG PLAN LAST_DAY   give it a plan until a day such as 2027-03-31; "-": no plan, no end
+  tenantctl usage MONTH                    what everybody has used on each day of a month such as 2026-12, as CSV
   tenantctl check SLUG                     compare its files with OpenCloud within a minute
   tenantctl reindex SLUG                   write its search index again, starting within a minute
   tenantctl reread SLUG                    try all files again whose text could not be read
@@ -49,7 +52,7 @@ func main() {
 }
 
 func run(args []string) error {
-	want := map[string]int{"create": 3, "connect": 2, "list": 0, "waiting": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "check": 1, "reindex": 1, "reread": 1, "confirm-destroyed": 2,
+	want := map[string]int{"create": 3, "connect": 2, "list": 0, "waiting": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "plans": 0, "subscribe": 3, "usage": 1, "check": 1, "reindex": 1, "reread": 1, "confirm-destroyed": 2,
 		"operators": 0, "operator-add": 1, "operator-reset": 1, "operator-remove": 1}
 	if len(args) == 0 {
 		return errors.New(usage)
@@ -114,6 +117,34 @@ func run(args []string) error {
 			return errors.New("the largest file must be a number of MB")
 		}
 		return s.SetLimits(ctx, args[1], quota, largest)
+	case "plans":
+		plans, err := s.Plans(ctx)
+		if err != nil {
+			return err
+		}
+		for _, p := range plans {
+			people := "no limit"
+			if p.MostPeople != nil {
+				people = strconv.FormatInt(*p.MostPeople, 10)
+			}
+			fmt.Printf("%-30s %6d GB, files up to %4d MB, people: %-8s used by %d\n", p.Name, p.QuotaGB, p.MaxFileMB, people, p.Tenants)
+		}
+	case "subscribe":
+		plan, lastDay := args[2], args[3]
+		if plan == "-" {
+			plan = ""
+		}
+		if lastDay == "-" {
+			lastDay = ""
+		}
+		return s.Subscribe(ctx, args[1], plan, lastDay)
+	case "usage":
+		table, err := s.Usage(ctx, args[1])
+		if err != nil {
+			return err
+		}
+		_, err = os.Stdout.Write(table)
+		return err
 	case "check":
 		return s.CheckNow(ctx, args[1])
 	case "reindex":

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import { actions, auditPath, capital, others, type Filters } from "@/lib/audit";
-import { understand, unknownProblem } from "@/lib/form";
+import { Export } from "./export";
 import { Reference } from "./field-inputs";
 import { DayInput } from "./search-form";
 import styles from "./ui.module.css";
@@ -84,43 +84,9 @@ export function AuditForm({ filters, person, children }: Props) {
         </form>
       </div>
       <section aria-label="Entries" aria-busy={busy}>
-        <Export key={address} filters={filters} />
+        <Export key={address} path={auditPath(filters, undefined, "/audit-events/export")} done="Exported. This was written into the audit log." />
         {children}
       </section>
-    </div>
-  );
-}
-
-/** Saves the entries as a table. It arrives completely or not at all. */
-function Export({ filters }: { filters: Filters }) {
-  const [state, setState] = useState<{ busy?: boolean; problem?: string; done?: string }>({});
-
-  async function save() {
-    if (state.busy) {
-      return;
-    }
-    setState({ busy: true });
-    try {
-      const response = await fetch(auditPath(filters, undefined, "/api/v1/audit-events/export"));
-      if (!response.ok) {
-        setState({ problem: understand(response.status, await response.text()).problem });
-        return;
-      }
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(await response.blob());
-      link.download = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "audit-log.csv";
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-      setState({ done: "Exported. This was written into the audit log." });
-    } catch {
-      setState({ problem: unknownProblem });
-    }
-  }
-
-  return (
-    <div className={styles.inlineForm}>
-      <button type="button" className={styles.quiet} aria-disabled={state.busy} onClick={save}>{state.busy ? "Exporting…" : "Export as a table"}</button>
-      <p role="status" className={state.problem ? styles.problem : styles.done}>{state.problem ?? state.done}</p>
     </div>
   );
 }

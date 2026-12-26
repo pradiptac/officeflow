@@ -83,7 +83,7 @@ func (s *Service) advanced(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Service) answer(w http.ResponseWriter, r *http.Request, in request) error {
-	limit, sealed, err := httpapi.Page(r)
+	limit, sealed, err := httpapi.SealedPage(r)
 	if err != nil {
 		return err
 	}

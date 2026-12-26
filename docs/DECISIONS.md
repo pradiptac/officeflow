@@ -815,7 +815,7 @@ everybody can reach must not open this door. Tenants must be able to trust that 
 - `tenantctl` does not know who is sitting there. The log says "at the command line", without a name.
 - Keycloak pauses an account after many wrong passwords. Limits for somebody who tries many accounts belong to M11.
 
-## ADR-036: Setting up organizations from the website — Proposed
+## ADR-036: Setting up organizations from the website — Accepted (owner, 2026-12-26)
 **Decision.**
 - *The website only writes down what is wanted.* Its program gets no new power: it holds no key to Keycloak, OpenCloud or the
   tables with people. A program of its own, `provisioner`, does the work. It accepts no requests; it looks into the database.
@@ -838,3 +838,25 @@ outside. And setting up touches three systems that can fail one by one, so it mu
 - Organizations whose storage has another address than the rule says are still connected with `tenantctl connect`.
 - The email address of the first administrator stays in the order, so that the invitation can be sent again. Operators can read it.
 - An organization cannot be deleted yet. An order with a typing error in the short name can only be stopped.
+
+## ADR-037: Plans, limits for people, and measuring the use — Proposed
+**Decision.**
+- *A plan is a name with three limits*: storage, largest file, most people. Only what the system really enforces is part of a plan.
+- *An organization follows its plan.* A change of the plan counts at once for everybody who follows it; the page says how many that are.
+  Limits that were agreed with one organization are its own, and stay.
+- *Less than somebody has deletes nothing and locks nobody out.* Only new uploads and invitations stop. Disabled people need no place.
+- *Nothing happens by itself when a subscription ends.* The overview reminds 30 days before and afterwards. A person decides about
+  suspending, because a forgotten date must not close a company.
+- *Plans are not deleted.* One that is not offered any more stays with those who have it. New conditions are best a new plan.
+- *Measured is the highest value of each day* (UTC): storage, files, people, and the plan at the last measurement. A day on which
+  nothing was measured is missing; it is never guessed.
+- *Prices, invoices and payments stay outside.* Another system gets the table of a month and the customer number, and sets the plan
+  and its last day with `tenantctl`. A payment provider would be a program of its own that uses the same functions.
+**Why.** Selling the system needs limits that count, and numbers that can be checked later. Who pays for what is the work of a system
+for invoices, and changes more often than this one.
+**Consequence.**
+- The operator of the platform must look at the overview. Emails about it come with the alerts in M11.
+- The first administrator, and one who is added with `tenantctl create` in an emergency, are never refused for want of a place.
+- Usage before this version is unknown. The numbers of a day are never corrected afterwards, and are kept without an end.
+- Plans cannot switch functions on or off. If that is wanted, it is an addition to the plan.
+- An organization sees the name of its plan and its limits in its own log, but not the customer number or the last day.

@@ -52,11 +52,11 @@ func cleanName(name string) (string, error) {
 
 func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Slug       string `json:"slug"`
-		Name       string `json:"name"`
-		AdminEmail string `json:"admin_email"`
-		QuotaGB    int64  `json:"quota_gb"`
-		MaxFileMB  int64  `json:"max_file_mb"`
+		Slug       string     `json:"slug"`
+		Name       string     `json:"name"`
+		AdminEmail string     `json:"admin_email"`
+		PlanID     *uuid.UUID `json:"plan_id"` // its limits count, not the ones here
+		Limits
 	}
 	if err := httpapi.ReadJSON(w, r, &in); err != nil {
 		return err
@@ -69,11 +69,22 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if !possible(in.QuotaGB, in.MaxFileMB) {
-		return ErrLimits
+	if in.PlanID != nil && in.Limits != (Limits{}) {
+		return httpapi.Invalid("Give a plan or limits, not both.")
 	}
 	return s.answer(w, r, http.StatusCreated, uuid.NewV7(), func(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
-		_, err := tx.Exec(ctx, `INSERT INTO tenants (id, slug, name) VALUES ($1, $2, $3)`, id, in.Slug, name)
+		limits := in.Limits
+		if in.PlanID != nil {
+			plan, err := planFor(ctx, tx, *in.PlanID, nil)
+			if err != nil {
+				return err
+			}
+			limits = plan.Limits
+		}
+		if !limits.possible() {
+			return ErrLimits
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO tenants (id, slug, name, most_people) VALUES ($1, $2, $3, $4)`, id, in.Slug, name, limits.MostPeople)
 		switch {
 		case postgres.Violates(err, "tenants_slug_key"):
 			return &httpapi.Problem{Status: http.StatusConflict, Code: "SLUG_TAKEN", Message: "Another organization has this short name already."}
@@ -85,10 +96,13 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO tenant_setups (tenant_id, todo, admin_email, quota_gb, max_file_mb) VALUES ($1, '{login,storage,administrator}', $2, $3, $4)`,
-			id, email, in.QuotaGB, in.MaxFileMB); err != nil {
+			id, email, limits.QuotaGB, limits.MaxFileMB); err != nil {
 			return err
 		}
-		return platformlog.Write(ctx, tx, platformlog.Event{Actor: by(ctx), Tenant: id, Action: "tenant.created"})
+		if err := platformlog.Write(ctx, tx, platformlog.Event{Actor: by(ctx), Tenant: id, Action: "tenant.created"}); err != nil || in.PlanID == nil {
+			return err
+		}
+		return Subscribe(ctx, tx, id, by(ctx), Subscription{PlanID: in.PlanID})
 	})
 }
 
@@ -204,24 +218,30 @@ type Problem struct {
 
 const mostProblems = 200
 
+func running(ctx context.Context, tx pgx.Tx) ([]Program, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT wanted.name, coalesce(p.instance, ''), CASE WHEN p.seen_at > now() - interval '1 minute' THEN p.status ELSE 'silent' END, coalesce(p.services, '{}'), p.seen_at
+		FROM unnest(ARRAY['api', 'worker', 'provisioner', 'platform']) WITH ORDINALITY wanted (name, place) LEFT JOIN platform_programs p ON p.program = wanted.name
+		ORDER BY wanted.place, p.instance`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Program])
+}
+
 func (s *Service) health(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
-	programs, problems, total := []Program{}, []Problem{}, 0
+	var programs []Program
+	problems, total := []Problem{}, 0
 	err := s.db.InPlatform(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `
-			SELECT wanted.name, coalesce(p.instance, ''), CASE WHEN p.seen_at > now() - interval '1 minute' THEN p.status ELSE 'silent' END, coalesce(p.services, '{}'), p.seen_at
-			FROM unnest(ARRAY['api', 'worker', 'provisioner', 'platform']) WITH ORDINALITY wanted (name, place) LEFT JOIN platform_programs p ON p.program = wanted.name
-			ORDER BY wanted.place, p.instance`)
-		if err != nil {
-			return err
-		}
-		if programs, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Program]); err != nil {
+		var err error
+		if programs, err = running(ctx, tx); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM platform_problems`).Scan(&total); err != nil {
 			return err
 		}
-		rows, err = tx.Query(ctx, `SELECT t.id, t.name, p.kind, p.count, p.since FROM platform_problems p JOIN tenants t ON t.id = p.tenant_id ORDER BY p.since DESC, t.slug, p.kind LIMIT $1`, mostProblems)
+		rows, err := tx.Query(ctx, `SELECT t.id, t.name, p.kind, p.count, p.since FROM platform_problems p JOIN tenants t ON t.id = p.tenant_id ORDER BY p.since DESC, t.slug, p.kind LIMIT $1`, mostProblems)
 		if err != nil {
 			return err
 		}

@@ -3,6 +3,7 @@ package organization
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/mail"
 	"strings"
@@ -141,9 +142,14 @@ func (s *Service) invite(w http.ResponseWriter, r *http.Request) error {
 		if err := c.require(access.ManageUsers); err != nil {
 			return err
 		}
-		id, status, _, err := AddUser(c, c.Tx, c.tenant, email)
+		id, status, created, err := AddUser(c, c.Tx, c.tenant, email)
 		if err != nil {
 			return err
+		}
+		if created {
+			if err := c.roomForPeople(); err != nil {
+				return err
+			}
 		}
 		if status != "invited" {
 			return conflict("USER_EXISTS", "This person already has an account here.")
@@ -195,6 +201,40 @@ func (s *Service) invitationFailed(ctx context.Context, tenant tenancy.Tenant, e
 	return &httpapi.Problem{Status: http.StatusServiceUnavailable, Code: "INVITATION_NOT_SENT", Message: "The invitation could not be sent. Please try again in a few minutes."}
 }
 
+// people counts who is not disabled, and tells how many there may be; nil means no limit.
+func (c call) people() (people int64, most *int64, err error) {
+	return people, most, c.QueryRow(c, `SELECT (SELECT count(*) FROM users WHERE tenant_id = $1 AND status <> 'disabled'), most_people FROM tenants WHERE id = $1`, c.tenant).Scan(&people, &most)
+}
+
+// roomForPeople ends a change after which there would be too many. Changes of one tenant run one
+// after the other, so two of them cannot take the last place.
+func (c call) roomForPeople() error {
+	people, most, err := c.people()
+	if err != nil || most == nil || people <= *most {
+		return err
+	}
+	return conflict("PEOPLE_LIMIT", fmt.Sprintf("Your organization can have no more than %d people. Disable somebody who has left, or ask the operator of this system for more.", *most))
+}
+
+func (s *Service) countPeople(w http.ResponseWriter, r *http.Request) error {
+	var out struct {
+		People     int64  `json:"people"`
+		MostPeople *int64 `json:"most_people"`
+	}
+	err := s.read(r, func(c call) (err error) {
+		if err := c.require(access.ManageUsers); err != nil {
+			return err
+		}
+		out.People, out.MostPeople, err = c.people()
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
 // changeUser disables or enables somebody. A disabled user is locked out at once.
 func (s *Service) changeUser(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r, "id")
@@ -230,6 +270,11 @@ func (s *Service) changeUser(w http.ResponseWriter, r *http.Request) error {
 			WHERE tenant_id = $1 AND id = $2 RETURNING old.status, u.status`, c.tenant, id, in.Status).Scan(&before, &after)
 		if err != nil || before == after {
 			return noRows(err)
+		}
+		if before == "disabled" {
+			if err := c.roomForPeople(); err != nil {
+				return err
+			}
 		}
 		if after == "disabled" {
 			if _, err := c.Exec(c, `DELETE FROM sessions WHERE tenant_id = $1 AND user_id = $2`, c.tenant, id); err != nil {

@@ -5,9 +5,14 @@ import "testing"
 func TestLimits(t *testing.T) {
 	db, _, s := setup(t)
 	id := db.AddTenant(t, "acme").String()
-	if err := s.SetLimits(t.Context(), "acme", 5, 100); err == nil {
-		t.Error("a tenant without files got limits")
+	if err := s.SetLimits(t.Context(), "nobody", 5, 100); err == nil {
+		t.Error("there is no such tenant")
 	}
+	// For the time when it gets its storage.
+	if err := s.SetLimits(t.Context(), "acme", 7, 70); err != nil || db.Count(t, `SELECT count(*) FROM tenant_setups WHERE todo = '{}' AND quota_gb = 7 AND max_file_mb = 70`) != 1 {
+		t.Errorf("before it has files: %v", err)
+	}
+	db.Exec(t, `UPDATE tenants SET most_people = 9`)
 	db.Exec(t, `INSERT INTO file_platforms (id, tenant_id, endpoint, space_id, check_due_at) VALUES ($1, $1, 'http://files', 's', now() + interval '1 day')`, id)
 	for _, wrong := range [][2]int64{{-1, 1}, {1, 0}, {1, 1025}, {1 << 21, 1}} {
 		if err := s.SetLimits(t.Context(), "acme", wrong[0], wrong[1]); err == nil {
@@ -23,12 +28,73 @@ func TestLimits(t *testing.T) {
 	if n := db.Count(t, `SELECT count(*) FROM file_platforms WHERE quota = 5::bigint << 30 AND max_file_size = 100 << 20 AND check_due_at <= now()`); n != 1 {
 		t.Error("the settings did not change")
 	}
-	if n := db.Count(t, `SELECT count(*) FROM audit_logs WHERE action IN ('files.limits_changed', 'files.check_requested') AND actor_kind = 'operator'`); n != 2 {
+	if n := db.Count(t, `SELECT count(*) FROM audit_logs WHERE action IN ('files.limits_changed', 'files.check_requested') AND actor_kind = 'operator'`); n != 3 || db.Count(t, `SELECT count(*) FROM tenants WHERE most_people = 9`) != 1 {
 		t.Errorf("%d audit entries", n)
 	}
 	tenants, err := s.List(t.Context())
 	if err != nil || len(tenants) != 1 || tenants[0].Quota != 5<<30 {
 		t.Errorf("%+v, %v", tenants, err)
+	}
+}
+
+func TestSubscribeAndUsage(t *testing.T) {
+	db, _, s := setup(t)
+	acme, other := db.AddTenant(t, "acme").String(), db.AddTenant(t, "other").String()
+	db.Exec(t, `INSERT INTO plans (id, name, quota_gb, max_file_mb, most_people) VALUES ($1, 'Basic', 20, 30, 40)`, acme)
+	if plans, err := s.Plans(t.Context()); err != nil || len(plans) != 1 || plans[0].Name != "Basic" || *plans[0].MostPeople != 40 {
+		t.Errorf("plans: %+v, %v", plans, err)
+	}
+	for _, wrong := range [][3]string{{"nobody", "Basic", ""}, {"acme", "Gold", ""}, {"acme", "Basic", "tomorrow"}, {"acme", "Basic", "2027-02-30"}} {
+		if s.Subscribe(t.Context(), wrong[0], wrong[1], wrong[2]) == nil {
+			t.Errorf("%v was accepted", wrong)
+		}
+	}
+	has := func(what string) bool {
+		return db.Count(t, `SELECT count(*) FROM tenant_subscriptions WHERE tenant_id = $1 AND `+what, acme) == 1
+	}
+	if err := s.Subscribe(t.Context(), "acme", "basic", "2027-03-31"); err != nil || !has(`ends_on = '2027-03-31' AND NOT own_limits`) || db.Count(t, `SELECT count(*) FROM tenants WHERE most_people = 40 AND slug = 'acme'`) != 1 {
+		t.Errorf("with a plan: %v", err)
+	}
+	// A longer time keeps what was agreed with this customer.
+	db.Exec(t, `UPDATE tenant_subscriptions SET reference = '=C-7', own_limits = true`)
+	if err := s.Subscribe(t.Context(), "acme", "Basic", ""); err != nil || !has(`ends_on IS NULL AND own_limits AND reference = '=C-7'`) {
+		t.Errorf("without an end: %v", err)
+	}
+
+	// The highest of the day counts. Who is disabled does not.
+	db.Exec(t, `INSERT INTO users (id, tenant_id, email, status) SELECT gen_random_uuid(), $1, n || '@example.org', (ARRAY['invited', 'active', 'disabled'])[n] FROM generate_series(1, 3) n`, acme)
+	db.Exec(t, `INSERT INTO tenants (id, slug, name) VALUES (gen_random_uuid(), 'new', 'New')`)
+	db.Exec(t, `INSERT INTO storage_usage VALUES ($1, 5, 500)`, acme)
+	note := func(want string) {
+		t.Helper()
+		for range 2 {
+			if err := s.NoteUsage(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if db.Count(t, `SELECT count(*) FROM tenant_usage_daily WHERE day = (now() AT TIME ZONE 'UTC')::date AND tenant_id = $1 AND `+want, acme) != 1 || db.Count(t, `SELECT count(*) FROM tenant_usage_daily`) != 2 {
+			t.Errorf("not %s", want)
+		}
+	}
+	note(`(stored, files, people, plan_id) = (500, 5, 2, tenant_id)`)
+	db.Exec(t, `UPDATE storage_usage SET files = 9, bytes = 100 WHERE tenant_id = $1`, acme)
+	db.Exec(t, `UPDATE users SET status = 'disabled'`)
+	if err := s.Subscribe(t.Context(), "acme", "", ""); err != nil || has("true") || db.Count(t, `SELECT count(*) FROM tenants WHERE most_people = 40`) != 1 {
+		t.Errorf("without a plan its limits stay: %v", err)
+	}
+	note(`(stored, files, people) = (500, 9, 2) AND plan_id IS NULL`)
+
+	db.Exec(t, `DELETE FROM tenant_usage_daily`)
+	db.Exec(t, `INSERT INTO tenant_usage_daily (tenant_id, day, stored, files, people, plan_id) VALUES ($1, '2026-12-31', 1, 2, 3, $1), ($1, '2027-01-01', 4, 5, 6, NULL), ($2, '2026-12-01', 7, 8, 9, NULL)`, acme, other)
+	db.Exec(t, `UPDATE tenants SET name = '=1+1, "x"' WHERE slug = 'other'`)
+	table, err := s.Usage(t.Context(), "2026-12")
+	if want := "day_utc,short_name,name,reference,plan,stored_bytes,files,people\n2026-12-31,acme,acme,,Basic,1,2,3\n2026-12-01,other,\"'=1+1, \"\"x\"\"\",,,7,8,9\n"; err != nil || string(table) != want {
+		t.Errorf("table: %v\n%s", err, table)
+	}
+	for _, month := range []string{"", "2026", "2026-13", "12-2026"} {
+		if _, err := s.Usage(t.Context(), month); err == nil {
+			t.Errorf("month %q", month)
+		}
 	}
 }
 

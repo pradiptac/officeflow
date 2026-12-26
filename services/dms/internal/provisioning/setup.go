@@ -33,7 +33,6 @@ const (
 type job struct {
 	tenant                          uuid.UUID
 	slug, name, status, step, email string
-	quotaGB, maxFileMB              *int64
 	changes, attempt                int
 	lease                           uuid.UUID
 }
@@ -45,13 +44,17 @@ var errChanged = errors.New("changed meanwhile")
 // final is a problem that trying again does not solve.
 type final struct{ error }
 
-// Run works until ctx ends. It also keeps the list of problems up to date.
+// Run works until ctx ends. It also keeps the list of problems up to date and notes what
+// everybody uses.
 func (p *Setup) Run(ctx context.Context) {
-	var look time.Time // for problems
+	var look time.Time // for problems and use
 	for ctx.Err() == nil {
 		if begun := time.Now(); begun.After(look) {
 			if err := p.Service.NoteProblems(ctx); err != nil && ctx.Err() == nil {
 				p.Log.ErrorContext(ctx, "looking for problems", "error", err)
+			}
+			if err := p.Service.NoteUsage(ctx); err != nil && ctx.Err() == nil {
+				p.Log.ErrorContext(ctx, "noting the use", "error", err)
 			}
 			look = time.Now().Add(max(time.Minute, 20*time.Since(begun))) // the more there is to look at, the less often
 		}
@@ -107,8 +110,8 @@ func (p *Setup) claim(ctx context.Context) (j job, err error) {
 			SELECT w.tenant_id FROM tenant_setups w JOIN tenants x ON x.id = w.tenant_id
 			WHERE w.todo <> '{}' AND (NOT w.stopped OR x.status <> 'provisioning') AND w.next_try_at <= now() AND (w.lease_until IS NULL OR w.lease_until < now())
 			ORDER BY w.next_try_at LIMIT 1 FOR UPDATE OF w SKIP LOCKED)
-		RETURNING t.id, t.slug, t.name, t.status, s.todo, coalesce(s.admin_email, ''), s.quota_gb, s.max_file_mb, s.changes, s.attempts`, j.lease, leaseTime).
-		Scan(&j.tenant, &j.slug, &j.name, &j.status, &todo, &j.email, &j.quotaGB, &j.maxFileMB, &j.changes, &j.attempt)
+		RETURNING t.id, t.slug, t.name, t.status, s.todo, coalesce(s.admin_email, ''), s.changes, s.attempts`, j.lease, leaseTime).
+		Scan(&j.tenant, &j.slug, &j.name, &j.status, &todo, &j.email, &j.changes, &j.attempt)
 	for _, step := range []string{"login", "storage", "administrator", "invitation"} {
 		if j.step == "" && slices.Contains(todo, step) {
 			j.step = step
@@ -154,7 +157,7 @@ func (p *Setup) do(ctx context.Context, j job) error {
 		if err := answers(ctx, address); err != nil {
 			return fmt.Errorf("no answer from the file storage at %s yet", address)
 		}
-		if err := s.connect(ctx, j.slug, address, j.quotaGB, j.maxFileMB); err != nil {
+		if err := s.ConnectFiles(ctx, j.slug, address); err != nil {
 			return err
 		}
 	case "administrator":
@@ -267,6 +270,21 @@ func (s *Service) NoteProblems(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// NoteUsage keeps the highest values of the day for each tenant. Repeating it changes nothing.
+func (s *Service) NoteUsage(ctx context.Context) error {
+	_, err := s.DB.Exec(ctx, `
+		INSERT INTO tenant_usage_daily AS d (tenant_id, day, stored, files, people, plan_id)
+		SELECT t.id, (now() AT TIME ZONE 'UTC')::date, coalesce(u.bytes, 0), coalesce(u.files, 0), coalesce(p.people, 0), s.plan_id
+		FROM tenants t LEFT JOIN storage_usage u ON u.tenant_id = t.id LEFT JOIN tenant_subscriptions s ON s.tenant_id = t.id
+		LEFT JOIN (SELECT tenant_id, count(*) AS people FROM users WHERE status <> 'disabled' GROUP BY tenant_id) p ON p.tenant_id = t.id
+		WHERE t.status <> 'provisioning'
+		ORDER BY t.id -- several provisioners
+		ON CONFLICT (tenant_id, day) DO UPDATE SET stored = greatest(d.stored, excluded.stored), files = greatest(d.files, excluded.files),
+			people = greatest(d.people, excluded.people), plan_id = excluded.plan_id
+		WHERE excluded.stored > d.stored OR excluded.files > d.files OR excluded.people > d.people OR excluded.plan_id IS DISTINCT FROM d.plan_id`)
+	return err
 }
 
 // sentence makes an error readable, and short enough for the database.

@@ -13,22 +13,81 @@ import (
 )
 
 // SetLimits changes how much a tenant can store. A quota below what is stored already
-// deletes nothing; it only stops further uploads.
+// deletes nothing; it only stops further uploads. The limit for people stays.
 func (s *Service) SetLimits(ctx context.Context, slug string, quotaGB, maxFileMB int64) error {
-	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
-		var tenant uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT id FROM tenants WHERE slug = $1`, slug).Scan(&tenant); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	return s.in(ctx, slug, func(tx pgx.Tx, tenant uuid.UUID) error {
+		limits := tenants.Limits{QuotaGB: quotaGB, MaxFileMB: maxFileMB}
+		if err := tenants.Lock(ctx, tx, tenant); err != nil {
 			return err
 		}
-		err := tenants.SetLimits(ctx, tx, tenant, s.Actor, quotaGB, maxFileMB)
-		if errors.Is(err, tenants.ErrNoFiles) {
-			return fmt.Errorf("there is no tenant %s with files", slug)
+		if err := tx.QueryRow(ctx, `SELECT most_people FROM tenants WHERE id = $1`, tenant).Scan(&limits.MostPeople); err != nil {
+			return err
 		}
-		if errors.Is(err, tenants.ErrLimits) {
-			return errors.New("the quota must be 0 to 1048576 GB, the largest file 1 to 1024 MB")
+		return tenants.SetLimits(ctx, tx, tenant, s.Actor, limits)
+	})
+}
+
+// in runs f in one transaction for the tenant with this short name.
+func (s *Service) in(ctx context.Context, slug string, f func(pgx.Tx, uuid.UUID) error) error {
+	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		var tenant uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT id FROM tenants WHERE slug = $1`, slug).Scan(&tenant)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("there is no tenant %s", slug)
 		}
+		if err != nil {
+			return err
+		}
+		return f(tx, tenant)
+	})
+}
+
+// Subscribe gives a tenant a plan by its name, or none if the name is empty. An empty last day means
+// that the end is open. The number for invoices stays, and with the same plan also limits of its own.
+func (s *Service) Subscribe(ctx context.Context, slug, plan, lastDay string) error {
+	return s.in(ctx, slug, func(tx pgx.Tx, tenant uuid.UUID) error {
+		var want tenants.Subscription
+		if lastDay != "" {
+			want.EndsOn = &lastDay
+		}
+		if plan != "" {
+			var id uuid.UUID
+			err := tx.QueryRow(ctx, `SELECT id FROM plans WHERE lower(name) = lower($1)`, plan).Scan(&id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("there is no plan %q", plan)
+			}
+			if err != nil {
+				return err
+			}
+			want.PlanID = &id
+		}
+		err := tx.QueryRow(ctx, `SELECT reference, own_limits AND plan_id IS NOT DISTINCT FROM $2 FROM tenant_subscriptions WHERE tenant_id = $1`, tenant, want.PlanID).Scan(&want.Reference, &want.OwnLimits)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		return tenants.Subscribe(ctx, tx, tenant, s.Actor, want)
+	})
+}
+
+// Plans lists all plans.
+func (s *Service) Plans(ctx context.Context) (plans []tenants.Plan, err error) {
+	return plans, pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		plans, err = tenants.Plans(ctx, tx)
 		return err
 	})
+}
+
+// Usage is the use of each day of a month, such as 2026-12, as CSV.
+func (s *Service) Usage(ctx context.Context, month string) (table []byte, err error) {
+	first, err := tenants.ParseMonth(month)
+	if err != nil {
+		return nil, err
+	}
+	err = pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		table, err = tenants.UsageTable(ctx, tx, first)
+		return err
+	})
+	return table, err
 }
 
 // CheckNow lets the worker compare the files of a tenant within a minute, instead of the

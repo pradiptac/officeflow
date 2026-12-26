@@ -21,12 +21,6 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
 
-// Limits of what can be set. DMS_MAX_UPLOAD_MB of the API can be lower.
-const (
-	mostQuota = 1 << 20 // GB
-	mostFile  = 1024    // MB
-)
-
 // SetStatus suspends a tenant or activates it. It reports whether the tenant had one of the
 // statuses in from. Everybody is logged out in both cases: while a tenant is suspended,
 // a login that had begun before could still have left a session.
@@ -48,38 +42,6 @@ func SetStatus(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, by platformlog.
 	return true, platformlog.Write(ctx, tx, event)
 }
 
-// ErrNoFiles says that a tenant has no storage yet that could be limited.
-var ErrNoFiles = &httpapi.Problem{Status: http.StatusConflict, Code: "NO_FILES", Message: "This organization has no file storage yet."}
-
-// ErrLimits says that limits are out of range.
-var ErrLimits = httpapi.Invalid("The storage must be 0 to 1048576 GB, the largest file 1 to 1024 MB.")
-
-func possible(quotaGB, largestMB int64) bool {
-	return quotaGB >= 0 && quotaGB <= mostQuota && largestMB >= 1 && largestMB <= mostFile
-}
-
-// SetLimits changes how much a tenant can store and its largest file. A quota below what
-// is stored already deletes nothing; it only stops further uploads.
-func SetLimits(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, by platformlog.Actor, quotaGB, largestMB int64) error {
-	if !possible(quotaGB, largestMB) {
-		return ErrLimits
-	}
-	var oldQuota, oldLargest int64
-	err := tx.QueryRow(ctx, `SELECT quota >> 30, max_file_size >> 20 FROM file_platforms WHERE tenant_id = $1 FOR UPDATE`, tenant).Scan(&oldQuota, &oldLargest)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNoFiles
-	}
-	if err != nil || oldQuota == quotaGB && oldLargest == largestMB {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE file_platforms SET quota = $2, max_file_size = $3, updated_at = now() WHERE tenant_id = $1`, tenant, quotaGB<<30, largestMB<<20); err != nil {
-		return err
-	}
-	return platformlog.Write(ctx, tx, platformlog.Event{Actor: by, Tenant: tenant, Action: "files.limits_changed",
-		Details:  map[string]any{"quota_gb": quotaGB, "max_file_mb": largestMB},
-		Internal: map[string]any{"old_quota_gb": oldQuota, "old_max_file_mb": oldLargest}})
-}
-
 var errWrongStatus = &httpapi.Problem{Status: http.StatusConflict, Code: "WRONG_STATUS", Message: "This is not possible in the present state of the organization. Load the page again."}
 
 // Service answers the requests of the website for operators.
@@ -98,29 +60,42 @@ func (s *Service) Routes() []httpapi.Route {
 		{Pattern: "POST /api/v1/platform/tenants", Handler: s.create},
 		{Pattern: "GET /api/v1/platform/tenants/{id}", Handler: s.show},
 		{Pattern: "PATCH /api/v1/platform/tenants/{id}", Handler: s.change},
+		{Pattern: "PUT /api/v1/platform/tenants/{id}/limits", Handler: s.limit},
+		{Pattern: "PUT /api/v1/platform/tenants/{id}/subscription", Handler: s.subscribe},
 		{Pattern: "POST /api/v1/platform/tenants/{id}/suspend", Handler: s.suspend},
 		{Pattern: "POST /api/v1/platform/tenants/{id}/activate", Handler: s.activate},
 		{Pattern: "POST /api/v1/platform/tenants/{id}/setup/continue", Handler: s.continueSetup},
 		{Pattern: "POST /api/v1/platform/tenants/{id}/setup/stop", Handler: s.stopSetup},
 		{Pattern: "POST /api/v1/platform/tenants/{id}/invitation", Handler: s.inviteAgain},
+		{Pattern: "GET /api/v1/platform/plans", Handler: s.listPlans},
+		{Pattern: "POST /api/v1/platform/plans", Handler: s.addPlan},
+		{Pattern: "PUT /api/v1/platform/plans/{id}", Handler: s.changePlan},
+		{Pattern: "GET /api/v1/platform/overview", Handler: s.overview},
+		{Pattern: "GET /api/v1/platform/usage/days", Handler: s.usageByDay},
+		{Pattern: "GET /api/v1/platform/usage/month", Handler: s.usageOfMonth},
+		{Pattern: "GET /api/v1/platform/usage/export", Handler: s.exportUsage},
 		{Pattern: "GET /api/v1/platform/health", Handler: s.health},
 	}
 }
 
 // Tenant is what an operator sees of a tenant.
 type Tenant struct {
-	ID         uuid.UUID   `json:"id"`
-	Slug       string      `json:"slug"`
-	Name       string      `json:"name"`
-	Status     string      `json:"status"` // provisioning, active, suspended
-	CreatedAt  time.Time   `json:"created_at"`
-	QuotaGB    *int64      `json:"quota_gb"` // null: no file storage yet
-	MaxFileMB  *int64      `json:"max_file_mb"`
-	Files      int64       `json:"files"`
-	Stored     int64       `json:"stored"`            // bytes
-	Address    string      `json:"address" db:"-"`    // of its website
-	Suspension *Suspension `json:"suspension" db:"-"` // only for one tenant
-	Setup      *Setup      `json:"setup" db:"-"`      // only for one tenant; null: it was set up with tenantctl
+	ID           uuid.UUID     `json:"id"`
+	Slug         string        `json:"slug"`
+	Name         string        `json:"name"`
+	Status       string        `json:"status"` // provisioning, active, suspended
+	CreatedAt    time.Time     `json:"created_at"`
+	Connected    bool          `json:"connected"` // it has a file storage
+	QuotaGB      *int64        `json:"quota_gb"`  // null: nobody has decided yet
+	MaxFileMB    *int64        `json:"max_file_mb"`
+	MostPeople   *int64        `json:"most_people"` // null: no limit
+	Files        int64         `json:"files"`
+	Stored       int64         `json:"stored"`       // bytes
+	People       *int64        `json:"people"`       // the most of the last day that was measured; null: none was
+	Subscription *Subscription `json:"subscription"` // null: without a plan
+	Address      string        `json:"address"`      // of its website
+	Suspension   *Suspension   `json:"suspension"`   // only for one tenant
+	Setup        *Setup        `json:"setup"`        // only for one tenant; null: it was set up with tenantctl
 }
 
 // Suspension says why a tenant is suspended.
@@ -130,11 +105,24 @@ type Suspension struct {
 	Reason string    `json:"reason"`
 }
 
-const selectTenants = `SELECT t.id, t.slug, t.name, t.status, t.created_at, f.quota >> 30, f.max_file_size >> 20, coalesce(u.files, 0), coalesce(u.bytes, 0)
-	FROM tenants t LEFT JOIN file_platforms f ON f.tenant_id = t.id LEFT JOIN storage_usage u ON u.tenant_id = t.id `
+const selectTenants = `SELECT t.id, t.slug, t.name, t.status, t.created_at, f.tenant_id IS NOT NULL, coalesce(f.quota >> 30, o.quota_gb), coalesce(f.max_file_size >> 20, o.max_file_mb),
+		t.most_people, coalesce(u.files, 0), coalesce(u.bytes, 0), d.people, s.plan_id, p.name, s.own_limits, s.since, s.ends_on::text, s.reference
+	FROM tenants t LEFT JOIN file_platforms f ON f.tenant_id = t.id LEFT JOIN storage_usage u ON u.tenant_id = t.id
+	LEFT JOIN tenant_setups o ON o.tenant_id = t.id
+	LEFT JOIN tenant_subscriptions s ON s.tenant_id = t.id LEFT JOIN plans p ON p.id = s.plan_id
+	LEFT JOIN LATERAL (SELECT people FROM tenant_usage_daily WHERE tenant_id = t.id ORDER BY day DESC LIMIT 1) d ON true `
 
 func (s *Service) scan(row pgx.CollectableRow) (t Tenant, err error) {
-	err = row.Scan(&t.ID, &t.Slug, &t.Name, &t.Status, &t.CreatedAt, &t.QuotaGB, &t.MaxFileMB, &t.Files, &t.Stored)
+	var plan *uuid.UUID
+	var planName, reference *string
+	var own *bool
+	var since *time.Time
+	var ends *string
+	err = row.Scan(&t.ID, &t.Slug, &t.Name, &t.Status, &t.CreatedAt, &t.Connected, &t.QuotaGB, &t.MaxFileMB, &t.MostPeople, &t.Files, &t.Stored, &t.People,
+		&plan, &planName, &own, &since, &ends, &reference)
+	if err == nil && plan != nil {
+		t.Subscription = &Subscription{PlanID: plan, PlanName: *planName, OwnLimits: *own, Since: *since, EndsOn: ends, Reference: *reference}
+	}
 	t.Address = tenancy.URL(s.base, t.Slug, "")
 	return t, err
 }
@@ -150,15 +138,19 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return httpapi.Invalid("status must be provisioning, active or suspended.")
 	}
-	if utf8.RuneCountInString(words) > 200 || !utf8.ValidString(words) || strings.ContainsRune(words, 0) || !utf8.ValidString(after) || strings.ContainsRune(after, 0) {
+	if utf8.RuneCountInString(words) > 200 || !utf8.ValidString(words) || strings.ContainsRune(words, 0) {
 		return httpapi.Invalid("The search is not valid.")
+	}
+	plan, err := httpapi.QueryID(r, "plan")
+	if err != nil {
+		return err
 	}
 	ctx := r.Context()
 	var tenants []Tenant
 	err = s.db.InPlatform(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, selectTenants+`
-			WHERE t.slug > $1 AND ($2 = '' OR t.status = $2) AND ($3 = '' OR strpos(lower(t.name), lower($3)) > 0 OR strpos(t.slug, lower($3)) > 0)
-			ORDER BY t.slug LIMIT $4`, after, status, words, limit+1)
+			WHERE t.slug > $1 AND ($2 = '' OR t.status = $2) AND ($3 = '' OR strpos(lower(t.name), lower($3)) > 0 OR strpos(t.slug, lower($3)) > 0) AND ($5::uuid IS NULL OR s.plan_id = $5)
+			ORDER BY t.slug LIMIT $4`, after, status, words, limit+1, plan)
 		if err != nil {
 			return err
 		}
@@ -234,26 +226,13 @@ func (s *Service) answer(w http.ResponseWriter, r *http.Request, status int, id 
 
 func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Name      *string `json:"name"`
-		QuotaGB   *int64  `json:"quota_gb"`
-		MaxFileMB *int64  `json:"max_file_mb"`
+		Name string `json:"name"`
 	}
 	if err := httpapi.ReadJSON(w, r, &in); err != nil {
 		return err
 	}
-	if (in.QuotaGB == nil) != (in.MaxFileMB == nil) || in.Name == nil && in.QuotaGB == nil {
-		return httpapi.Invalid("Give a name, or quota_gb and max_file_mb together.")
-	}
 	return s.in(w, r, func(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) error {
-		if in.Name != nil {
-			if err := rename(ctx, tx, tenant, *in.Name); err != nil {
-				return err
-			}
-		}
-		if in.QuotaGB == nil {
-			return nil
-		}
-		return SetLimits(ctx, tx, tenant, by(ctx), *in.QuotaGB, *in.MaxFileMB)
+		return rename(ctx, tx, tenant, in.Name)
 	})
 }
 

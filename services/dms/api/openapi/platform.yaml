@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS, administration of the platform
-  version: 0.2.0
+  version: 0.3.0
   description: |
     For the people who run the platform, not for tenants. A program of its own answers here,
     under an address of its own: https://platform.dms.example. Under every other host name
@@ -100,6 +100,7 @@ paths:
       parameters:
         - { name: q, in: query, description: Part of the name or short name, schema: { type: string, maxLength: 200 } }
         - { name: status, in: query, schema: { $ref: "#/components/schemas/TenantStatus" } }
+        - { name: plan, in: query, description: Only those with this plan, schema: { type: string, format: uuid } }
         - $ref: "#/components/parameters/limit"
         - $ref: "#/components/parameters/cursor"
       responses:
@@ -120,21 +121,25 @@ paths:
       description: |
         The answer comes at once, with the status provisioning. Another program prepares the
         login and the file storage and then invites the first administrator; setup of the tenant
-        says how far it is. 409 SLUG_TAKEN if there is a tenant with this short name.
+        says how far it is. It gets either a plan or limits of its own. 409 SLUG_TAKEN if there
+        is a tenant with this short name, 409 PLAN_NOT_OFFERED if nobody else can get the plan.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [slug, name, admin_email, quota_gb, max_file_mb]
+              required: [slug, name, admin_email]
+              oneOf: [{ required: [plan_id] }, { required: [quota_gb, max_file_mb] }]
               additionalProperties: false
               properties:
                 slug: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", description: The first part of its address. It can never be changed }
                 name: { type: string, minLength: 1, maxLength: 200 }
                 admin_email: { type: string, format: email, description: Of its first administrator }
-                quota_gb: { type: integer, minimum: 0, maximum: 1048576 }
-                max_file_mb: { type: integer, minimum: 1, maximum: 1024 }
+                plan_id: { type: [string, "null"], format: uuid }
+                quota_gb: { $ref: "#/components/schemas/QuotaGB" }
+                max_file_mb: { $ref: "#/components/schemas/MaxFileMB" }
+                most_people: { $ref: "#/components/schemas/MostPeople" }
       responses:
         "201": { $ref: "#/components/responses/Tenant" }
         default: { $ref: "#/components/responses/Error" }
@@ -148,24 +153,59 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     patch:
       operationId: changeTenant
-      summary: Change the name of a tenant, or how much it can store
-      description: |
-        The login page gets the new name a little later. quota_gb and max_file_mb belong together.
-        A quota below what is stored already deletes nothing; it only stops further uploads.
-        409 NO_FILES if the tenant has no file storage yet.
+      summary: Change the name of a tenant
+      description: The login page gets the new name a little later.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              minProperties: 1
+              required: [name]
               additionalProperties: false
-              dependentRequired: { quota_gb: [max_file_mb], max_file_mb: [quota_gb] }
               properties:
                 name: { type: string, minLength: 1, maxLength: 200 }
-                quota_gb: { type: integer, minimum: 0, maximum: 1048576 }
-                max_file_mb: { type: integer, minimum: 1, maximum: 1024 }
+      responses:
+        "200": { $ref: "#/components/responses/Tenant" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/tenants/{id}/limits:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put:
+      operationId: setLimits
+      summary: Give a tenant limits of its own
+      description: |
+        Less than the tenant has already deletes nothing and locks nobody out; it can only not
+        get more. If it has a plan, its limits do not follow the plan any more (own_limits).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Limits" }
+      responses:
+        "200": { $ref: "#/components/responses/Tenant" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/tenants/{id}/subscription:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put:
+      operationId: setSubscription
+      summary: Give a tenant a plan, or take it away
+      description: |
+        Without own_limits the tenant gets the limits of the plan at once and follows it when it
+        changes. Without a plan the limits stay as they are. Nothing happens by itself after the
+        last day; the overview tells about it. 409 PLAN_NOT_OFFERED if nobody else can get the plan.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan_id]
+              additionalProperties: false
+              properties:
+                plan_id: { type: [string, "null"], format: uuid }
+                own_limits: { type: boolean, default: false, description: Keep the limits as they are }
+                ends_on: { type: [string, "null"], format: date, description: "Last day; null: open" }
+                reference: { type: string, maxLength: 100, description: Number of the customer in the system for invoices }
       responses:
         "200": { $ref: "#/components/responses/Tenant" }
         default: { $ref: "#/components/responses/Error" }
@@ -229,6 +269,161 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Tenant" }
         default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/plans:
+    get:
+      operationId: listPlans
+      summary: All plans, in the order of their names
+      responses:
+        "200": { $ref: "#/components/responses/Plans" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createPlan
+      summary: Add a plan
+      description: 409 NAME_TAKEN if there is a plan with this name.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf: [{ $ref: "#/components/schemas/Limits" }]
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        "201": { $ref: "#/components/responses/Plans" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/plans/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put:
+      operationId: changePlan
+      summary: Change a plan
+      description: |
+        All tenants that follow the plan get the new limits at once. Less than a tenant has already
+        deletes nothing. A plan cannot be deleted, only not be offered any more. 409 NAME_TAKEN
+        if another plan has this name.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf: [{ $ref: "#/components/schemas/Limits" }]
+              required: [name, offered]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                offered: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/Plans" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/overview:
+    get:
+      operationId: getOverview
+      summary: All tenants together, and what an operator should look at
+      responses:
+        "200":
+          description: Now
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [active, suspended, provisioning, stored, quota_gb, people, notices, notices_total, problems, programs_down]
+                properties:
+                  active: { type: integer }
+                  suspended: { type: integer }
+                  provisioning: { type: integer }
+                  stored: { type: integer, description: Bytes }
+                  quota_gb: { type: integer, description: What all tenants together may store }
+                  people: { type: integer, description: On the last day that was measured }
+                  notices:
+                    type: array
+                    description: The 100 most important ones, about active tenants
+                    items:
+                      type: object
+                      required: [tenant_id, tenant_name, kind, ends_on]
+                      properties:
+                        tenant_id: { type: string, format: uuid }
+                        tenant_name: { type: string }
+                        kind: { $ref: "#/components/schemas/NoticeKind" }
+                        ends_on: { type: [string, "null"], format: date }
+                  notices_total: { type: integer }
+                  problems: { type: integer, description: See health }
+                  programs_down: { type: integer }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/usage/days:
+    get:
+      operationId: getUsageByDay
+      summary: What was used on each of the last days
+      description: |
+        Of each tenant the highest values of the day (UTC), measured about every minute. A day
+        that was not measured is left out.
+      parameters:
+        - { name: days, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 366 } }
+        - { name: tenant, in: query, description: Only this one instead of all together, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: The oldest day first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [days]
+                properties:
+                  days:
+                    type: array
+                    items:
+                      type: object
+                      required: [day, stored, files, people, tenants]
+                      properties:
+                        day: { type: string, format: date }
+                        stored: { type: integer, description: Bytes }
+                        files: { type: integer }
+                        people: { type: integer, description: Without disabled ones }
+                        tenants: { type: integer, description: How many were measured }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/usage/month:
+    get:
+      operationId: getUsageOfMonth
+      summary: What each tenant has used in a month
+      parameters:
+        - $ref: "#/components/parameters/month"
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: One page, in the order of the short names
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tenants, next_cursor]
+                properties:
+                  tenants:
+                    type: array
+                    items:
+                      type: object
+                      required: [tenant_id, slug, name, plans, days, stored_average, stored_most, people_most]
+                      properties:
+                        tenant_id: { type: string, format: uuid }
+                        slug: { type: string }
+                        name: { type: string }
+                        plans: { type: array, items: { type: string }, description: That it had in this month }
+                        days: { type: integer, description: That were measured }
+                        stored_average: { type: integer, description: Bytes per measured day }
+                        stored_most: { type: integer }
+                        people_most: { type: integer }
+                  next_cursor: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/platform/usage/export:
+    get:
+      operationId: exportUsage
+      summary: Every day of a month of every tenant, for invoices
+      description: |
+        The columns are day_utc, short_name, name, reference, plan, stored_bytes, files, people. The
+        command "tenantctl usage" gives the same to other systems. It is written into the log.
+      parameters:
+        - $ref: "#/components/parameters/month"
+      responses:
+        "200": { description: A table, content: { text/csv: { schema: { type: string } } } }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/platform/health:
     get:
       operationId: getHealth
@@ -272,6 +467,7 @@ components:
     id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
     cursor: { name: cursor, in: query, description: next_cursor of the previous page, schema: { type: string } }
+    month: { name: month, in: query, required: true, schema: { type: string, examples: [2026-12] } }
   securitySchemes:
     session:
       type: apiKey
@@ -292,24 +488,66 @@ components:
     Tenant:
       description: The tenant as it is now
       content: { application/json: { schema: { $ref: "#/components/schemas/Tenant" } } }
+    Plans:
+      description: All plans as they are now
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [plans]
+            properties: { plans: { type: array, items: { $ref: "#/components/schemas/Plan" } } }
     Error:
       description: Any failure
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   schemas:
+    QuotaGB: { type: integer, minimum: 0, maximum: 1048576 }
+    MaxFileMB: { type: integer, minimum: 1, maximum: 1024 }
+    MostPeople: { type: [integer, "null"], minimum: 1, maximum: 1000000, description: "Without disabled ones; null: no limit" }
+    Limits:
+      type: object
+      required: [quota_gb, max_file_mb]
+      properties:
+        quota_gb: { $ref: "#/components/schemas/QuotaGB" }
+        max_file_mb: { $ref: "#/components/schemas/MaxFileMB" }
+        most_people: { $ref: "#/components/schemas/MostPeople" }
+    Plan:
+      allOf: [{ $ref: "#/components/schemas/Limits" }]
+      required: [id, name, offered, tenants, follow, most_people]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        offered: { type: boolean, description: "false: no other tenant can get it" }
+        tenants: { type: integer, description: Who have it }
+        follow: { type: integer, description: Who have it and no limits of their own }
+    NoticeKind: { type: string, enum: [storage_full, subscription_ended, storage_almost_full, people_full, subscription_ending] }
     TenantStatus: { type: string, enum: [provisioning, active, suspended] }
     Tenant:
       type: object
-      required: [id, slug, name, status, created_at, quota_gb, max_file_mb, files, stored, address, suspension, setup]
+      required: [id, slug, name, status, created_at, connected, quota_gb, max_file_mb, most_people, files, stored, people, subscription, address, suspension, setup]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string, description: The first part of its address }
         name: { type: string }
         status: { $ref: "#/components/schemas/TenantStatus" }
         created_at: { type: string, format: date-time }
-        quota_gb: { type: [integer, "null"], description: "null: it has no file storage yet" }
+        connected: { type: boolean, description: Whether it has a file storage }
+        quota_gb: { type: [integer, "null"], description: "null: nobody has decided yet" }
         max_file_mb: { type: [integer, "null"] }
+        most_people: { $ref: "#/components/schemas/MostPeople" }
         files: { type: integer }
         stored: { type: integer, description: Bytes }
+        people: { type: [integer, "null"], description: "Without disabled ones, the most of the last measured day; null: none was measured" }
+        subscription:
+          type: [object, "null"]
+          description: "null: it has no plan"
+          required: [plan_id, plan_name, own_limits, since, ends_on, reference]
+          properties:
+            plan_id: { type: string, format: uuid }
+            plan_name: { type: string }
+            own_limits: { type: boolean, description: Its limits do not follow the plan }
+            since: { type: string, format: date-time }
+            ends_on: { type: [string, "null"], format: date }
+            reference: { type: string }
         address: { type: string, format: uri }
         suspension:
           type: [object, "null"]
@@ -370,6 +608,7 @@ components:
         - tenant.setup_continued
         - tenant.setup_stopped
         - tenant.invitation_repeated
+        - tenant.subscription_changed
         - user.invited
         - role.granted
         - files.connected
@@ -378,6 +617,9 @@ components:
         - files.reread_requested
         - file.destruction_confirmed
         - search.reindex_requested
+        - plan.created
+        - plan.changed
+        - usage.exported
     PlatformEvent:
       type: object
       required: [id, occurred_at, actor_kind, actor_name, action, tenant_id, tenant_name, about, outcome, details]

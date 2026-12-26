@@ -120,7 +120,7 @@ export const actions = {
     "storage.changed": "found that a file was changed from outside",
     "storage.unknown": "found a file that belongs to nothing",
     "files.connected": "connected the storage",
-    "files.limits_changed": "changed the limits for files",
+    "files.limits_changed": "changed the limits",
     "files.check_requested": "asked for a check of the storage",
     "files.reread_requested": "asked to read all files again",
     "search.reindex_requested": "asked to build the search again",
@@ -131,6 +131,7 @@ export const actions = {
     "tenant.setup_continued": "went on with setting up this company",
     "tenant.setup_stopped": "stopped setting up this company",
     "tenant.invitation_repeated": "sent the invitation of the first administrator again",
+    "tenant.subscription_changed": "changed the plan of this company",
   } },
 } as const satisfies Record<string, { name: string; actions: Record<string, string> }>;
 
@@ -167,6 +168,7 @@ const labels: Record<string, string> = {
   active: "In use", department_id: "Department", document_ids: "Documents", effect: "Effect", first_day: "First day", for: "Instead of", from: "Before", group_id: "Group", hold_id: "Legal hold",
   deputy_id: "Deputy", last_day: "Last day", manager: "Manages it", owner_id: "Owner", parent_id: "Belongs to", restricted: "Only for some people", retention_policy_id: "Retention rule", to: "After",
   user_id: "Person", workflow_version: "Version of the workflow", way: "Way", author_id: "Written by", allow: "Allowed", deny: "Denied", ip: "Address",
+  quota_gb: "Storage in GB", max_file_mb: "Largest file in MB", most_people: "Most people",
 };
 const hidden = ["document_id", "grant_id", "visit_id", "upload_id", "comment_id"]; // numbers that nobody looks up here
 const isID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;

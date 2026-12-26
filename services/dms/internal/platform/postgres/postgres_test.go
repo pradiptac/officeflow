@@ -339,6 +339,8 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`INSERT INTO search_checks (tenant_id, format, due_at) SELECT tenant_id, 0, now() FROM users WHERE tenant_id = $1 AND id = $2`,
 		`INSERT INTO platform_logs (id, tenant_id, actor_kind, action, outcome, request_id) VALUES ($2, $1, 'command', 'tenant.created', 'success', '')`,
 		`INSERT INTO tenant_setups (tenant_id, todo) SELECT tenant_id, '{login}' FROM users WHERE tenant_id = $1 AND id = $2`,
+		`WITH p AS (INSERT INTO plans (id, name, quota_gb, max_file_mb) VALUES ($2, 'p', 1, 1) RETURNING id) INSERT INTO tenant_subscriptions (tenant_id, plan_id) SELECT $1, id FROM p`,
+		`INSERT INTO tenant_usage_daily (tenant_id, day, stored, files, people) SELECT tenant_id, now(), 1, 1, 1 FROM users WHERE tenant_id = $1 AND id = $2`,
 		`INSERT INTO platform_problems (tenant_id, kind, count, since) SELECT tenant_id, 'text_failed', 1, now() FROM users WHERE tenant_id = $1 AND id = $2`,
 	} {
 		d.Exec(t, insert, b.String(), user.String())
@@ -515,6 +517,9 @@ func TestRoleOfThePlatform(t *testing.T) {
 		d.Exec(t, `INSERT INTO file_platforms (id, tenant_id, endpoint, space_id) VALUES ($1::uuid, $1::uuid, 'http://files', $1::text)`, id)
 		d.Exec(t, `INSERT INTO files (id, tenant_id, platform_id, external_id, size, sha256, media_type) VALUES ($1::uuid, $1::uuid, $1::uuid, $1::text, 1, sha256('x'), 't')`, id)
 		d.Exec(t, `INSERT INTO tenant_setups (tenant_id, todo) VALUES ($1, '{}')`, id)
+		d.Exec(t, `INSERT INTO plans (id, name, quota_gb, max_file_mb) VALUES ($1::uuid, $1::text, 1, 1)`, id)
+		d.Exec(t, `INSERT INTO tenant_subscriptions (tenant_id, plan_id) VALUES ($1, $1)`, id)
+		d.Exec(t, `INSERT INTO tenant_usage_daily (tenant_id, day, stored, files, people) VALUES ($1, now(), 1, 1, 1)`, id)
 	}
 	d.Exec(t, `INSERT INTO platform_programs (program, instance, status, services) VALUES ('api', 'a', 'ok', '{}'), ('platform', 'a', 'ok', '{}')`)
 	d.Exec(t, `INSERT INTO operators (id, email, subject) VALUES ($1, 'o@example.org', 's')`, a.String())
@@ -523,7 +528,7 @@ func TestRoleOfThePlatform(t *testing.T) {
 
 	// Every table: it can read only what is listed here.
 	may := map[string]bool{"tenants": true, "storage_usage": true, "operators": true, "operator_sessions": true, "platform_logs": true,
-		"tenant_setups": true, "platform_problems": true, "platform_programs": true}
+		"tenant_setups": true, "platform_problems": true, "platform_programs": true, "plans": true, "tenant_subscriptions": true, "tenant_usage_daily": true}
 	rows, err := d.Owner.Query(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`)
 	if err != nil {
 		t.Fatal(err)
@@ -554,29 +559,37 @@ func TestRoleOfThePlatform(t *testing.T) {
 		`UPDATE tenants SET name = 'x'`:           1,
 		`UPDATE tenants SET slug = 'x'`:           -1,
 		`DELETE FROM tenants`:                     -1,
-		`INSERT INTO tenants (id, slug, name) VALUES (gen_random_uuid(), 'x', 'x')`:                     -1,
-		`UPDATE file_platforms SET endpoint = 'http://evil'`:                                            -1,
-		`INSERT INTO tenants (id, slug, name, status) VALUES (current_tenant_id(), 'x', 'x', 'active')`: -1,
-		`INSERT INTO tenants (id, slug, name) VALUES (current_tenant_id(), 'x', 'x')`:                   -1, // exists
-		`UPDATE tenants SET status = 'provisioning'`:                                                    -1, // would let the platform put an administrator into it
-		`UPDATE tenant_setups SET todo = '{invitation}'`:                                                1,
-		`UPDATE tenant_setups SET lease = gen_random_uuid()`:                                            -1,
-		`UPDATE tenant_setups SET tenant_id = tenant_id`:                                                -1,
-		`DELETE FROM tenant_setups`:                                                                     -1,
-		`DELETE FROM platform_problems`:                                                                 -1,
-		`UPDATE platform_programs SET status = 'degraded'`:                                              1, // only of itself
-		`SELECT endpoint FROM file_platforms`:                                                           -1,
-		`SELECT token_hash FROM sessions`:                                                               -1,
-		`INSERT INTO sessions SELECT * FROM sessions`:                                                   -1,
-		`SELECT count(*) FROM users`:                                                                    -1,
-		`INSERT INTO operators (id, email, subject) VALUES (gen_random_uuid(), 'x@y', 'x')`:             -1,
-		`UPDATE operators SET active = true`:                                                            -1,
-		`UPDATE operators SET subject = 'x'`:                                                            -1,
-		`DELETE FROM operators`:                                                                         -1,
-		`UPDATE platform_logs SET action = 'x'`:                                                         -1,
-		`DELETE FROM platform_logs`:                                                                     -1,
-		`SELECT * FROM find_active_tenant('tenant-a')`:                                                  -1,
-		`SELECT tenants_with_files()`:                                                                   -1,
+		`INSERT INTO tenants (id, slug, name) VALUES (gen_random_uuid(), 'x', 'x')`:                               -1,
+		`UPDATE file_platforms SET endpoint = 'http://evil'`:                                                      -1,
+		`INSERT INTO tenants (id, slug, name, status) VALUES (current_tenant_id(), 'x', 'x', 'active')`:           -1,
+		`INSERT INTO tenants (id, slug, name) VALUES (current_tenant_id(), 'x', 'x')`:                             -1, // exists
+		`UPDATE tenants SET status = 'provisioning'`:                                                              -1, // would let the platform put an administrator into it
+		`UPDATE tenant_setups SET todo = '{invitation}'`:                                                          1,
+		`UPDATE tenant_setups SET lease = gen_random_uuid()`:                                                      -1,
+		`UPDATE tenant_setups SET tenant_id = tenant_id`:                                                          -1,
+		`DELETE FROM tenant_setups`:                                                                               -1,
+		`UPDATE tenants SET most_people = 1`:                                                                      1,
+		`UPDATE tenant_setups SET quota_gb = 1`:                                                                   1,
+		`UPDATE tenant_subscriptions SET own_limits = true`:                                                       1,
+		`DELETE FROM tenant_subscriptions`:                                                                        1,
+		`INSERT INTO tenant_subscriptions (tenant_id, plan_id) SELECT id, id FROM tenants ON CONFLICT DO NOTHING`: -1, // also for tenant B
+		`DELETE FROM plans`:                                                                 -1,
+		`UPDATE tenant_usage_daily SET stored = 0`:                                          -1, // nobody changes what was measured
+		`DELETE FROM tenant_usage_daily`:                                                    -1,
+		`DELETE FROM platform_problems`:                                                     -1,
+		`UPDATE platform_programs SET status = 'degraded'`:                                  1, // only of itself
+		`SELECT endpoint FROM file_platforms`:                                               -1,
+		`SELECT token_hash FROM sessions`:                                                   -1,
+		`INSERT INTO sessions SELECT * FROM sessions`:                                       -1,
+		`SELECT count(*) FROM users`:                                                        -1,
+		`INSERT INTO operators (id, email, subject) VALUES (gen_random_uuid(), 'x@y', 'x')`: -1,
+		`UPDATE operators SET active = true`:                                                -1,
+		`UPDATE operators SET subject = 'x'`:                                                -1,
+		`DELETE FROM operators`:                                                             -1,
+		`UPDATE platform_logs SET action = 'x'`:                                             -1,
+		`DELETE FROM platform_logs`:                                                         -1,
+		`SELECT * FROM find_active_tenant('tenant-a')`:                                      -1,
+		`SELECT tenants_with_files()`:                                                       -1,
 		`INSERT INTO audit_logs (id, tenant_id, actor_kind, action, resource_type, resource_id, outcome, request_id) SELECT gen_random_uuid(), id, 'operator', 'tenant.activated', 'tenant', '', 'success', '' FROM tenants`:       -1, // also for tenant B
 		`INSERT INTO audit_logs (id, tenant_id, actor_kind, action, resource_type, resource_id, outcome, request_id) VALUES (gen_random_uuid(), current_tenant_id(), 'operator', 'tenant.activated', 'tenant', '', 'success', '')`: 1,
 	} {
@@ -593,7 +606,7 @@ func TestRoleOfThePlatform(t *testing.T) {
 	}
 	// And the programs for tenants cannot reach the platform.
 	for _, role := range []string{"dms_app", "dms_worker"} {
-		for _, table := range []string{"operators", "operator_sessions", "platform_logs", "tenant_setups", "platform_problems"} {
+		for _, table := range []string{"operators", "operator_sessions", "platform_logs", "tenant_setups", "platform_problems", "plans", "tenant_subscriptions", "tenant_usage_daily"} {
 			err := d.As(t, role, 1).InTenant(t.Context(), a, func(tx pgx.Tx) error {
 				_, err := tx.Exec(t.Context(), `SELECT FROM `+table)
 				return err

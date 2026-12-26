@@ -58,7 +58,7 @@ are on private networks.
 | Process | Task |
 |---|---|
 | `api` | login, sessions, authorization, all business rules, file streaming |
-| `platform` | the same for operators: organizations, limits, suspension, health, log. Reaches PostgreSQL and Keycloak only |
+| `platform` | the same for operators: organizations, plans, limits, use, suspension, health, log. Reaches PostgreSQL and Keycloak only |
 | `provisioner` | sets up organizations that operators have ordered. Accepts no requests |
 | `web` | the website; runs a second time as `platform-web`, with the pages for operators only |
 | `worker` | malware scan, storing files, removing leftovers, daily comparison with OpenCloud, timers of workflows, emails, text of files, pictures of pages, search index |
@@ -239,7 +239,11 @@ sequenceDiagram
   transaction as its effect in PostgreSQL. What it does in Keycloak and OpenCloud can be repeated. The counter `changes`
   tells it that an operator has changed the order meanwhile; then it does the step again.
 - Every program writes a sign of life into `platform_programs` every 15 seconds, and deletes it when it stops as it should. The
-  provisioner counts problems about once a minute into `platform_problems`.
+  provisioner counts problems about once a minute into `platform_problems`, and keeps the highest storage, files and people of
+  each day in `tenant_usage_daily` (ADR-037).
+- Limits are enforced where they always were: storage and file size from `file_platforms`, people from `tenants.most_people`. A plan
+  is copied to there when it or its use by a tenant changes, so an upload never has to ask for plans. Whoever changes limits locks
+  the plan first, then the row of the tenant (`tenants.Lock`). Changes of the people of one tenant run one after the other, so two of them cannot take the last place.
 
 ## Failure behaviour
 

@@ -96,6 +96,21 @@ A tenant can store 10 GB at first. This changes it to 50 GB, with files up to 50
 docker compose run --rm tenantctl limit acme 50 500
 ```
 
+Plans give several tenants the same limits. Operators make them on their website. Another system, such as one for invoices, can
+read them, give a tenant a plan until a last day (`-` for an open end), and get the use of a month as a table:
+
+```bash
+docker compose run --rm tenantctl plans
+```
+
+```bash
+docker compose run --rm tenantctl subscribe acme Medium 2027-12-31
+```
+
+```bash
+docker compose run --rm -T tenantctl usage 2026-12 > usage.csv
+```
+
 The worker compares the files with OpenCloud every day. This does it within a minute, for
 example after a restore:
 
