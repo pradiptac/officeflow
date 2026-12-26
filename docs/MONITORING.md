@@ -34,6 +34,8 @@ There are at least ten minutes between two emails. Each has everything that is o
 | A program is slow | The charts show which route and which service behind it. Many uploads or a full processor are usual reasons |
 | The disk is almost full | Old images: `docker image prune`. Then the logs, the database, the storage. **A full disk stops the database** |
 | The last backup is too old | `docs/BACKUP.md`; the log of the last run says why |
+| A log was changed, or is not protected | `docs/SECURITY.md`, “When the logs do not fit” |
+| The worker cannot reach “new virus signatures” | They are too old. `docker compose logs freshclam`; it must reach `database.clamav.net` |
 | The list of destroyed documents was not stored | The same place and account as the backups; probably backups are late soon |
 | Many logins fail | Keycloak locks an account after some wrong passwords. Its log names the realm and the IP address. Block the address in front of the DMS if it goes on |
 | Many wrong links, passwords or codes | One link is locked after ten wrong passwords. The audit log of the organization names the link. Many different ones: block the address |
@@ -69,6 +71,7 @@ the header `Authorization: Bearer` with `DMS_METRICS_TOKEN`. Without this settin
 | `dms_database_connections`, `dms_disk_used_ratio` | all |
 | `dms_queue_waiting`, `dms_queue_oldest_seconds`, `dms_problems`, `dms_tenants…`, `dms_stored_bytes`, `dms_quota_bytes`, `dms_programs`, `dms_alerts`, `dms_backup_age_seconds`, `dms_destruction_list_age_seconds` | `platform`, from the database; the first three are counted once a minute |
 | `dms_logins_failed_total`, `dms_links_refused_total` | `platform`, `api` |
+| `dms_requests_refused_total` | `api`, `platform`: over the limit (ADR-041), by `address`, `guess` (unknown sessions), `person` or `tenant`. If `person` or `tenant` appear in normal work, the limits are too low |
 
 ## Logs
 Every program writes one JSON object per line. `request_id` connects an entry with what a person saw. Logs have no content of documents, no

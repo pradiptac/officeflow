@@ -19,6 +19,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"uuid"
 
 	"filippo.io/age"
 	"github.com/jackc/pgx/v5"
@@ -26,6 +27,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/backup"
 	"github.com/pradiptac/officeflow/services/dms/internal/destruction"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
+	"github.com/pradiptac/officeflow/services/dms/internal/seals"
 	"github.com/pradiptac/officeflow/services/dms/migrations"
 )
 
@@ -204,7 +206,28 @@ func storeNote(ctx context.Context, b *backup.Backup, c config.Backup, db *pgx.C
 	if err := b.Note(ctx, destroyed); err != nil {
 		return err
 	}
+	copied := copySeals(ctx, b, db)
 	_, err = db.Exec(ctx, `INSERT INTO destruction_notes (noted_at) VALUES ($1) ON CONFLICT (only_one) DO UPDATE SET noted_at = excluded.noted_at`, begun)
+	return errors.Join(err, copied)
+}
+
+// copySeals stores the new seals of the logs, if those that were stored last still are in the database.
+func copySeals(ctx context.Context, b *backup.Backup, db *pgx.Conn) error {
+	var chain uuid.UUID
+	if err := db.QueryRow(ctx, `SELECT chain FROM audit_state`).Scan(&chain); err != nil {
+		return err
+	}
+	last, fits, err := b.CopySeals(ctx, chain, func(ctx context.Context, from int64, most int) ([]seals.Seal, error) {
+		return seals.List(ctx, db, chain, from, most)
+	})
+	if err != nil {
+		return fmt.Errorf("copy the seals of the logs: %w", err)
+	}
+	if !fits {
+		log().ErrorContext(ctx, "the logs were changed: their seals are not the ones that were stored")
+	}
+	_, err = db.Exec(ctx, `INSERT INTO audit_copies (copied_at, last_seal, differs) VALUES (now(), $1, $2)
+		ON CONFLICT (only_one) DO UPDATE SET copied_at = excluded.copied_at, last_seal = excluded.last_seal, differs = excluded.differs`, last, !fits)
 	return err
 }
 

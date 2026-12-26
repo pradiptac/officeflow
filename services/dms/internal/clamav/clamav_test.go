@@ -107,3 +107,32 @@ func TestFailureIsNeverClean(t *testing.T) {
 		t.Error("the end of the context was ignored")
 	}
 }
+
+func TestFreshSignatures(t *testing.T) {
+	day := 24 * time.Hour
+	for answer, fresh := range map[string]bool{
+		"ClamAV 1.5.5/28210/" + time.Now().Add(-day).UTC().Format(time.ANSIC):   true,
+		"ClamAV 1.5.5/28210/" + time.Now().Add(-4*day).UTC().Format(time.ANSIC): false,
+		"ClamAV 1.5.5":                   false,
+		"ClamAV 1.5.5/28210/yesterday":   false,
+		"ClamAV 1.5.5/28210/2026-12-14/": false,
+	} {
+		l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = bufio.NewReader(conn).ReadString(0)
+			_, _ = io.WriteString(conn, answer+"\x00")
+			_ = conn.Close()
+		}()
+		if err := (clamav.Scanner{Address: l.Addr().String()}).Fresh(t.Context(), 3*day); (err == nil) != fresh {
+			t.Errorf("%s: %v", answer, err)
+		}
+		_ = l.Close()
+	}
+}

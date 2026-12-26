@@ -1,3 +1,5 @@
+"use client"; // Otherwise React may send parts of the drawing later, inside a style="…" that our policy for content refuses.
+
 import { cn } from "@/lib/cn";
 
 const kinds: [string, RegExp][] = [

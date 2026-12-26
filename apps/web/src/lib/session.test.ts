@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getSession } from "./session";
 
 vi.mock("server-only", () => ({}));
-vi.mock("next/headers", () => ({}));
+vi.mock("next/headers", () => ({ headers: () => Promise.resolve(new Headers({ "x-forwarded-for": "203.0.113.7" })) }));
 
 const me = { user: { id: "1", email: "ada@acme.example", name: "Ada" }, tenant: { slug: "acme", name: "Acme" }, permissions: [] };
 let server: Server;
@@ -26,10 +26,10 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it("passes on host name and cookie, so the API can choose the tenant", async () => {
+it("passes on host name and cookie, so the API can choose the tenant, and the address, so it can count", async () => {
   answer = { status: 200, body: JSON.stringify(me) };
   expect(await getSession("acme.dms.example", "a=b")).toEqual({ state: "signed-in", me });
-  expect(received).toMatchObject({ host: "acme.dms.example", cookie: "a=b" });
+  expect(received).toMatchObject({ host: "acme.dms.example", cookie: "a=b", "x-forwarded-for": "203.0.113.7" });
 });
 
 it.each([

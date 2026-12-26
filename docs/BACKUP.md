@@ -31,7 +31,8 @@ What is copied, why and how safe it is: ADR-038. This page is for the people who
    */15 * * * *  cd /srv/dms && scripts/backup.sh note
    ```
 
-   The second line stores the list of destroyed documents. A document that was destroyed after the last list comes back with a restore.
+   The second line stores the list of destroyed documents, and copies of the seals of the logs under `audit/` (ADR-042). If the provider
+   can remove old objects by itself, `audit/` must be left out. A document that was destroyed after the last list comes back with a restore.
 
 ## Look after it
 - The page "Health" for operators says when the last backup was made, and warns after 27 hours; for the list after 70 minutes.

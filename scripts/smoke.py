@@ -4,13 +4,13 @@
 Usage: make smoke      (needs a running stack: make dev)
 Exit code is the number of failed checks. Stopped services are started again.
 """
-import csv, hashlib, hmac, html, io, json, os, re, socket, struct, subprocess, sys, time, uuid
+import concurrent.futures, csv, hashlib, hmac, html, io, json, os, re, socket, struct, subprocess, sys, time, uuid
 import urllib.error, urllib.parse, urllib.request
 
 import stack
-from stack import AUTH, HOST, MAIL, PASSWORD, ROOT, Browser, check, compose, enter, env, http, invitation, sql, tenantctl, wait
+from stack import AUTH, BASE, HOST, MAIL, PASSWORD, ROOT, Browser, check, check_logs, compose, enter, env, http, invitation, sql, tenantctl, wait
 
-SERVICES = {"api", "web", "proxy", "postgres", "valkey", "solr", "keycloak", "s3", "mail", "worker", "clamav", "reader", "platform", "platform-web", "provisioner"}
+SERVICES = {"api", "web", "proxy", "postgres", "valkey", "solr", "keycloak", "s3", "mail", "worker", "clamav", "freshclam", "reader", "platform", "platform-web", "provisioner"}
 
 # Runs in the web image, inside the private file network. Keys come from stdin.
 S3_CHECK = r"""
@@ -35,8 +35,8 @@ console.log(JSON.stringify({ own: await call(a, a), other: await call(a, b), wri
 print("## Services")
 running = {c["Service"]: c for c in map(json.loads, compose("ps", "--format", "json").splitlines())}
 check(set(running) == SERVICES, "all services run", SERVICES ^ set(running))
-check(all(c["Health"] == "healthy" for c in running.values()), "all services are healthy",
-      {k: c["Health"] for k, c in running.items() if c["Health"] != "healthy"})
+sick = {k: c["Health"] for k, c in running.items() if c["Health"] != "healthy" and k != "freshclam"}  # that one has no check
+check(not sick, "all services are healthy", sick)
 published = {(s, p["URL"]) for s, c in running.items() for p in c["Publishers"] or [] if p["PublishedPort"]}
 files = [json.loads(subprocess.run(["docker", "compose", "-p", f"dms-files-{t}", "ps", "--format", "json"], check=True, capture_output=True, text=True, cwd="/").stdout) for t in ("dev", "demo")]
 check(all(f["Health"] == "healthy" and not any(p["PublishedPort"] for p in f["Publishers"] or []) for f in files), "dev and demo have their own OpenCloud, which is not published", [f["State"] for f in files])
@@ -209,6 +209,22 @@ tenantctl("subscribe", NEW, PLAN["name"], "2020-01-31")
 check({"tenant_name": "Renamed & Co", "kind": "subscription_ended"}.items() <= next((x for x in olga.api("platform", "GET", "/platform/overview")[1]["notices"] if x["tenant_id"] == ordered.get("id")), {}).items(),
       "the overview tells that a subscription has ended")
 check(n.api(NEW, "GET", "/users")[0] == 200, "and nothing happens by itself")
+
+# Somebody with full access to the database rewrites history.
+ok, before = check_logs()
+check(ok and not re.search(r"Entries under a seal: 0,", before), "the logs fit to their seals", before)
+check(health["logs"]["sealed_at"] and not health["logs"]["changed"], "the page about health says so as well", health["logs"])
+victim = sql("SELECT l.id FROM audit_logs l WHERE l.occurred_at < now() - interval '3 minutes' ORDER BY l.occurred_at DESC LIMIT 1")
+tamper = lambda action: sql(f"BEGIN; SET LOCAL session_replication_role = replica; UPDATE audit_logs SET action = '{action}' WHERE id = '{victim}'; COMMIT")
+right = sql(f"SELECT action FROM audit_logs WHERE id = '{victim}'")
+tamper("tenant.suspended" if right != "tenant.suspended" else "tenant.activated")
+ok, said = check_logs()
+check(not ok and "its entries were changed, removed or added" in said, "a changed log entry is noticed", said)
+tamper(right)
+check(olga.api("platform", "GET", "/platform/health")[1]["logs"]["changed"], "and stays reported when somebody puts it back")
+tenantctl("log-accept", "Smoke test")
+ok, said = check_logs()
+check(ok and not olga.api("platform", "GET", "/platform/health")[1]["logs"]["changed"] and "log.accepted" in json.dumps(olga.api("platform", "GET", "/platform/events")[1]), "until somebody accepts it, which is logged", said)
 tenantctl("operator-remove", OPERATOR)
 check(olga.api("platform", "GET", "/platform/me")[0] == 401, "a removed operator is out at once")
 
@@ -738,6 +754,26 @@ check(got == "14|14", "every file is registered exactly once, and the destroyed 
 got = sql("SELECT count(*) FROM files f LEFT JOIN uploads u ON u.file_id = f.id WHERE u.id IS NULL")
 check(got == "0", "no file is registered without its upload", got)
 docker("stop", FILES)
+
+print("\n## Too many requests")
+
+
+def stranger(i):  # with a new invented address each time
+    r = urllib.request.Request(BASE + "/api/v1/me", headers={"Host": f"smoke-a.{HOST}", "X-Forwarded-For": f"203.0.113.{i % 250}"})
+    try:
+        with stack.OPENER.open(r, timeout=20) as answer:
+            return answer.status, None
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get("Retry-After")
+
+
+with concurrent.futures.ThreadPoolExecutor(16) as pool:
+    got = list(pool.map(stranger, range(600)))
+codes = {c for c, _ in got}
+check(codes == {401, 429} and all(wait.isdigit() for c, wait in got if c == 429), "a stranger who asks too often is refused, whatever address it claims", codes)
+check(a.me("smoke-a")[0] == 200, "people who are signed in notice nothing", a.code)
+time.sleep(3)
+check(stranger(0)[0] == 401, "a moment later the stranger may ask again")
 
 print("\n## Failures")
 for service, want, text in (("valkey", "degraded", "Running with limits"), ("postgres", "unavailable", "Temporarily unavailable")):

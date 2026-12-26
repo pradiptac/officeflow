@@ -22,6 +22,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/heartbeat"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/limit"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenants"
@@ -79,6 +80,7 @@ func run() error {
 	defer func() { stop(); <-checksDone }() // before the connection above is closed
 
 	people := operators.New(db, cfg.BaseURL, login.New(cfg.RealmsURL, cfg.Keys, cfg.BaseURL.Scheme == "https", log), log)
+	people.Limits = limit.New(cfg.Limits, "", log) // there are few operators, so each copy counts for itself
 	return httpapi.Serve(ctx, log, append([]*http.Server{
 		httpapi.NewServer(cfg.ListenAddr, httpapi.NewHandler(log, people.Guard, routes(monitor, people, customers))),
 		httpapi.NewServer(cfg.InternalAddr, health.Handler(monitor)),

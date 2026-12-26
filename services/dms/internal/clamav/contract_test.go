@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/clamav"
 )
@@ -47,6 +48,9 @@ func TestRealScanner(t *testing.T) {
 		t.Fatalf("version %q, %v", version, err)
 	}
 	if err := s.Check(t.Context()); err != nil {
+		t.Error(err)
+	}
+	if err := s.Fresh(t.Context(), 1000*24*time.Hour); err != nil { // the form of the date
 		t.Error(err)
 	}
 	deep := []byte("x")

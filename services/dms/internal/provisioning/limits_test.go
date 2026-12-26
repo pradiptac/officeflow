@@ -197,6 +197,10 @@ func TestAfterRestore(t *testing.T) {
 	db.Exec(t, `INSERT INTO sessions (id, tenant_id, user_id, token_hash, refresh_token, expires_at, next_check_at) VALUES ($1::uuid, $1::uuid, $1::uuid, sha256('x'), 'x', now() + interval '1 hour', now())`, id)
 	db.Exec(t, `INSERT INTO file_platforms (id, tenant_id, endpoint, space_id) VALUES ($1, $1, 'http://files', 's')`, id)
 	db.Exec(t, `INSERT INTO platform_programs (program, instance, status, services) VALUES ('api', 'old', 'ok', '{}')`)
+	var chain string
+	if err := db.Owner.QueryRow(`SELECT chain FROM audit_state`).Scan(&chain); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
 		if n, err := s.AfterRestore(t.Context(), nil); err != nil || n != 0 {
 			t.Fatal(n, err)
@@ -214,11 +218,31 @@ func TestAfterRestore(t *testing.T) {
 	if n := db.Count(t, `SELECT count(*) FROM platform_logs WHERE action = 'backup.restored'`); n != 2 {
 		t.Errorf("%d entries", n)
 	}
+	if n := db.Count(t, `SELECT count(*) FROM audit_state WHERE chain::text = $1`, chain); n != 0 {
+		t.Error("the copies of the seals would not fit")
+	}
 	// Nothing can be compared before OpenCloud runs again.
 	if n := db.Count(t, `SELECT count(*) FROM file_platforms WHERE check_due_at > now()`); n != 1 {
 		t.Error("the files are compared too early")
 	}
 	if n, err := s.CheckAll(t.Context()); err != nil || n != 1 || db.Count(t, `SELECT count(*) FROM file_platforms WHERE check_due_at <= now()`) != 1 {
 		t.Error(n, err)
+	}
+}
+
+func TestAcceptLog(t *testing.T) {
+	db, _, s := setup(t)
+	if n, err := s.AcceptLog(t.Context(), "nothing"); err != nil || n != 0 {
+		t.Error(n, err)
+	}
+	db.Exec(t, `INSERT INTO audit_findings (seal, problem, found) VALUES (1, 'entries', 'x')`)
+	if _, err := s.AcceptLog(t.Context(), " "); err == nil {
+		t.Error("accepted without a reason")
+	}
+	if n, err := s.AcceptLog(t.Context(), "A test"); err != nil || n != 1 {
+		t.Error(n, err)
+	}
+	if n := db.Count(t, `SELECT count(*) FROM platform_logs WHERE action = 'log.accepted' AND details->>'reason' = 'A test'`); n != 1 {
+		t.Errorf("%d entries", n)
 	}
 }

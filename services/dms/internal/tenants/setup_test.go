@@ -222,4 +222,23 @@ func TestHealth(t *testing.T) {
 			t.Errorf("%s: overview says %v", c.change, got)
 		}
 	}
+
+	// The seals of the logs. The list of destroyed documents is two hours old here, so copies are expected.
+	for _, c := range []struct {
+		change        string
+		changed, late bool
+	}{
+		{`UPDATE audit_state SET sealed_at = now()`, false, true}, // never copied
+		{`INSERT INTO audit_copies (last_seal, copied_at) VALUES (0, now() - interval '3 hours')`, false, false},
+		{`UPDATE audit_copies SET differs = true`, true, false},
+		{`UPDATE audit_copies SET differs = false, copied_at = now() - interval '4 hours'`, false, true},
+		{`UPDATE audit_copies SET copied_at = now()`, false, false},
+		{`UPDATE audit_state SET sealed_at = now() - interval '20 minutes'`, false, true},
+	} {
+		s.db.Exec(t, c.change)
+		l := b.want(200, "GET", "/health", "")["logs"].(map[string]any)
+		if l["changed"] != c.changed || l["late"] != c.late || l["sealed_at"] == nil {
+			t.Errorf("%s: %v", c.change, l)
+		}
+	}
 }

@@ -1928,6 +1928,69 @@
      "legendFormat": "refused"
     }
    ]
+  },
+  {
+   "id": 34,
+   "type": "timeseries",
+   "title": "Requests over the limit",
+   "description": "Refused because there were too many. address: without a login, guess: with unknown sessions, person: one login, tenant: one organization together.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "dms"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 82,
+    "w": 24,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "cpm",
+     "min": 0,
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": 60000
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "text",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "dms"
+     },
+     "expr": "sum by (who) (rate(dms_requests_refused_total[$__rate_interval])) * 60",
+     "legendFormat": "{{who}}"
+    }
+   ]
   }
  ]
 }

@@ -41,7 +41,7 @@ export async function sendFile(file: File, key: string, target: Target, report: 
   return upload.data.id;
 }
 
-const mayWorkLater = new Set(["INTERNAL_ERROR", "STORAGE_UNAVAILABLE", "UPLOAD_INTERRUPTED", "TOO_MANY_UPLOADS", "NOT_LOGGED_IN", "IDENTITY_UNAVAILABLE", "QUOTA_EXCEEDED"]);
+const mayWorkLater = new Set(["INTERNAL_ERROR", "STORAGE_UNAVAILABLE", "UPLOAD_INTERRUPTED", "TOO_MANY_UPLOADS", "TOO_MANY_REQUESTS", "NOT_LOGGED_IN", "IDENTITY_UNAVAILABLE", "QUOTA_EXCEEDED"]);
 
 /** Waits until the server has checked and stored a file. */
 export async function follow(id: string, report: Report, stopped: () => boolean, pause = wait): Promise<void> {

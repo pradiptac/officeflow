@@ -42,10 +42,11 @@ export type Measures = { requests: number; failed: number; slow: number; refused
 export type Program = { name: string; instance: string; status: "ok" | "degraded" | "unavailable" | "silent"; services: Record<string, boolean>; seen_at: string | null; measures: Measures };
 export type Trouble = { tenant_id: string; tenant_name: string; kind: string; count: number; since: string };
 export type Backups = { begun_at: string | null; ended_at: string | null; files: number; bytes: number; late: boolean; noted_at: string | null; note_late: boolean };
+export type Logs = { sealed_at: string; checked_at: string | null; copied_at: string | null; changed: boolean; late: boolean };
 export type Warning = { kind: string; program: string; facts: { count?: number; requests?: number; percent?: number; services?: string[] }; since: string };
 export type Queue = { name: string; waiting: number; oldest: string | null };
 export type Emails = { people: number; last_at: string | null; watching: boolean };
-export type Health = { programs: Program[]; problems: Trouble[]; problems_total: number; backups: Backups; warnings: Warning[]; queues: Queue[]; emails: Emails };
+export type Health = { programs: Program[]; problems: Trouble[]; problems_total: number; backups: Backups; logs: Logs; warnings: Warning[]; queues: Queue[]; emails: Emails };
 
 export type PlatformEvent = {
   id: string;
@@ -93,6 +94,7 @@ export const actions: Record<string, string> = {
   "plan.changed": "changed a plan",
   "usage.exported": "exported the use of a month",
   "backup.restored": "restored the platform from a backup",
+  "log.accepted": "looked into a log that did not fit to its seals",
 };
 
 export function actor(e: Pick<PlatformEvent, "actor_kind" | "actor_name">): string {
@@ -202,7 +204,7 @@ export const programs: Record<string, { name: string; what: string }> = {
 export const programStates: Record<Program["status"], string> = { ok: "Works", degraded: "Works in part", unavailable: "Does not work", silent: "No sign of life" };
 
 const services: Record<string, string> = {
-  postgres: "database", valkey: "cache", staging: "place for uploads", solr: "search", clamav: "virus scanner", mail: "mail server", reader: "text reader", keycloak: "sign-in service", alerts: "search for problems",
+  postgres: "database", valkey: "cache", staging: "place for uploads", solr: "search", clamav: "virus scanner", signatures: "new virus signatures", mail: "mail server", reader: "text reader", keycloak: "sign-in service", alerts: "search for problems",
 };
 
 /** What a program cannot reach, in words. */
@@ -235,6 +237,8 @@ export const warnings: Record<string, ((w: Warning) => string) | null> = {
   disk_full: (w) => `The disk is almost full: ${number(w.facts.percent)} % of it is used`,
   backup_late: null,
   list_late: null,
+  log_changed: () => "Somebody has changed a log afterwards. What to do now: “When the logs do not fit” in docs/SECURITY.md.",
+  log_late: () => "New entries of the logs are not protected against changes at the moment.",
   failed_logins: (w) => `Many logins fail: ${number(w.facts.count)} in five minutes. Perhaps somebody tries out passwords.`,
   refused_links: (w) => `Many requests with wrong links, passwords or codes: ${number(w.facts.count)} in five minutes. Perhaps somebody tries them out.`,
 };

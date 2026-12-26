@@ -2,11 +2,14 @@ package provisioning
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/destruction"
+	"github.com/pradiptac/officeflow/services/dms/internal/seals"
 )
 
 // AfterRestore brings a platform in order that was restored from a backup, before anybody can
@@ -22,6 +25,10 @@ func (s *Service) AfterRestore(ctx context.Context, destroyed []destruction.Dest
 		}
 		// The programs of the old server will not give signs of life again.
 		if _, err := tx.Exec(ctx, `DELETE FROM platform_programs`); err != nil {
+			return err
+		}
+		// The copies of the seals outside of this server have later ones than the backup.
+		if err := seals.NewChain(ctx, tx); err != nil {
 			return err
 		}
 		// Files can only be compared when everything runs again; CheckAll is for that moment.
@@ -52,4 +59,19 @@ func (s *Service) AfterRestore(ctx context.Context, destroyed []destruction.Dest
 	return again, pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		return s.record(ctx, tx, uuid.UUID{}, "backup.restored", map[string]any{"destroyed_again": again})
 	})
+}
+
+// AcceptLog notes that an operator knows about everything that does not fit in the logs. Without
+// this the warning would never end, because nobody can repair a log.
+func (s *Service) AcceptLog(ctx context.Context, reason string) (found int64, err error) {
+	if reason = strings.TrimSpace(reason); reason == "" || len(reason) > 500 {
+		return 0, errors.New("say in up to 500 characters what has happened")
+	}
+	err = pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		if found, err = seals.Accept(ctx, tx); err != nil || found == 0 {
+			return err
+		}
+		return s.record(ctx, tx, uuid.UUID{}, "log.accepted", map[string]any{"findings": found, "reason": reason})
+	})
+	return found, err
 }

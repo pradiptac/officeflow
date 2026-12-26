@@ -16,16 +16,18 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/login/logintest"
 	"github.com/pradiptac/officeflow/services/dms/internal/operators"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/limit"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/testdb"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenants"
 )
 
 type system struct {
-	t   *testing.T
-	db  testdb.DB
-	kc  *logintest.Keycloak
-	api http.Handler
+	t      *testing.T
+	db     testdb.DB
+	kc     *logintest.Keycloak
+	api    http.Handler
+	people *operators.Service
 }
 
 func start(t *testing.T) *system {
@@ -37,6 +39,7 @@ func start(t *testing.T) *system {
 	base, _ := url.Parse("https://dms.example")
 	db, log := s.db.As(t, "dms_platform", 5), slog.New(slog.DiscardHandler)
 	people := operators.New(db, base, login.New(s.kc.URL+"/realms", keys, true, log), log)
+	s.people = people
 	s.api = httpapi.NewHandler(log, people.Guard, append(people.Routes(), tenants.New(db, base).Routes()...))
 	return s
 }
@@ -337,4 +340,19 @@ func TestLists(t *testing.T) {
 	}
 	b.want(400, "GET", "/events?tenant=acme", "")
 	b.want(400, "GET", "/events?cursor=eA", "")
+}
+
+func TestTooManyRequests(t *testing.T) {
+	s := start(t)
+	s.operator()
+	b := s.browser()
+	b.login("olga")
+	s.people.Limits = limit.New(limit.Rates{Address: limit.Rate{PerMinute: 1, Burst: 2}, Person: limit.Rate{PerMinute: 1, Burst: 4}, Tenant: limit.Rate{PerMinute: 1, Burst: 1}}, "", slog.New(slog.DiscardHandler))
+	stranger := s.browser()
+	for _, want := range []int{401, 401, 429} {
+		stranger.want(want, "GET", "/me", "")
+	}
+	for _, want := range []int{200, 200, 200, 200, 429} { // strangers do not use up what operators may do
+		b.want(want, "GET", "/me", "")
+	}
 }

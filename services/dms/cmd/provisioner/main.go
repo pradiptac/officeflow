@@ -23,6 +23,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platformlog"
 	"github.com/pradiptac/officeflow/services/dms/internal/provisioning"
+	"github.com/pradiptac/officeflow/services/dms/internal/seals"
 )
 
 func main() {
@@ -62,6 +63,7 @@ func run() error {
 		heartbeat.Run(ctx, in, "provisioner", monitor, heartbeat.Interval, log)
 	})
 	all.Go(func() { setup.Run(ctx) })
+	all.Go(func() { (&seals.Keeper{DB: db, Key: cfg.AuditKeys.Seals(), Log: log}).Run(ctx) })
 	defer all.Wait()
 	defer stop()
 	return httpapi.Serve(ctx, log, httpapi.NewServer(cfg.InternalAddr, health.Handler(monitor)))

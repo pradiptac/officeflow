@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/limit"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/mailer"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 	"github.com/pradiptac/officeflow/services/dms/internal/staging"
@@ -28,6 +29,7 @@ type API struct {
 	MaxUpload int64 // bytes
 	Login
 	Metrics Metrics
+	Limits  limit.Rates
 }
 
 // Metrics is where a monitoring system can ask for numbers. Without a token nobody can.
@@ -60,6 +62,7 @@ func LoadAPI() (API, error) {
 		Login:        r.login(),
 		LogLevel:     r.logLevel(),
 		Metrics:      r.metrics(),
+		Limits:       r.limits(),
 	}
 	r.encryptedStaging(c.RealmsURL, c.Staging)
 	return c, errors.Join(r.errs...)
@@ -73,6 +76,7 @@ type Worker struct {
 	RealmsURL    string
 	SolrURL      string // with the account that can write
 	Scanner      string // host and port of ClamAV
+	Signatures   int    // days after which those of ClamAV are too old; 0: never
 	Parallel     int    // uploads at the same time
 	ReaderURL    string // Tika, which reads the text in files
 	Readers      int    // files that are read at the same time
@@ -105,6 +109,9 @@ func LoadWorker() (Worker, error) {
 		Metrics:      r.metrics(),
 	}
 	c.Mail = r.mail(c.BaseURL)
+	if r.value("DMS_SIGNATURES_DAYS") != "0" {
+		c.Signatures = r.number("DMS_SIGNATURES_DAYS", 3, 365)
+	}
 	if r.value("DMS_BACKUP_DAYS") != "" {
 		c.BackupDays = new(r.number("DMS_BACKUP_DAYS", 0, 3650))
 	}
@@ -121,6 +128,7 @@ type Platform struct {
 	Login               // with keys of its own
 	Mail         Mail   // for emails to operators
 	Metrics      Metrics
+	Limits       limit.Rates
 	LoginEvents  string // where Keycloak counts logins; empty: nobody watches failed ones
 }
 
@@ -134,6 +142,7 @@ func LoadPlatform() (Platform, error) {
 		DatabaseURL:  r.url("DMS_PLATFORM_DATABASE_URL", "postgres", "postgresql"),
 		Login:        r.addresses(),
 		Metrics:      r.metrics(),
+		Limits:       r.limits(),
 	}
 	c.Keys, c.Mail = r.platformKeys(), r.mail(c.BaseURL)
 	if r.value("DMS_KEYCLOAK_METRICS_URL") != "" {
@@ -184,6 +193,7 @@ type Tenantctl struct {
 	FileKeys       *secret.Keys
 	DestroyKeys    *secret.Keys
 	PlatformKeys   *secret.Keys // for the login of operators
+	AuditKeys      *secret.Keys // for the seals of the logs; no program that writes logs has them
 	KeycloakClient string
 	KeycloakSecret string
 	SMTP           map[string]string // in the format of Keycloak
@@ -198,6 +208,7 @@ func LoadTenantctl() (Tenantctl, error) {
 		FileKeys:       r.fileKeys(),
 		DestroyKeys:    r.destroyKeys(),
 		PlatformKeys:   r.platformKeys(),
+		AuditKeys:      r.keysOfTheirOwn("DMS_AUDIT_SECRET", "DMS_PLATFORM_SECRET", "DMS_FILES_SECRET", "DMS_SECRET", "DMS_DESTRUCTION_SECRET"),
 		KeycloakClient: r.required("DMS_KEYCLOAK_CLIENT"),
 		KeycloakSecret: r.required("DMS_KEYCLOAK_SECRET"),
 	}
@@ -331,6 +342,16 @@ func (r *reader) metrics() Metrics {
 		r.fail("DMS_METRICS_TOKEN must have at least 32 characters")
 	}
 	return m
+}
+
+// limits reads how many requests are allowed in a minute. After a pause a few more are allowed at
+// once, because a page asks many things together.
+func (r *reader) limits() limit.Rates {
+	rate := func(name string, perMinute, seconds int) limit.Rate {
+		n := r.number(name, perMinute, 1_000_000)
+		return limit.Rate{PerMinute: n, Burst: max(n*seconds/60, 1)}
+	}
+	return limit.Rates{Address: rate("DMS_LIMIT_ADDRESS", 600, 20), Person: rate("DMS_LIMIT_PERSON", 1200, 15), Tenant: rate("DMS_LIMIT_TENANT", 12000, 10)}
 }
 
 func (r *reader) login() Login {

@@ -175,6 +175,16 @@ func find(ctx context.Context, tx pgx.Tx) ([]finding, error) {
 	if backups.NoteLate {
 		all = append(all, finding{kind: "list_late"})
 	}
+	logs, err := tenants.SealedLogs(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if logs.Changed {
+		all = append(all, finding{kind: "log_changed"})
+	}
+	if logs.Late {
+		all = append(all, finding{kind: "log_late"})
+	}
 	rows, err := tx.Query(ctx, `SELECT tenant_id, kind, count FROM platform_problems`)
 	if err != nil {
 		return nil, err

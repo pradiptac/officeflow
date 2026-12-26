@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -13,8 +12,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/valkey-io/valkey-go"
 
 	"github.com/pradiptac/officeflow/services/dms/internal/auditlog"
 	"github.com/pradiptac/officeflow/services/dms/internal/destruction"
@@ -29,6 +26,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/health"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/heartbeat"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/limit"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/retention"
@@ -77,12 +75,12 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("DMS_SOLR_URL: %w", err)
 	}
-	vk := &valkeyCheck{url: cfg.ValkeyURL}
-	defer vk.close()
+	limits := limit.New(cfg.Limits, cfg.ValkeyURL, log)
+	defer limits.Close()
 
 	monitor := health.NewMonitor(log, checkTimeout,
 		health.Check{Name: "postgres", Required: true, Run: db.Ping},
-		health.Check{Name: "valkey", Run: vk.run},
+		health.Check{Name: "valkey", Run: limits.Check},
 		health.Check{Name: "staging", Run: area.Check},
 		health.Check{Name: "solr", Run: index.Check},
 	)
@@ -103,6 +101,7 @@ func run() error {
 	docs := slices.Concat(documents.New(db, uploads, pictures).Routes(), templates.New(db).Routes(), tags.New(db).Routes(), workflows.New(db).Routes(), notifications.New(db).Routes(), retention.New(db).Routes(), destruction.New(db).Routes(), auditlog.New(db, auditlog.Most, auditlog.PerRound).Routes(),
 		search.New(db, index, cfg.Keys, log).Routes(), links.New(db, uploads, pictures, cfg.BaseURL, cfg.FileKeys).Routes())
 	users := identity.New(db, tenancy.NewDirectory(db, cfg.BaseURL), cfg.BaseURL, cfg.RealmsURL, cfg.Keys, log)
+	users.Limits = limits
 	return httpapi.Serve(ctx, log, append([]*http.Server{
 		httpapi.NewServer(cfg.ListenAddr, httpapi.NewHandler(log, users.Guard, routes(monitor, users, org, uploads, docs))),
 		httpapi.NewServer(cfg.InternalAddr, health.Handler(monitor)),
@@ -119,31 +118,4 @@ func routes(m *health.Monitor, users *identity.Service, org *organization.Servic
 			return nil
 		},
 	})
-}
-
-// valkeyCheck connects on first use, because the client refuses to start while the server is down.
-type valkeyCheck struct {
-	url    string
-	client valkey.Client
-}
-
-func (v *valkeyCheck) run(ctx context.Context) error {
-	if v.client == nil {
-		opt, err := valkey.ParseURL(v.url)
-		if err != nil {
-			return errors.New("valkey settings are not valid")
-		}
-		opt.Dialer.Timeout = checkTimeout
-		if v.client, err = valkey.NewClient(opt); err != nil {
-			v.client = nil
-			return err
-		}
-	}
-	return v.client.Do(ctx, v.client.B().Ping().Build()).Error()
-}
-
-func (v *valkeyCheck) close() {
-	if v.client != nil {
-		v.client.Close()
-	}
 }

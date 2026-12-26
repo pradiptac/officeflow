@@ -8,19 +8,20 @@ import type { Page } from "./types";
 
 /**
  * Asks the DMS API: a GET request, or with a body a POST request. The API decides by host name and cookie, so both
- * are passed on. fetch() cannot be used: it does not allow a different host name.
+ * are passed on, and from where the request came, because the API counts them. fetch() cannot be used: it does not allow a different host name.
  */
-export function get(path: string, host: string, cookie: string, body?: string): Promise<{ status: number; body: string }> {
+export async function get(path: string, host: string, cookie: string, body?: string): Promise<{ status: number; body: string }> {
   const base = process.env.DMS_API_URL;
   if (!base) {
     throw new Error("DMS_API_URL is not set");
   }
   const url = new URL(path, base);
+  const from = await origin();
   return new Promise((resolve, reject) => {
     const send = url.protocol === "https:" ? secureRequest : request;
     // Longer than the 5 seconds the API waits for Keycloak.
     const type = body === undefined ? {} : { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) };
-    send(url, { method: body === undefined ? "GET" : "POST", headers: { host, cookie, ...type }, signal: AbortSignal.timeout(8000) }, (response) => {
+    send(url, { method: body === undefined ? "GET" : "POST", headers: { host, cookie, ...from, ...type }, signal: AbortSignal.timeout(8000) }, (response) => {
       let answer = "";
       response.setEncoding("utf8");
       response.on("data", (part: string) => (answer += part));
@@ -30,6 +31,12 @@ export function get(path: string, host: string, cookie: string, body?: string): 
       .on("error", reject)
       .end(body);
   });
+}
+
+/** The address of the browser, as the reverse proxy has seen it. */
+export async function origin(): Promise<Record<string, string>> {
+  const from = (await headers()).get("x-forwarded-for");
+  return from ? { "X-Forwarded-For": from } : {};
 }
 
 /** Loads data for a page. Everything but success ends the page in the fitting way. */

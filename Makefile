@@ -12,7 +12,7 @@ IN_REPO := docker run --rm -v "$(CURDIR):/repo:ro" -w /repo
 WITH_DOCKER := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
 
 .PHONY: help dev storage tenants stop reset smoke contract e2e drill monitoring monitoring-stop test-monitoring check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
-	vulnerabilities vulnerabilities-api vulnerabilities-web secrets scan-images licences
+	vulnerabilities vulnerabilities-api vulnerabilities-web secrets scan-images licences sbom
 
 help: ## Show this list
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-18s %s\n", $$1, $$2}'
@@ -122,6 +122,13 @@ scan-images: ## Known vulnerabilities in our images; needs built images
 	@for image in dms:dev dms-backup:dev dms-web:dev dms-reader:dev "--pkg-types os dms-opencloud:9.1.2"; do \
 	  $(WITH_DOCKER) -v dms-trivy:/root/.cache/trivy $(TRIVY_ARGS) $(TRIVY) image --scanners vuln \
 	    --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress $$image || exit 1; done
+
+sbom: ## Lists of everything in our images, as CycloneDX in .build/sbom; needs built images
+	@mkdir -p $(OUT)/sbom
+	@for image in dms dms-backup dms-web dms-reader dms-opencloud; do \
+	  tag=dev; [ $$image != dms-opencloud ] || tag=9.1.2; \
+	  $(WITH_DOCKER) $(SYFT) scan docker:$$image:$$tag -q -o cyclonedx-json > $(OUT)/sbom/$$image.cdx.json || exit 1; \
+	  echo "$(OUT)/sbom/$$image.cdx.json"; done
 
 licences: ## Licences of everything we ship (ADR-012); needs built images
 	@mkdir -p $(OUT)

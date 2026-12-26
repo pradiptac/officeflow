@@ -920,7 +920,7 @@ problems and notices. One way for alerts is easier to trust than two.
 - Keycloak's own numbers name the realms, so the short names of organizations. They are only in the internal networks.
 - All operators get all emails. A choice for each of them, or a number to call, can follow.
 
-## ADR-040: Design of the website — Proposed (2026-12-26)
+## ADR-040: Design of the website — Accepted (owner, 2026-12-26)
 **Decision.** The owner asked for a design based on ReUI, shadcn/ui and React Bits.
 - *Tailwind CSS and the colour names of shadcn/ui.* The building blocks are our own files in `apps/web/src/components/ui`, with the styles of
   shadcn/ui and ReUI. Both have the MIT licence; their texts are in `LICENCES.md` there. No page writes its own button, field or list.
@@ -938,3 +938,46 @@ problems and notices. One way for alerts is easier to trust than two.
 - The font Geist (SIL Open Font License) is served by the website itself, so no page asks Google or anybody else.
 - The browsers must know `popover` and `light-dark()`: Chrome and Edge 123, Firefox 125, Safari 17.5, all from spring 2024 or later.
 - The sign-in page of Keycloak and the emails do not have the new design yet.
+
+## ADR-041: Limits for requests — Proposed (2026-12-26)
+**Decision.**
+- *Who sends too many requests has to wait.* The answer is 429 with the seconds to wait. Three things are counted: a person's session
+  (1,200 a minute, 300 at once), all people of an organization together (12,000 a minute, 2,000 at once), and requests without a valid session
+  by their address (600 a minute, 200 at once). The settings are `DMS_LIMIT_PERSON`, `DMS_LIMIT_TENANT` and `DMS_LIMIT_ADDRESS`, per minute.
+- *Who is signed in does not wait because of strangers* at the same address, such as an office. Only signing in and external links share the count of the address.
+- *Requests with an unknown session count in a second bucket* of the same size, so that trying out sessions does not work and is no way around the first.
+- *The counts are in Valkey*, so all copies of the API share them. If Valkey is away, each copy counts for itself. Nobody is locked out,
+  and nobody gets in without limits.
+- *The address is the last one in `X-Forwarded-For`*, which our proxy writes. What a visitor invents there is not used. IPv6 counts by network (/64).
+- *Passwords, codes and invitations keep their own, much stricter limits.* This is only about the number of requests.
+- *ClamAV gets new signatures* from a program of its own, `freshclam`, every two hours. It is in no network with other programs. The page “Health”
+  and the emails warn when the signatures are older than three days (`DMS_SIGNATURES_DAYS`).
+- *Every version comes with a list of its parts* (SBOM, format CycloneDX): `make sbom`, kept by CI for 90 days.
+**Why.** The limits are far above what a person does with our pages, and low enough that one organization cannot use up everything.
+**Consequence.**
+- The limits were chosen without real traffic. The chart “Requests over the limit” shows whether they are too low; load tests follow in part D.
+- Somebody inside an office can keep others there from signing in for as long as they go on. People who are signed in go on working.
+- An attack from many addresses must be stopped in front of the DMS, by the provider or a service for this.
+- If there is another proxy in front of Caddy, Caddy must be told to trust it. Otherwise all strangers together count as one (part E).
+- `freshclam` needs the internet: `database.clamav.net`. Development works without it, so there is no warning there.
+
+## ADR-042: Seals for the logs — Proposed (2026-12-26)
+**Decision.**
+- *All new entries of the logs get a seal every minute*: one signature over the entries of all organizations and of the platform, and over the
+  seal before. Whoever changes, removes or adds an old entry breaks the seal, also with full access to the database.
+- *The key is made from a secret of its own*, `DMS_AUDIT_SECRET`. Only the provisioner and `tenantctl` have it, and neither accepts requests.
+- *Everything is checked once a day*, a few seconds of every minute. A change is told to the operators at once by email and on the page
+  “Health”. It stays there until an operator accepts it with a reason, which is logged itself.
+- *Copies of the seals go to the place of the backups* every 15 minutes, with the list of destroyed documents. So even somebody who has the
+  key cannot make all seals again without being noticed. The copies hold only times, numbers and hashes, and are never removed.
+- *After a restore a new chain begins*, because entries from after the backup are missing. The copies of the old chain stay.
+**Why.** The database already forbids the programs to change entries (M2). This is for somebody who has more: the owner of the database, a stolen
+password, a manipulated backup. One chain is enough for all organizations, and shows also when a whole organization disappears from the logs.
+**Consequence.**
+- It does not prevent changes, it shows them. What was there before can be found in the backups.
+- The last minute has no seal yet, and the last 15 minutes no copy.
+- Entries from before this version get their seal at the update. Changes from before cannot be found.
+- Somebody who takes over the server completely can write wrong new entries, but not change old ones unnoticed.
+- Log entries can never be deleted, also not those of an organization that is gone. If the law or a contract asks for it, this needs a decision and code of its own.
+- Changing `DMS_AUDIT_SECRET` breaks all old seals at the moment. A way to change secrets follows in the second half of part C.
+- The bucket must not remove what is under `audit/` after some time.

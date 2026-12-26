@@ -1,6 +1,6 @@
 # Status
 
-**Current milestone:** M11, hardening and production release (`docs/milestones/M11-hardening.md`), in five parts: A, backup and restore, and B, monitoring and alerts, are done; C, protection against misuse, follows
+**Current milestone:** M11, hardening and production release (`docs/milestones/M11-hardening.md`), in five parts: A, backup and restore, and B, monitoring and alerts, are done; C, protection against misuse, is done to the first half
 **Completed:** M0, technical proof; M1, developer environment (`docs/milestones/M01-developer-environment.md`);
 M2, login, tenants and organization (`docs/milestones/M02-login-tenants-organization.md`);
 M3, storing files through OpenCloud (`docs/milestones/M03-file-storage.md`);
@@ -199,16 +199,24 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 - What to do about each alert: `docs/MONITORING.md`. `make test-monitoring` tests it on the running stack, also in CI.
 
 ## Done between part B and part C: new design of the website
-- Asked for by the owner, on the base of ReUI, shadcn/ui and React Bits (ADR-040, proposed). No page, address or right has changed.
+- Asked for by the owner, on the base of ReUI, shadcn/ui and React Bits (ADR-040). No page, address or right has changed.
 - Building blocks in `apps/web/src/components/ui`, colours in `src/app/globals.css`; `components/ui.module.css` has only what no library has, such as the plan of a workflow.
 - One frame for tenants and operators (`components/frame.tsx`): navigation on the left (`components/navigation.ts`), search, messages, menu with colours and signing out.
 - New: contents beside a document, shortcuts on the start page, sign-in page, types of files, dark mode to choose.
+
+## Done in M11, part C, first half
+- Limits for requests (ADR-041): `internal/platform/limit`, called by both Guards; `DMS_LIMIT_ADDRESS`, `_PERSON`, `_TENANT`. The website passes on the address of the visitor.
+- Seals for the logs (ADR-042): `internal/seals`, run by the provisioner; copies by `scripts/backup.sh note`; `tenantctl log-check` and `log-accept`.
+- New program `freshclam` with the network and volume `signatures`; the worker warns about old signatures. `make sbom`.
+- **Servers from before need `DMS_AUDIT_SECRET`** for the provisioner and `tenantctl` (in development `make dev` makes it). Every backup has it, so make one after the update.
+- `make smoke` changes a log entry and sends too many requests; `make drill` checks the logs after the restore.
 
 ## Blockers
 - The owner must confirm the goals in `docs/BACKUP.md` and set up a watcher outside (`docs/MONITORING.md`) before production use.
 
 ## Next smallest task
-M11 part C, protection against misuse (approved). The owner also decides on ADR-040, the design of the website.
+M11 part C, second half: encrypted connections between the services, changing secrets, a separate address for the administration of Keycloak,
+and a paper for the penetration test.
 
 ## Environment notes
 - `README.md` explains setup and daily work.

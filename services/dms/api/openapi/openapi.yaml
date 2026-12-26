@@ -1,13 +1,16 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.23.0
+  version: 0.24.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
     The host name selects the tenant: https://acme.dms.example. An unknown or suspended
     tenant gives 404 TENANT_NOT_FOUND. Requests that change something are refused with
     403 CROSS_ORIGIN if a browser sends them from another website.
+
+    Every request can be refused with 429 TOO_MANY_REQUESTS and Retry-After in seconds. It counts
+    per session, for all people of a tenant together, and per address if there is no valid session.
 servers:
   - url: https://{tenant}.dms.example
     variables: { tenant: { default: acme } }

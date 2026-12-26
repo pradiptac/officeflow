@@ -1,11 +1,14 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS, administration of the platform
-  version: 0.4.0
+  version: 0.5.0
   description: |
     For the people who run the platform, not for tenants. A program of its own answers here,
     under an address of its own: https://platform.dms.example. Under every other host name
     all of this gives 404. A test compares this file with the code.
+
+    Every request can be refused with 429 TOO_MANY_REQUESTS and Retry-After in seconds. It counts
+    per session, and per address if there is no valid session.
 servers:
   - url: https://platform.dms.example
 security:
@@ -437,7 +440,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [programs, problems, problems_total, backups, warnings, queues, emails]
+                required: [programs, problems, problems_total, backups, logs, warnings, queues, emails]
                 properties:
                   programs:
                     type: array
@@ -485,6 +488,16 @@ paths:
                       late: { type: boolean, description: There is none that is less than about a day old }
                       noted_at: { type: [string, "null"], format: date-time, description: When the list of destroyed documents was stored last outside of the server }
                       note_late: { type: boolean, description: That is more than about an hour ago }
+                  logs:
+                    type: object
+                    description: Whether the logs of all organizations and of the platform still are as they were written
+                    required: [sealed_at, checked_at, copied_at, changed, late]
+                    properties:
+                      sealed_at: { type: string, format: date-time, description: Entries until then are under a seal }
+                      checked_at: { type: [string, "null"], format: date-time, description: When all of them were compared with their seals last }
+                      copied_at: { type: [string, "null"], format: date-time, description: When the seals were stored last outside of the server }
+                      changed: { type: boolean, description: "Something does not fit. It stays until tenantctl log-accept" }
+                      late: { type: boolean, description: One of these steps does not go on }
                   warnings:
                     type: array
                     description: What is wrong with the platform itself. Operators get an email about it when it stays for two minutes
@@ -629,7 +642,7 @@ components:
             admin_email: { type: string, description: As it was entered for the first administrator }
     WarningKind:
       type: string
-      enum: [program_silent, program_degraded, many_errors, slow, disk_full, backup_late, list_late, failed_logins, refused_links]
+      enum: [program_silent, program_degraded, many_errors, slow, disk_full, backup_late, list_late, log_changed, log_late, failed_logins, refused_links]
     Queue:
       type: string
       enum: [uploads, texts, pages, search, emails, timers, destruction, setups, tasks, tasks_overdue]
@@ -687,6 +700,7 @@ components:
         - plan.changed
         - usage.exported
         - backup.restored
+        - log.accepted
     PlatformEvent:
       type: object
       required: [id, occurred_at, actor_kind, actor_name, action, tenant_id, tenant_name, about, outcome, details]

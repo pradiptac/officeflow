@@ -18,6 +18,7 @@ import (
 
 	"github.com/pradiptac/officeflow/services/dms/internal/login"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/limit"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/platformlog"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
@@ -44,12 +45,14 @@ type Service struct {
 	host  string
 	login *login.Client
 	log   *slog.Logger
+
+	Limits *limit.Limiter // nil: everybody can send as much as they like
 }
 
 // New returns the service. The database role must be dms_platform.
 func New(db *postgres.DB, base *url.URL, client *login.Client, log *slog.Logger) *Service {
 	place := login.Place{Realm: Name, Name: "the platform", URL: func(path string) string { return tenancy.URL(base, Name, path) }}
-	return &Service{db, place, Name + "." + base.Host, client, log}
+	return &Service{db: db, place: place, host: Name + "." + base.Host, login: client, log: log}
 }
 
 // Routes returns the endpoints of this package.
@@ -76,17 +79,32 @@ var (
 // Guard finds out who is logged in before a handler runs. For this program, access "Tenant"
 // means the address of the platform without a login. Under every other host name there is nothing.
 func (s *Service) Guard(access httpapi.Access, next httpapi.Handler) httpapi.Handler {
-	if access == httpapi.Public {
-		return next
-	}
 	return func(w http.ResponseWriter, r *http.Request) error {
+		session, known := s.login.Session(r)
+		if access != httpapi.Session || !known {
+			if err := s.Limits.Stranger(w, r); err != nil {
+				return err
+			}
+		}
+		if access == httpapi.Public {
+			return next(w, r)
+		}
 		if r.Host != s.host {
 			return httpapi.ErrNotFound
 		}
 		if access == httpapi.Tenant {
 			return next(w, r)
 		}
-		operator, err := s.authenticate(r)
+		if !known {
+			return errNotLoggedIn
+		}
+		if err := s.Limits.Session(w, r, Name, session); err != nil {
+			return err
+		}
+		operator, err := s.authenticate(r.Context(), session)
+		if errors.Is(err, errNotLoggedIn) {
+			s.Limits.Unknown(r)
+		}
 		if err != nil {
 			return err
 		}
@@ -94,12 +112,7 @@ func (s *Service) Guard(access httpapi.Access, next httpapi.Handler) httpapi.Han
 	}
 }
 
-func (s *Service) authenticate(r *http.Request) (o Operator, err error) {
-	ctx := r.Context()
-	token, ok := s.login.Session(r)
-	if !ok {
-		return o, errNotLoggedIn
-	}
+func (s *Service) authenticate(ctx context.Context, token []byte) (o Operator, err error) {
 	var stale bool
 	var refresh []byte // set if this request has to ask Keycloak
 	err = s.db.InPlatform(ctx, func(tx pgx.Tx) error {

@@ -112,6 +112,7 @@ services:
       DMS_WORKER_DATABASE_URL: postgres://dms_worker:${DMS_WORKER_PASSWORD:?run make dev}@postgres:5432/dms?sslmode=disable
       DMS_INTERNAL_ADDR: 127.0.0.1:8081 # clamav and the reader have no business there
       DMS_CLAMAV_ADDR: clamav:3310
+      DMS_SIGNATURES_DAYS: ${DMS_SIGNATURES_DAYS:-0} # development works without the internet; leave it out in production
       DMS_READER_URL: http://reader:9998
       DMS_SOLR_URL: http://dms_index:${SOLR_INDEX_PASSWORD:?run make dev}@solr:8983/solr
     networks: [data, files, scan, reader, mail, monitoring]
@@ -119,15 +120,27 @@ services:
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck: { test: [CMD, /worker, healthcheck], interval: 5s, timeout: 3s, retries: 12 }
 
-  # The signatures are those in the image. In production they must be updated every day.
+  # Begins with the signatures in the image; freshclam brings new ones.
   clamav:
     <<: *hardened
     image: clamav/clamav:stable@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
     user: clamav
     entrypoint: [clamd, --config-file=/etc/clamd.conf]
     networks: [scan]
-    volumes: ["./deployments/clamav/clamd.conf:/etc/clamd.conf:ro", "scan:/tmp"]
+    volumes: ["./deployments/clamav/clamd.conf:/etc/clamd.conf:ro", "scan:/tmp", "signatures:/var/lib/clamav"]
     healthcheck: { test: [CMD-SHELL, "printf 'PING\\n' | nc 127.0.0.1 3310 | grep -q PONG"], interval: 5s, timeout: 3s, retries: 24 }
+
+  # The only program here that needs the internet, and it is in no network with others.
+  freshclam:
+    <<: *hardened
+    image: clamav/clamav:stable@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
+    user: clamav
+    entrypoint: [freshclam, --daemon, --stdout, --config-file=/etc/freshclam.conf]
+    networks: [signatures]
+    volumes: ["./deployments/clamav/freshclam.conf:/etc/freshclam.conf:ro", "signatures:/var/lib/clamav"]
+    tmpfs: [/tmp]
+    depends_on: { clamav: { condition: service_started } } # it fills the volume
+    healthcheck: { disable: true } # the one in the image asks for clamd; the worker looks how old the signatures are
 
   # Reads the text in files. It gets files from strangers, so it reaches nothing but the
   # worker, keeps nothing and has limits for everything.
@@ -170,6 +183,7 @@ services:
       DMS_FILES_SECRET: ${DMS_FILES_SECRET:?}
       DMS_DESTRUCTION_SECRET: ${DMS_DESTRUCTION_SECRET:?}
       DMS_PLATFORM_SECRET: ${DMS_PLATFORM_SECRET:?}
+      DMS_AUDIT_SECRET: ${DMS_AUDIT_SECRET:?run make dev}
       DMS_MIGRATION_DATABASE_URL: postgres://dms_owner:${DMS_OWNER_PASSWORD:?}@postgres:5432/dms?sslmode=disable
       DMS_KEYCLOAK_CLIENT: tenantctl
       DMS_KEYCLOAK_SECRET: ${KEYCLOAK_TENANTCTL_SECRET:?}
@@ -187,6 +201,7 @@ services:
       DMS_FILES_SECRET: ${DMS_FILES_SECRET:?}
       DMS_DESTRUCTION_SECRET: ${DMS_DESTRUCTION_SECRET:?}
       DMS_PLATFORM_SECRET: ${DMS_PLATFORM_SECRET:?}
+      DMS_AUDIT_SECRET: ${DMS_AUDIT_SECRET:?run make dev}
       DMS_MIGRATION_DATABASE_URL: postgres://dms_owner:${DMS_OWNER_PASSWORD:?}@postgres:5432/dms?sslmode=disable
       DMS_KEYCLOAK_CLIENT: tenantctl
       DMS_KEYCLOAK_SECRET: ${KEYCLOAK_TENANTCTL_SECRET:?}
@@ -306,10 +321,12 @@ networks:
   files: { internal: true }
   scan: { internal: true }
   reader: { internal: true }
+  signatures:
   monitoring: { internal: true }
 
 volumes:
   scan: # unpacked files during a scan
+  signatures: # of ClamAV
   postgres:
   solr:
   s3:

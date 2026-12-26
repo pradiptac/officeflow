@@ -14,7 +14,7 @@ The new design of the website (ADR-040) was made between part B and part C, beca
 |---|---|---|
 | A | Backup and restore: encrypted, at another place, with a fixed lifetime; restore drill; runbook (ADR-038) | Done |
 | B | Monitoring: numbers about load, queues, errors, storage; dashboards; emails to operators about problems (ADR-039) | Done |
-| C | Protection against misuse: limits for requests, audit log that shows changes, copy of it outside, list of parts for each release, changing passwords, daily virus signatures, encrypted connections between the services | |
+| C | Protection against misuse: limits for requests, audit log that shows changes, copy of it outside, list of parts for each release, changing passwords, daily virus signatures, encrypted connections between the services | first half done |
 | D | Load tests with many organizations and documents; changing versions and going back, also of OpenCloud | |
 | E | Production setup: certificates, images from a registry, passwords in files, real S3 provider, checklist, last documents | |
 
@@ -49,6 +49,27 @@ The new design of the website (ADR-040) was made between part B and part C, beca
 | Numbers only with the token; no organization, person or document in them | `TestHandler`, `TestHealth`, `make test-monitoring` |
 | Every number in the charts exists, and every number is in a chart | `make test-monitoring` |
 | The role of `platform` can write only its alerts | `TestRoleOfThePlatform` |
+
+## Criteria for part C, first half
+| Criterion | Evidence |
+|---|---|
+| Too many requests are refused: by session, organization and address; strangers do not disturb people who are signed in | `TestTooManyRequests` (identity, tenants), `make smoke` |
+| An invented address or session is no way around it | `TestTooManyRequests`, `make smoke` |
+| Several copies share the counts; without Valkey each counts for itself | `TestSeveralCopiesCountTogether`, `TestWithoutValkeyEachCopyCountsAlone` |
+| A changed, removed or added entry of a log is noticed, also when somebody has full access to the database | `TestEveryChangeIsNoticed`, `make smoke` |
+| It is noticed when somebody makes all seals again with the key | `TestCopiesOfSeals` |
+| Findings stay until an operator accepts them with a reason | `TestAccepting`, `make smoke` |
+| After a restore the logs fit | `make drill` |
+| Operators are told | `TestLogs`, `TestHealth` |
+| Signatures of ClamAV that are too old are noticed | `TestFreshSignatures` |
+| Every image has a list of its parts | `make sbom`, in CI |
+
+## Known limits of the first half of part C
+- Getting new signatures for ClamAV could not be tried where this was built, because the address is not reachable there. The first start with
+  the internet must be watched (part E).
+- The limits were chosen without real traffic (part D).
+- The list of parts of the website has what its image contains. Libraries that are built into its scripts are in `apps/web/pnpm-lock.yaml`.
+- Secrets cannot be changed yet, and connections between the services are not encrypted. Both follow in the second half.
 
 ## Known limits of part B
 - The limits for alerts were chosen without real traffic.

@@ -34,7 +34,7 @@ func TestRoleForBackups(t *testing.T) {
 		}
 		can = append(can, name)
 	}
-	if rows.Err() != nil || strings.Join(can, " ") != "backups destruction_notes" {
+	if rows.Err() != nil || strings.Join(can, " ") != "audit_copies backups destruction_notes" {
 		t.Errorf("the role can write into %v, %v", can, rows.Err())
 	}
 	for _, f := range []string{"destroy_document(uuid, uuid)", "forget_file(uuid)"} {

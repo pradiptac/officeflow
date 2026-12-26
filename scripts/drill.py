@@ -9,7 +9,7 @@ import json, subprocess, sys, tempfile, time, uuid
 from pathlib import Path
 
 import stack
-from stack import HOST, PASSWORD, ROOT, Browser, check, compose, enter, sql, wait
+from stack import HOST, PASSWORD, ROOT, Browser, check, check_logs, compose, enter, sql, wait
 
 if sys.argv[1:] != ["--yes"] and input('This deletes all development data and restores it. Type "delete" to continue: ') != "delete":
     sys.exit(1)
@@ -141,11 +141,14 @@ with tempfile.TemporaryDirectory() as away:  # a place outside of the server
         SELECT FROM storage_checks c WHERE c.tenant_id = p.tenant_id AND c.error = '' AND (c.compared > 0 OR t.slug <> '{TENANT}') AND c.started_at > to_timestamp({begun}))""")
     check(until(lambda: unchecked() == ""), "all files of all organizations are compared", unchecked())
     check(findings() <= known, "and they are where the database says", sql("SELECT * FROM storage_findings"))
+    ok, said = check_logs()
+    check(ok and "A new chain begins" in said, "the logs fit to their seals", said)
     new = until(lambda u=upload(b"after the disaster", "new.txt"): stored(u))
     check(new and content(new) == b"after the disaster", "new documents can be added")
     third = json.loads(backup("run").stdout.splitlines()[-1])
     check(0 < third["new_files"] < first["files"], "backups go on where they were", third)
     check("damaged: 0" in backup("check").stdout, "and are complete")
+    check(sql("SELECT count(*) FROM audit_copies WHERE NOT differs") == "1", "copies of the new seals are stored, next to those from before")
     r = run("docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=dms-backup", "--filter", "name=run")
     check(r.stdout == "", "no program with keys is left", r.stdout)
 

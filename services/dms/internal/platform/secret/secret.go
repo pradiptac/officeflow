@@ -20,6 +20,7 @@ var ErrInvalid = errors.New("sealed data is not valid")
 type Keys struct {
 	aead   cipher.AEAD
 	client ed25519.PrivateKey
+	seals  ed25519.PrivateKey
 }
 
 // New derives the keys. Changing the secret ends all sessions and requires
@@ -36,6 +37,10 @@ func New(secret string) (*Keys, error) {
 	if err != nil {
 		return nil, err
 	}
+	seals, err := hkdf.Key(sha256.New, []byte(secret), nil, "dms log seals v1", ed25519.SeedSize)
+	if err != nil {
+		return nil, err
+	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -44,11 +49,14 @@ func New(secret string) (*Keys, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Keys{aead, ed25519.NewKeyFromSeed(seed)}, nil
+	return &Keys{aead, ed25519.NewKeyFromSeed(seed), ed25519.NewKeyFromSeed(seals)}, nil
 }
 
 // Client returns the key with which the DMS logs in to Keycloak.
 func (k *Keys) Client() ed25519.PrivateKey { return k.client }
+
+// Seals returns the key that signs the seals of the logs.
+func (k *Keys) Seals() ed25519.PrivateKey { return k.seals }
 
 // Seal encrypts a value. It can be opened only with the same purpose, so a value
 // cannot be moved to another place where a sealed value is expected.

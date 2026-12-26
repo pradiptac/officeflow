@@ -71,6 +71,12 @@ func run() error {
 		health.Check{Name: "postgres", Required: true, Run: db.Ping},
 		health.Check{Name: "staging", Run: area.Check},
 		health.Check{Name: "clamav", Run: scanner.Check},
+		health.Check{Name: "signatures", Run: func(ctx context.Context) error {
+			if cfg.Signatures == 0 {
+				return nil
+			}
+			return scanner.Fresh(ctx, time.Duration(cfg.Signatures)*24*time.Hour)
+		}},
 		health.Check{Name: "mail", Run: mailer.Check},
 		health.Check{Name: "solr", Run: indexer.Check},
 		health.Check{Name: "reader", Run: reader.Check},

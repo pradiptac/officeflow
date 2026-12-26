@@ -95,6 +95,12 @@ def tenantctl(*args, ok=True):
     return r.returncode
 
 
+def check_logs():
+    """What tenantctl log-check says, and whether it is content."""
+    r = subprocess.run(["docker", "compose", "run", "--rm", "-T", "tenantctl", "log-check"], cwd=ROOT, capture_output=True, text=True)
+    return r.returncode == 0, r.stdout + r.stderr
+
+
 def invitation(email):
     """The link in the newest mail to this address."""
     for _ in range(40):

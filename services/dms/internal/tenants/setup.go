@@ -238,6 +238,7 @@ func (s *Service) health(w http.ResponseWriter, r *http.Request) error {
 	var programs []Program
 	problems, total := []Problem{}, 0
 	var backups Backups
+	var logs Logs
 	var queues []Queue
 	var emails Emails
 	var warnings []Warning
@@ -259,6 +260,9 @@ func (s *Service) health(w http.ResponseWriter, r *http.Request) error {
 		if backups, err = LastBackup(ctx, tx); err != nil {
 			return err
 		}
+		if logs, err = SealedLogs(ctx, tx); err != nil {
+			return err
+		}
 		if queues, err = waiting(ctx, tx); err != nil {
 			return err
 		}
@@ -270,7 +274,7 @@ func (s *Service) health(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"programs": programs, "problems": problems, "problems_total": total, "backups": backups, "queues": queues, "warnings": warnings, "emails": emails})
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"programs": programs, "problems": problems, "problems_total": total, "backups": backups, "logs": logs, "queues": queues, "warnings": warnings, "emails": emails})
 	return nil
 }
 
@@ -283,6 +287,25 @@ type Backups struct {
 	Late     bool       `json:"late"`      // it is older than a day
 	NotedAt  *time.Time `json:"noted_at"`  // when the list of destroyed documents was stored
 	NoteLate bool       `json:"note_late"` // that is more than an hour ago
+}
+
+// Logs says whether the logs still are as they were written (package seals).
+type Logs struct {
+	SealedAt  time.Time  `json:"sealed_at"`  // entries until then are under a seal
+	CheckedAt *time.Time `json:"checked_at"` // when all of them were compared last; nil: not yet
+	CopiedAt  *time.Time `json:"copied_at"`  // when the seals were stored outside of this server
+	Changed   bool       `json:"changed"`    // something does not fit, and no operator has accepted it
+	Late      bool       `json:"late"`
+}
+
+// SealedLogs allows some time for each step. Without any backup only the warning about that is needed.
+func SealedLogs(ctx context.Context, tx pgx.Tx) (l Logs, err error) {
+	err = tx.QueryRow(ctx, `
+		SELECT s.sealed_at, s.checked_at, c.copied_at, coalesce(c.differs, false) OR EXISTS (SELECT FROM audit_findings WHERE accepted_at IS NULL),
+			s.sealed_at < now() - interval '15 minutes' OR s.check_begun < now() - interval '3 days' OR n.noted_at IS NOT NULL AND coalesce(c.copied_at < n.noted_at - interval '70 minutes', true)
+		FROM audit_state s LEFT JOIN audit_copies c ON true LEFT JOIN destruction_notes n ON true`).
+		Scan(&l.SealedAt, &l.CheckedAt, &l.CopiedAt, &l.Changed, &l.Late)
+	return l, err
 }
 
 // Queue is work that is waiting, of all tenants together.
@@ -302,7 +325,7 @@ func waiting(ctx context.Context, tx pgx.Tx) ([]Queue, error) {
 
 // WarningKinds lists what can be wrong with the platform itself, apart from the problems of single
 // tenants. The website and package alerts have words for each.
-var WarningKinds = []string{"program_silent", "program_degraded", "many_errors", "slow", "disk_full", "backup_late", "list_late", "failed_logins", "refused_links"}
+var WarningKinds = []string{"program_silent", "program_degraded", "many_errors", "slow", "disk_full", "backup_late", "list_late", "log_changed", "log_late", "failed_logins", "refused_links"}
 
 // Warning is one of them that was there a moment ago.
 type Warning struct {

@@ -68,6 +68,26 @@ func (s Scanner) Scan(ctx context.Context, content io.Reader) (Verdict, error) {
 // Version returns the version of the program and of its signatures.
 func (s Scanner) Version(ctx context.Context) (string, error) { return s.ask(ctx, "VERSION") }
 
+// Fresh returns an error if the signatures are older than most. New ones come out every day.
+func (s Scanner) Fresh(ctx context.Context, most time.Duration) error {
+	version, err := s.Version(ctx) // ClamAV 1.5.5/28210/Mon Dec 14 07:24:13 2026
+	if err != nil {
+		return err
+	}
+	parts := strings.SplitN(version, "/", 3)
+	if len(parts) != 3 {
+		return fmt.Errorf("clamav has no signatures: %q", version)
+	}
+	made, err := time.Parse(time.ANSIC, parts[2])
+	if err != nil {
+		return fmt.Errorf("clamav says when its signatures were made in an unknown form: %w", err)
+	}
+	if age := time.Since(made); age > most {
+		return fmt.Errorf("the signatures are %d days old", int(age.Hours()/24))
+	}
+	return nil
+}
+
 // Check tells whether the server answers.
 func (s Scanner) Check(ctx context.Context) error {
 	answer, err := s.ask(ctx, "PING")

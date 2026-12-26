@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"strconv"
 	"syscall"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/config"
 	"github.com/pradiptac/officeflow/services/dms/internal/platformlog"
 	"github.com/pradiptac/officeflow/services/dms/internal/provisioning"
+	"github.com/pradiptac/officeflow/services/dms/internal/seals"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
 
@@ -40,6 +42,8 @@ const usage = `usage:
   tenantctl reread SLUG                    try all files again whose text could not be read
   tenantctl confirm-destroyed SLUG FILE_ID  the content of this file is gone, although OpenCloud did not say so
   tenantctl problems                       what needs the attention of an operator
+  tenantctl log-check                      compare the logs of all organizations and of the platform with their seals
+  tenantctl log-accept REASON              you know why the logs do not fit; ends the warning
   tenantctl after-restore < LIST           after a backup was restored: end all sessions, destroy again what was
                                            destroyed since then, write all search indexes; can be repeated
 
@@ -57,7 +61,7 @@ func main() {
 }
 
 func run(args []string) error {
-	want := map[string]int{"create": 3, "connect": 2, "list": 0, "waiting": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "plans": 0, "subscribe": 3, "usage": 1, "check": 1, "check-all": 0, "reindex": 1, "reread": 1, "confirm-destroyed": 2, "after-restore": 0,
+	want := map[string]int{"create": 3, "connect": 2, "list": 0, "waiting": 0, "suspend": 1, "activate": 1, "sync": 0, "problems": 0, "limit": 3, "plans": 0, "subscribe": 3, "usage": 1, "check": 1, "check-all": 0, "reindex": 1, "reread": 1, "confirm-destroyed": 2, "after-restore": 0, "log-check": 0, "log-accept": 1,
 		"operators": 0, "operator-add": 1, "operator-reset": 1, "operator-remove": 1}
 	if len(args) == 0 {
 		return errors.New(usage)
@@ -178,6 +182,14 @@ func run(args []string) error {
 			return err
 		}
 		fmt.Printf("Documents destroyed again: %d of %d that were destroyed lately.\n", again, len(list))
+	case "log-check":
+		return checkLog(ctx, seals.Keeper{DB: db, Key: cfg.AuditKeys.Seals()})
+	case "log-accept":
+		found, err := s.AcceptLog(ctx, args[1])
+		if err != nil {
+			return err
+		}
+		fmt.Println("Findings accepted:", found)
 	case "operator-add":
 		if err := s.AddOperator(ctx, args[1]); err != nil {
 			return err
@@ -210,6 +222,31 @@ func run(args []string) error {
 		if len(problems) == 0 {
 			fmt.Println("No problems.")
 		}
+	}
+	return nil
+}
+
+func checkLog(ctx context.Context, k seals.Keeper) error {
+	r, err := k.Check(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Entries under a seal: %d, waiting for one: %d, seals: %d\n", r.Entries, r.Waiting, r.Seals)
+	for i, c := range r.Chains {
+		if i > 0 { // the first one is the beginning of everything
+			fmt.Printf("A new chain begins with seal %d of %s. This is right only if a backup was restored or findings were accepted then.\n", c.Number, c.SealedAt.UTC().Format(time.DateTime))
+		}
+	}
+	for _, f := range r.Findings {
+		fmt.Printf("Seal %d: %s\n", f.Seal, map[string]string{
+			"entries":   "its entries were changed, removed or added",
+			"signature": "the seal itself or the one before it was changed, or it was made with another key",
+			"missing":   "it is missing",
+			"unknown":   "there are entries under it, although it never was made",
+		}[f.Problem])
+	}
+	if len(r.Findings) > 0 {
+		return errors.New("the logs do not fit to their seals; see docs/SECURITY.md")
 	}
 	return nil
 }

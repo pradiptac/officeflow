@@ -34,14 +34,18 @@ var (
 	outgoing = prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "dms_service_request_duration_seconds", Help: "Requests to services behind the DMS until their answer begins. failed: no answer, or one that the service itself has a problem.",
 		Buckets: []float64{.003, .01, .03, .1, .3, 1, 3, 10}}, []string{"service", "result"})
 	refusedLinks = prometheus.NewCounter(prometheus.CounterOpts{Name: "dms_links_refused_total", Help: "Requests of people outside with an unknown or ended link, a wrong password or a wrong code."})
+	tooMany      = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dms_requests_refused_total", Help: "Requests that were refused because there were too many: from one address without a login, with unknown sessions, of one person, or of one organization."}, []string{"who"})
 	failedLogins = prometheus.NewCounter(prometheus.CounterOpts{Name: "dms_logins_failed_total", Help: "Logins that Keycloak has refused, of all organizations. Only the program platform knows it."})
 )
 
 func init() {
-	registry.MustRegister(requests, content, jobs, outgoing, refusedLinks, failedLogins,
+	registry.MustRegister(requests, content, jobs, outgoing, refusedLinks, tooMany, failedLogins,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	for _, d := range []string{"in", "out"} {
 		content.WithLabelValues(d) // so that it is there before the first request
+	}
+	for _, who := range []string{"address", "guess", "person", "tenant"} {
+		tooMany.WithLabelValues(who)
 	}
 }
 
@@ -128,6 +132,9 @@ func RefusedLink() {
 	refusedLinks.Inc()
 	recent.add(links, 1)
 }
+
+// TooMany counts a request of somebody who has sent too many.
+func TooMany(who string) { tooMany.WithLabelValues(who).Inc() }
 
 // FailedLogins counts so many more logins that Keycloak has refused.
 func FailedLogins(n int64) {

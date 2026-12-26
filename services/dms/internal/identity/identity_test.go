@@ -16,17 +16,19 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
 	"github.com/pradiptac/officeflow/services/dms/internal/login/logintest"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/limit"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/testdb"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
 )
 
 type system struct {
-	t   *testing.T
-	db  testdb.DB
-	kc  *logintest.Keycloak
-	api http.Handler
-	ids map[string]uuid.UUID // tenants
+	users *identity.Service
+	t     *testing.T
+	db    testdb.DB
+	kc    *logintest.Keycloak
+	api   http.Handler
+	ids   map[string]uuid.UUID // tenants
 }
 
 func start(t *testing.T) *system {
@@ -38,6 +40,7 @@ func start(t *testing.T) *system {
 	base, _ := url.Parse("https://dms.example")
 	db := s.db.App(t, 5)
 	users := identity.New(db, tenancy.NewDirectory(db, base), base, s.kc.URL+"/realms", keys, slog.New(slog.DiscardHandler))
+	s.users = users
 	s.api = httpapi.NewHandler(slog.New(slog.DiscardHandler), users.Guard, users.Routes())
 	for _, slug := range []string{"acme", "globex"} {
 		s.ids[slug] = s.db.AddTenant(t, slug)
@@ -341,5 +344,48 @@ func TestExpiredSessionsEndAndAreRemoved(t *testing.T) {
 	b.login("ada") // replaces the session of this browser
 	if n := s.db.Count(t, `SELECT count(*) FROM sessions`); n != 1 {
 		t.Error(fmt.Sprint(n, " sessions, want 1"))
+	}
+}
+
+func TestTooManyRequests(t *testing.T) {
+	s := start(t)
+	s.user("acme", "ada")
+	s.user("acme", "bob")
+	ada, bob := s.browser(), s.browser()
+	ada.login("ada")
+	bob.login("bob")
+	s.users.Limits = limit.New(limit.Rates{Address: limit.Rate{PerMinute: 1, Burst: 3}, Person: limit.Rate{PerMinute: 1, Burst: 5}, Tenant: limit.Rate{PerMinute: 1, Burst: 8}}, "", slog.New(slog.DiscardHandler))
+	count := func(b *browser) (ok int, last string) {
+		for range 12 {
+			code, who := b.me("acme")
+			if code == 200 {
+				ok++
+			}
+			last = who
+		}
+		return ok, last
+	}
+	if ok, last := count(ada); ok != 5 || last != "TOO_MANY_REQUESTS" {
+		t.Errorf("a person: %d, %s", ok, last)
+	}
+	if ok, last := count(bob); ok != 3 || last != "TOO_MANY_REQUESTS" {
+		t.Errorf("all people of a tenant together: 5 and %d, %s", ok, last)
+	}
+	// Strangers count by address, and nobody who is signed in has to wait because of them.
+	stranger := s.browser()
+	for _, want := range []int{401, 401, 401, 429} {
+		if code, _ := stranger.me("acme"); code != want {
+			t.Errorf("a stranger: %d, want %d", code, want)
+		}
+	}
+	if w := stranger.do("GET", "acme", "/api/v1/auth/login"); w.Code != 429 || w.Header().Get("Retry-After") == "" {
+		t.Errorf("signing in: %d, Retry-After %q", w.Code, w.Header().Get("Retry-After"))
+	}
+	// Somebody who tries out sessions.
+	for i, want := range []int{401, 401, 401, 429} {
+		stranger.cookies["acme.dms.example"] = map[string]*http.Cookie{"s": {Name: "__Host-dms_session", Value: strings.Repeat("x", i+40)}} //nolint:gosec // sent by the browser
+		if code, _ := stranger.me("acme"); code != want {
+			t.Errorf("unknown session %d: %d, want %d", i, code, want)
+		}
 	}
 }

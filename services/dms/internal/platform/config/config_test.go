@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/limit"
 )
 
 func valid(t *testing.T) {
@@ -23,6 +25,7 @@ func files(t *testing.T) {
 	t.Setenv("DMS_FILES_SECRET", strings.Repeat("f", 32))
 	t.Setenv("DMS_DESTRUCTION_SECRET", strings.Repeat("d", 32))
 	t.Setenv("DMS_PLATFORM_SECRET", strings.Repeat("p", 32))
+	t.Setenv("DMS_AUDIT_SECRET", strings.Repeat("a", 32))
 	t.Setenv("DMS_STAGING_URL", "https://s3.example/staging")
 	t.Setenv("DMS_STAGING_ACCESS_KEY", "staging")
 	t.Setenv("DMS_STAGING_SECRET_KEY", "pw")
@@ -36,6 +39,13 @@ func TestLoadAPI(t *testing.T) {
 	}
 	if c.ListenAddr != ":8080" || !strings.HasSuffix(c.SolrURL, "@solr:8983/solr") || c.MaxUpload != 1<<30 {
 		t.Fatalf("unexpected settings: %q %q", c.ListenAddr, c.SolrURL)
+	}
+	if c.Limits != (limit.Rates{Address: limit.Rate{PerMinute: 600, Burst: 200}, Person: limit.Rate{PerMinute: 1200, Burst: 300}, Tenant: limit.Rate{PerMinute: 12000, Burst: 2000}}) {
+		t.Errorf("limits: %+v", c.Limits)
+	}
+	t.Setenv("DMS_LIMIT_PERSON", "0")
+	if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "DMS_LIMIT_PERSON") {
+		t.Error(err)
 	}
 }
 
@@ -173,6 +183,14 @@ func TestLoadWorker(t *testing.T) {
 	if c, err := LoadWorker(); err != nil || c.BackupDays != nil {
 		t.Errorf("nobody has said how long backups are kept: %v, %v", c.BackupDays, err)
 	}
+	for value, want := range map[string]int{"": 3, "0": 0, "7": 7} {
+		t.Run("signatures "+value, func(t *testing.T) {
+			t.Setenv("DMS_SIGNATURES_DAYS", value)
+			if c, err := LoadWorker(); err != nil || c.Signatures != want {
+				t.Error(c.Signatures, err)
+			}
+		})
+	}
 	t.Run("backups", func(t *testing.T) {
 		t.Setenv("DMS_BACKUP_DAYS", "35")
 		if c, err := LoadWorker(); err != nil || c.BackupDays == nil || *c.BackupDays != 35 {
@@ -180,7 +198,7 @@ func TestLoadWorker(t *testing.T) {
 		}
 	})
 	for name, value := range map[string]string{
-		"DMS_DESTRUCTION_SECRET": strings.Repeat("f", 32), "DMS_BACKUP_DAYS": "never", "DMS_WORKER_PARALLEL": "0", "DMS_READER_PARALLEL": "17", "DMS_PAGES_PARALLEL": "9", "DMS_READER_URL": "", "DMS_CLAMAV_ADDR": "", "DMS_SOLR_URL": "", "DMS_STAGING_SECRET_KEY": "", "DMS_STAGING_URL": "http://s3.example/staging", "DMS_LOG_LEVEL": "loud",
+		"DMS_DESTRUCTION_SECRET": strings.Repeat("f", 32), "DMS_BACKUP_DAYS": "never", "DMS_SIGNATURES_DAYS": "-1", "DMS_WORKER_PARALLEL": "0", "DMS_READER_PARALLEL": "17", "DMS_PAGES_PARALLEL": "9", "DMS_READER_URL": "", "DMS_CLAMAV_ADDR": "", "DMS_SOLR_URL": "", "DMS_STAGING_SECRET_KEY": "", "DMS_STAGING_URL": "http://s3.example/staging", "DMS_LOG_LEVEL": "loud",
 		"DMS_BASE_URL": "http://dms.example", "DMS_SMTP_HOST": "", "DMS_SMTP_PORT": "x", "DMS_SMTP_FROM": "DMS <dms@dms.example>", "DMS_SMTP_STARTTLS": "false",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -264,5 +282,24 @@ func TestLoadBackup(t *testing.T) {
 	t.Setenv("DMS_BACKUP_SIGNING_KEY", "")
 	if _, err := LoadRestore(); err == nil || !strings.Contains(err.Error(), "DMS_BACKUP_VERIFY") {
 		t.Error(err)
+	}
+}
+
+// Whoever can write logs must not be able to seal them.
+func TestSealsHaveAKeyOfTheirOwn(t *testing.T) {
+	valid(t)
+	t.Setenv("DMS_MIGRATION_DATABASE_URL", "postgres://dms_owner:pw@db/dms")
+	t.Setenv("DMS_KEYCLOAK_CLIENT", "tenantctl")
+	t.Setenv("DMS_KEYCLOAK_SECRET", "x")
+	t.Setenv("DMS_SMTP_HOST", "mail.example")
+	t.Setenv("DMS_SMTP_FROM", "dms@dms.example")
+	if _, err := LoadTenantctl(); err != nil {
+		t.Fatal(err)
+	}
+	for _, letter := range []string{"k", "f", "d", "p"} {
+		t.Setenv("DMS_AUDIT_SECRET", strings.Repeat(letter, 32))
+		if _, err := LoadTenantctl(); err == nil || !strings.Contains(err.Error(), "DMS_AUDIT_SECRET") {
+			t.Errorf("%s: %v", letter, err)
+		}
 	}
 }

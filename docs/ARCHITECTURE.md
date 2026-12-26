@@ -59,10 +59,11 @@ are on private networks.
 |---|---|
 | `api` | login, sessions, authorization, all business rules, file streaming |
 | `platform` | the same for operators: organizations, plans, limits, use, suspension, health, log. Looks for problems and sends emails to operators (ADR-039). Reaches PostgreSQL, Keycloak and the mail server only |
-| `provisioner` | sets up organizations that operators have ordered. Accepts no requests |
+| `provisioner` | sets up organizations that operators have ordered. Puts seals on the logs and checks them (ADR-042). Accepts no requests |
 | `backup` | makes a backup, or restores one, and ends. Started by the server, accepts no requests (ADR-038) |
 | `web` | the website; runs a second time as `platform-web`, with the pages for operators only |
 | `worker` | malware scan, storing files, removing leftovers, daily comparison with OpenCloud, timers of workflows, emails, text of files, pictures of pages, search index |
+| `freshclam` | gets new signatures for ClamAV; the only one here that needs the internet |
 | `reader` | Apache Tika with Tesseract: gets one file from the worker and answers with its text |
 | `dms-worker-integrations` | planned: connections to other systems |
 | `dms-scheduler` | planned: starts due jobs: retention, timers |
@@ -246,6 +247,9 @@ sequenceDiagram
   on a port of its own. New work of the worker must call `measure.Job`, and a new HTTP client gets `measure.Transport`.
 - `internal/alerts` compares every 30 seconds what is wrong with the table `platform_alerts` and sends the emails (ADR-039). A new kind must
   have words there, in `platform.yaml` and in `lib/platform.ts`; tests compare them.
+- `internal/platform/limit` counts requests before anything else happens (ADR-041). `identity.Guard` and `operators.Guard` call it, so every
+  route has it. `internal/seals` makes and checks the seals of the logs (ADR-042); `internal/backup/seals.go` copies them. New columns
+  of the logs are not under the seal by themselves: they need a second version of its text.
 - Limits are enforced where they always were: storage and file size from `file_platforms`, people from `tenants.most_people`. A plan
   is copied to there when it or its use by a tenant changes, so an upload never has to ask for plans. Whoever changes limits locks
   the plan first, then the row of the tenant (`tenants.Lock`). Changes of the people of one tenant run one after the other, so two of them cannot take the last place.
@@ -268,7 +272,9 @@ sequenceDiagram
 | A file breaks the reader | only its own process ends; three attempts, then it is listed for operators | tested, `TestReadingDuringFailures` |
 | A file breaks the drawing of pages | only its closed box ends; three attempts, then it is listed for operators | tested, `TestDrawingPages`, `TestPDFThatNeverEnds` |
 | Index lost or wrong | it never shows more than PostgreSQL allows; the hourly comparison or `tenantctl reindex` repairs it | tested, `make smoke` |
-| Valkey down | slower; rate limits fail closed for login and public links | planned |
+| Valkey down | everything works; each copy of the API counts requests for itself (ADR-041) | tested, `TestWithoutValkeyEachCopyCountsAlone`, `make smoke` |
+| No new signatures for ClamAV | scanning goes on with the old ones; operators are told after three days | tested, `TestFreshSignatures` |
+| Somebody changes a log in the database | operators are told; nothing stops (ADR-042) | tested, `TestLogs`, `make smoke` |
 | OpenCloud or its storage down during destruction | the document is gone from the DMS, the certificate waits and the file is tried again, or an operator is asked | tested, `TestDestructionDuringFailures` |
 | Keycloak, OpenCloud or the mail server down while an organization is set up | it stays closed, the operator sees why, and the step is tried again | tested, `TestSetupStepByStep` |
 | Everything is lost | restore from backup, destroy again what was destroyed later, compare all files (ADR-038, `docs/BACKUP.md`) | tested, `make drill` |
@@ -280,6 +286,7 @@ sequenceDiagram
 - Pages are made of the building blocks in `apps/web/src/components/ui` (ADR-040). Colours, font and corners are in `src/app/globals.css`, each colour once for light and once for dark.
 - `components/ui.module.css` is only for drawings: the plan and the progress of a workflow, the pages of a file, the chart. It is in the layer `components`, so a Tailwind class wins against it.
 - The policy for content forbids `style="…"` in the HTML. Values that change are set by script, as in `tile.tsx`.
+- A component with an `<svg>` of its own needs `"use client"`. Otherwise React may send parts of it later with `style="display:none"`, which the policy refuses.
 - A new page goes into `components/navigation.ts`, with the permission it needs. That only hides the link; the API decides.
 
 ## Repository boundaries

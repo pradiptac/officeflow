@@ -1,4 +1,5 @@
 import "server-only";
+import { origin } from "./api";
 
 export type SystemStatus = "ok" | "degraded" | "unavailable" | "unreachable";
 
@@ -13,6 +14,7 @@ export async function getSystemStatus(): Promise<SystemStatus> {
   try {
     const response = await fetch(new URL("/api/v1/system/status", base), {
       cache: "no-store",
+      headers: await origin(),
       signal: AbortSignal.timeout(3000),
     });
     const body: unknown = response.ok ? await response.json() : null;

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getSystemStatus } from "./system-status";
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ headers: () => Promise.resolve(new Headers({ "x-forwarded-for": "203.0.113.7" })) }));
 
 function answer(body: unknown, status = 200) {
   return vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(body, { status }));
@@ -20,6 +21,7 @@ describe("getSystemStatus", () => {
   it.each(["ok", "degraded", "unavailable"])("passes on %s", async (status) => {
     const fetch = answer({ status });
     expect(await getSystemStatus()).toBe(status);
+    expect(fetch.mock.calls[0]?.[1]?.headers).toEqual({ "X-Forwarded-For": "203.0.113.7" });
     expect(String(fetch.mock.calls[0]?.[0])).toBe("http://api:8080/api/v1/system/status");
   });
 

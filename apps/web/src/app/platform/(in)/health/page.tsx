@@ -13,7 +13,7 @@ import { size } from "@/lib/storage";
 export const metadata: Metadata = { title: "Health" };
 
 export default async function HealthPage() {
-  const { programs: running, problems, problems_total, backups, warnings, queues, emails } = await load<Health>("/platform/health");
+  const { programs: running, problems, problems_total, backups, logs, warnings, queues, emails } = await load<Health>("/platform/health");
   const alarming = ownWarnings(warnings);
   const work = waiting(queues);
   const down = running.filter((p) => p.status !== "ok").length;
@@ -76,6 +76,22 @@ export default async function HealthPage() {
               <small>{backups.noted_at ? <>Stored <LocalDate value={backups.noted_at} time /></> : "It was never stored."}</small>
             </ItemContent>
             <Badge tone={backups.note_late ? "bad" : "good"}>{!backups.noted_at ? "Missing" : backups.note_late ? "Too old" : "Fresh"}</Badge>
+          </Item>
+        </ItemList>
+      </Section>
+
+      <Section title="Logs">
+        <ItemList>
+          <Item>
+            <ItemContent>
+              <strong>Protection against changes</strong> new entries get a seal every minute, and all seals are checked once a day
+              <small>
+                Protected until <LocalDate value={logs.sealed_at} time />.{" "}
+                {logs.checked_at ? <>All checked <LocalDate value={logs.checked_at} time />.</> : "Not checked yet."}{" "}
+                {logs.copied_at ? <>Copied to the place of the backups <LocalDate value={logs.copied_at} time />.</> : "Not copied to another place yet."}
+              </small>
+            </ItemContent>
+            <Badge tone={logs.changed || logs.late ? "bad" : "good"}>{logs.changed ? "Somebody changed a log" : logs.late ? "Too old" : "Unchanged"}</Badge>
           </Item>
         </ItemList>
       </Section>

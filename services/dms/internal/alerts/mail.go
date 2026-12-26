@@ -216,7 +216,7 @@ func (m *message) words(website string) (subject, text string) {
 
 var programNames = map[string]string{"api": "website", "worker": "worker", "provisioner": "setup program", "platform": "administration"}
 
-var serviceNames = map[string]string{"postgres": "database", "valkey": "cache", "staging": "place for uploads", "solr": "search", "clamav": "virus scanner", "mail": "mail server",
+var serviceNames = map[string]string{"postgres": "database", "valkey": "cache", "staging": "place for uploads", "solr": "search", "clamav": "virus scanner", "signatures": "new virus signatures", "mail": "mail server",
 	"reader": "text reader", "keycloak": "sign-in service", "alerts": "search for problems"}
 
 // sentences has words for one and for several. # is the number.
@@ -228,6 +228,8 @@ var sentences = map[string][2]string{
 	"disk_full":               {"The disk is almost full: % of it is used"},
 	"backup_late":             {"The last complete backup is older than a day, or there is none"},
 	"list_late":               {"The list of destroyed documents was not stored for more than an hour"},
+	"log_changed":             {"Somebody has changed a log afterwards. See “When the logs do not fit” in docs/SECURITY.md"},
+	"log_late":                {"New entries of the logs are not protected against changes at the moment"},
 	"failed_logins":           {"Many logins fail: # in five minutes. Perhaps somebody tries out passwords"},
 	"refused_links":           {"Many requests with wrong links, passwords or codes: # in five minutes. Perhaps somebody tries them out"},
 	"upload_waiting":          {"1 upload waits to be stored", "# uploads wait to be stored"},

@@ -10,6 +10,8 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/mailer"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/mailer/mailtest"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/measure"
@@ -33,6 +35,7 @@ func start(t *testing.T) *system {
 	s.db.Exec(t, `INSERT INTO platform_programs (program, instance, status, services) SELECT p, '1', 'ok', '{"postgres": true}' FROM unnest(ARRAY['api', 'worker', 'provisioner', 'platform']) p`)
 	s.db.Exec(t, `INSERT INTO backups (id, begun_at, ended_at, files, bytes, new_bytes) VALUES ('20260101T000000Z', now(), now(), 1, 1, 1)`)
 	s.db.Exec(t, `INSERT INTO destruction_notes (noted_at) VALUES (now())`)
+	s.db.Exec(t, `INSERT INTO audit_copies (copied_at, last_seal) VALUES (now(), 1)`)
 	return s
 }
 
@@ -353,5 +356,37 @@ func TestWords(t *testing.T) {
 	}
 	if subject, text := m.words("x"); subject != "Urgent: 60 problems" || !strings.Contains(text, "- and 10 more\r\n") {
 		t.Error(subject, text)
+	}
+}
+
+func TestLogs(t *testing.T) {
+	s := start(t)
+	kinds := func() string {
+		var kinds []string
+		if err := s.Watcher.db.InPlatform(t.Context(), func(tx pgx.Tx) error {
+			all, err := find(t.Context(), tx)
+			for _, f := range all {
+				kinds = append(kinds, f.kind)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(kinds, " ")
+	}
+	for _, c := range []struct{ change, want string }{
+		{`UPDATE audit_state SET sealed_at = now() - interval '20 minutes'`, "log_late"},
+		{`UPDATE audit_state SET sealed_at = now(), check_begun = now() - interval '4 days'`, "log_late"},
+		{`UPDATE audit_state SET check_begun = now()`, ""},
+		{`UPDATE audit_copies SET copied_at = now() - interval '2 hours'`, "log_late"},
+		{`UPDATE audit_copies SET copied_at = now(), differs = true`, "log_changed"},
+		{`UPDATE audit_copies SET differs = false`, ""},
+		{`INSERT INTO audit_findings (seal, problem, found) VALUES (3, 'entries', 'x')`, "log_changed"},
+		{`UPDATE audit_findings SET accepted_at = now()`, ""},
+	} {
+		s.db.Exec(t, c.change)
+		if got := kinds(); got != c.want {
+			t.Errorf("%s: %q instead of %q", c.change, got, c.want)
+		}
 	}
 }

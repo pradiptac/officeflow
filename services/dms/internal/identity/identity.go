@@ -21,6 +21,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/login"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
+	"github.com/pradiptac/officeflow/services/dms/internal/platform/limit"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/secret"
 	"github.com/pradiptac/officeflow/services/dms/internal/tenancy"
@@ -43,11 +44,12 @@ type Service struct {
 	base    *url.URL
 	login   *login.Client
 	log     *slog.Logger
+	Limits  *limit.Limiter // nil: everybody can send as much as they like
 }
 
 // New returns the service. realmsURL is the Keycloak address that ends in /realms.
 func New(db *postgres.DB, tenants *tenancy.Directory, base *url.URL, realmsURL string, keys *secret.Keys, log *slog.Logger) *Service {
-	return &Service{db, tenants, base, login.New(realmsURL, keys, base.Scheme == "https", log), log}
+	return &Service{db: db, tenants: tenants, base: base, login: login.New(realmsURL, keys, base.Scheme == "https", log), log: log}
 }
 
 // Routes returns the endpoints of this package.
@@ -68,17 +70,40 @@ func From(ctx context.Context) Principal { return ctx.Value(ctxKey{}).(Principal
 // Guard finds the tenant and the user before a handler runs.
 func (s *Service) Guard(access httpapi.Access, next httpapi.Handler) httpapi.Handler {
 	if access == httpapi.Public {
-		return next
+		return func(w http.ResponseWriter, r *http.Request) error {
+			if err := s.Limits.Stranger(w, r); err != nil {
+				return err
+			}
+			return next(w, r)
+		}
 	}
 	return func(w http.ResponseWriter, r *http.Request) error {
+		session, known := s.login.Session(r)
+		if access == httpapi.Tenant || !known {
+			if err := s.Limits.Stranger(w, r); err != nil {
+				return err
+			}
+		}
 		tenant, err := s.tenants.ForRequest(r)
 		if err != nil {
 			return err
 		}
 		ctx := tenancy.With(r.Context(), tenant)
 		if access != httpapi.Tenant { // every other value needs a session
-			user, err := s.authenticate(ctx, tenant, r)
+			if !known {
+				return errNotLoggedIn
+			}
+			if err := s.Limits.Session(w, r, tenant.ID.String(), session); err != nil {
+				return err
+			}
+			user, err := s.authenticate(ctx, tenant, session)
+			if errors.Is(err, errNotLoggedIn) {
+				s.Limits.Unknown(r)
+			}
 			if err != nil {
+				return err
+			}
+			if err := s.Limits.Tenant(w, r, tenant.ID); err != nil {
 				return err
 			}
 			ctx = context.WithValue(ctx, ctxKey{}, user)
@@ -92,11 +117,7 @@ var (
 	errUnavailable = &httpapi.Problem{Status: http.StatusServiceUnavailable, Code: "IDENTITY_UNAVAILABLE", Message: "Sign-in is not available right now. Please try again in a few minutes."}
 )
 
-func (s *Service) authenticate(ctx context.Context, tenant tenancy.Tenant, r *http.Request) (Principal, error) {
-	token, ok := s.login.Session(r)
-	if !ok {
-		return Principal{}, errNotLoggedIn
-	}
+func (s *Service) authenticate(ctx context.Context, tenant tenancy.Tenant, token []byte) (Principal, error) {
 	var p Principal
 	var stale bool
 	var refresh []byte // set if this request has to ask Keycloak
