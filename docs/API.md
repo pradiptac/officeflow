@@ -184,7 +184,7 @@ Every program also answers `/healthz`, `/readyz` and `/metrics` on a port that c
 | Request | What it does | Good to know |
 |---|---|---|
 | `GET /documents/{id}/shares` | With whom a document is shared | Only for people who may manage the document. Shares that have ended are left out. |
-| `POST /documents/{id}/shares` | Share a document with a person, a group or a department | Only for people who may manage the document. Whoever it is shared with can see it, also if it is confidential, unless a role denies it. Without can_download they see only its pages as pictures, unless they can reach the document in another way. Sharing again with the same person, group or department replaces the earlier share. A department means its own members, not those of departments below it. Send: [`user_id`], [`group_id`], [`department_id`], [`can_download`], [`can_comment`], [`can_edit`], [`expires_at`]. |
+| `POST /documents/{id}/shares` | Share a document with a person, a group or a department | Only for people who may manage the document. Whoever it is shared with can see it, also if it is confidential, unless a role denies it. Without can_download they see only its pages as pictures, unless they can reach the document in another way. Sharing again with the same person, group or department replaces the earlier share. A department means its own members, not those of departments below it. Whoever could not reach the document by a share before gets a message, and some minutes later an email if they want it and are no more than 200. Send: [`user_id`], [`group_id`], [`department_id`], [`can_download`], [`can_comment`], [`can_edit`], [`expires_at`]. |
 | `DELETE /documents/{id}/shares/{share}` | Stop sharing | Only for people who may manage the document. It counts at once. |
 | `GET /documents/{id}/comments` | What people wrote about a document, the newest first | For everybody who can see the document, also in the trash. Comments about all versions are together. Of removed ones only the text is missing. Visitors of external links never see them. In the address: `limit`, `cursor`. |
 | `POST /documents/{id}/comments` | Write a comment | Needs can_comment, also while a workflow is running. The owner and those who have written before get a message, if they can see the document. A comment cannot be changed. Send: `text`, [`version`]. |
@@ -270,11 +270,11 @@ Every program also answers `/healthz`, `/readyz` and `/metrics` on a port that c
 
 | Request | What it does | Good to know |
 |---|---|---|
-| `GET /notifications` | My messages, the newest first | About tasks, workflows, comments, retention periods and destruction. Everybody only gets their own. In the address: `show`, `document`, `limit`, `cursor`. |
+| `GET /notifications` | My messages, the newest first | About tasks, workflows, comments, shared documents, retention periods and destruction. Everybody only gets their own. In the address: `show`, `document`, `limit`, `cursor`. |
 | `GET /notifications/count` | How many messages are unread and still matter |  |
 | `POST /notifications/read` | Mark messages as read | Send one of the two: a document, or the ID of the newest message that was shown. Send: [`document_id`], [`up_to`]. |
 | `GET /notification-settings` | Which messages I also get by email |  |
-| `PUT /notification-settings` | Choose which messages I also get by email | Send: `email_tasks`, `email_results`, `email_comments`. |
+| `PUT /notification-settings` | Choose which messages I also get by email | Send: `email_tasks`, `email_results`, `email_comments`, `email_shares`. |
 
 ### People, departments and groups
 

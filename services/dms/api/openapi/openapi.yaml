@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.24.0
+  version: 0.25.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -788,7 +788,8 @@ paths:
         if it is confidential, unless a role denies it. Without can_download they see only its
         pages as pictures, unless they can reach the document in another way. Sharing again with
         the same person, group or department replaces the earlier share. A department means
-        its own members, not those of departments below it.
+        its own members, not those of departments below it. Whoever could not reach the document by a
+        share before gets a message, and some minutes later an email if they want it and are no more than 200.
       requestBody:
         required: true
         content:
@@ -1778,7 +1779,7 @@ paths:
     get:
       operationId: listNotifications
       summary: My messages, the newest first
-      description: "About tasks, workflows, comments, retention periods and destruction. Everybody only gets their own."
+      description: "About tasks, workflows, comments, shared documents, retention periods and destruction. Everybody only gets their own."
       parameters:
         - { name: show, in: query, schema: { enum: [all, unread], default: all } }
         - { name: document, in: query, description: Only those about this document, schema: { type: string, format: uuid } }
@@ -2614,7 +2615,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         kind:
-          enum: [task, overdue, stuck, finished, comment, ending, ending_own, destruction, destruction_answer, destruction_own]
+          enum: [task, overdue, stuck, finished, comment, ending, ending_own, destruction, destruction_answer, destruction_own, shared]
           description: |
             task: something to do. overdue: an answer is late, with task it is one's own.
             stuck: nobody was found for a step, and one can add somebody. finished: the
@@ -2624,6 +2625,7 @@ components:
             ending_own: the same for documents that one owns. destruction: somebody asks to
             destroy documents. destruction_answer: somebody has decided about a request that
             one has made or approved. destruction_own: documents that one owns will be destroyed.
+            shared: somebody has shared a document with one, directly, with a group or with a department.
         created_at: { type: string, format: date-time }
         unread: { type: boolean, description: "Not read, and still current" }
         current: { type: boolean, description: "false: it has been settled meanwhile" }
@@ -2647,15 +2649,16 @@ components:
                 escalated: { type: boolean, description: Others have not answered in time }
                 for: { description: Whom one stands in for, oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
             - { type: "null" }
-        from: { description: "Who gave one the task, wrote the first comment, or has asked or decided. null: the workflow", oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
+        from: { description: "Who gave one the task, wrote the first comment, has shared the document, or has asked or decided. null: the workflow", oneOf: [{ $ref: "#/components/schemas/Person" }, { type: "null" }] }
         comments: { type: integer, description: "comment: how many were written until it was read, without removed ones" }
     NotificationSettings:
       type: object
-      required: [email_tasks, email_results, email_comments]
+      required: [email_tasks, email_results, email_comments, email_shares]
       properties:
         email_tasks: { type: boolean, description: "Something to do: task, overdue, stuck, ending, ending_own, destruction, destruction_own" }
         email_results: { type: boolean, description: "finished, destruction_answer" }
         email_comments: { type: boolean, description: comment }
+        email_shares: { type: boolean, description: "shared. Several that come within minutes are one email" }
     Absence:
       type: object
       required: [deputy, first_day, last_day]

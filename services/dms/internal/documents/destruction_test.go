@@ -96,6 +96,7 @@ func (s *system) left(words ...string) (out []string) {
 	if err != nil {
 		s.t.Fatal(err)
 	}
+	defer rows.Close() //nolint:errcheck // read to the end below
 	var tables []string
 	for rows.Next() {
 		var name string

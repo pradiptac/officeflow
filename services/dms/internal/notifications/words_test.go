@@ -36,3 +36,27 @@ func TestWords(t *testing.T) {
 		}
 	}
 }
+
+func TestWordsAboutShares(t *testing.T) {
+	url := func(p string) string { return "https://acme.dms.example" + p }
+	id := uuid.NewV7()
+	one := sharedDocument{id, "2026-1", "Lease", "Ada"}
+	subject, text := wordsAboutShares([]sharedDocument{one}, "Acme", url)
+	if subject != "Shared with you: 2026-1 Lease" || !strings.Contains(text, "Ada has shared") || !strings.Contains(text, "https://acme.dms.example/documents/"+id.String()+"\r\n") {
+		t.Errorf("%s\n%s", subject, text)
+	}
+	if subject, _ := wordsAboutShares([]sharedDocument{{id, "2026-1", strings.Repeat("ä", 500), "Ada"}}, "Acme", url); len([]rune(subject)) != longestSubject {
+		t.Error(subject)
+	}
+	many := []sharedDocument{one, {id, "2026-2", "", "Ben"}}
+	subject, text = wordsAboutShares(many, "Acme", url)
+	if subject != "2 documents were shared with you" || !strings.Contains(text, "- 2026-1 Lease, by Ada\r\n- 2026-2, by Ben\r\n\r\nOpen it: https://acme.dms.example/documents?place=shared\r\n") {
+		t.Errorf("%s\n%s", subject, text)
+	}
+	for len(many) < 25 {
+		many = append(many, one)
+	}
+	if _, text = wordsAboutShares(many, "Acme", url); strings.Count(text, "\r\n- ") != mostNamed+1 || !strings.Contains(text, "- and 5 more\r\n") {
+		t.Error(text)
+	}
+}

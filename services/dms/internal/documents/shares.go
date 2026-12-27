@@ -2,11 +2,14 @@ package documents
 
 import (
 	"net/http"
+	"slices"
 	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/access"
+	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/postgres"
 )
@@ -119,6 +122,10 @@ func (s *Service) share(w http.ResponseWriter, r *http.Request) error {
 		if _, err := c.Exec(c, `DELETE FROM document_shares WHERE tenant_id = $1 AND document_id = $2 AND expires_at <= now()`, c.tenant, d.ID); err != nil {
 			return err
 		}
+		news, err := c.withoutShare(d, in.UserID, in.GroupID, in.DepartmentID)
+		if err != nil {
+			return err
+		}
 		if _, err := c.Exec(c, `
 			INSERT INTO document_shares (id, tenant_id, document_id, user_id, group_id, department_id, can_edit, expires_at, created_by, can_download, can_comment) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 			ON CONFLICT ON CONSTRAINT document_shares_unique DO UPDATE SET can_download = excluded.can_download, can_comment = excluded.can_comment, can_edit = excluded.can_edit, expires_at = excluded.expires_at, created_by = excluded.created_by, created_at = now()`,
@@ -135,10 +142,38 @@ func (s *Service) share(w http.ResponseWriter, r *http.Request) error {
 		if count > maxShares {
 			return errTooManyShares
 		}
+		if err := notifications.TellShared(c, c.Tx, c.tenant, c.user, d.ID, news); err != nil {
+			return err
+		}
 		return c.audit("document.shared", d.ID, map[string]any{"user_id": in.UserID, "group_id": in.GroupID, "department_id": in.DepartmentID,
 			"can_download": download, "can_comment": comment, "can_edit": in.CanEdit, "expires_at": in.ExpiresAt})
 	})
 	return noContent(w, err)
+}
+
+// withoutShare returns those of the people named by a new share who should get a message about it:
+// not the user, not the owner, nobody whom a share reaches already or to whom a role denies documents.
+func (c call) withoutShare(d Document, user, group, department *uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := c.Query(c, `
+		SELECT u.id FROM users u WHERE u.tenant_id = $1 AND u.status <> 'disabled' AND u.id <> $3 AND u.id <> $4
+			AND (u.id = $5 OR u.id IN (SELECT user_id FROM group_members WHERE tenant_id = $1 AND group_id = $6) OR u.id IN (SELECT user_id FROM department_members WHERE tenant_id = $1 AND department_id = $7))
+			AND NOT EXISTS (SELECT FROM document_shares s WHERE s.tenant_id = $1 AND s.document_id = $2 AND (s.expires_at IS NULL OR s.expires_at > now()) AND (s.user_id = u.id
+				OR s.group_id IN (SELECT m.group_id FROM group_members m WHERE m.tenant_id = $1 AND m.user_id = u.id)
+				OR s.department_id IN (SELECT m.department_id FROM department_members m WHERE m.tenant_id = $1 AND m.user_id = u.id)))`,
+		c.tenant, d.ID, c.user, d.Owner.ID, user, group, department)
+	if err != nil {
+		return nil, err
+	}
+	people, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil || len(people) == 0 {
+		return nil, err
+	}
+	var place *uuid.UUID
+	if d.Department != nil {
+		place = &d.Department.ID
+	}
+	denied, err := access.Denied(c, c.Tx, c.tenant, people, access.ViewDocuments, place)
+	return slices.DeleteFunc(people, func(p uuid.UUID) bool { return slices.Contains(denied, p) }), err
 }
 
 func (s *Service) unshare(w http.ResponseWriter, r *http.Request) error {

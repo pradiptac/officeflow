@@ -335,7 +335,7 @@ export type MyTask = Task & {
 /** Something that the signed-in person should know. */
 export type Message = {
   id: string;
-  kind: "task" | "overdue" | "stuck" | "finished" | "comment" | "ending" | "ending_own" | "destruction" | "destruction_answer" | "destruction_own";
+  kind: "task" | "overdue" | "stuck" | "finished" | "comment" | "ending" | "ending_own" | "destruction" | "destruction_answer" | "destruction_own" | "shared";
   created_at: string;
   unread: boolean;
   current: boolean; // false: it has been settled meanwhile
@@ -351,7 +351,7 @@ export type Message = {
   comments: number; // until they were read, without removed ones
 };
 
-export type NotificationSettings = { email_tasks: boolean; email_results: boolean; email_comments: boolean };
+export type NotificationSettings = { email_tasks: boolean; email_results: boolean; email_comments: boolean; email_shares: boolean };
 
 export type Absence = { deputy: Named; first_day: string; last_day: string };
 

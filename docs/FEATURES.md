@@ -47,7 +47,7 @@ the same commit. A test fails if a page of the website or a permission is missin
 
 ## Sharing
 
-- **Inside the organization:** with people, groups or departments, only to read, also to download or also to edit, with or without comments, and with a last day.
+- **Inside the organization:** with people, groups or departments, only to read, also to download or also to edit, with or without comments, and with a last day. They get a message.
 - **With people outside:** a link for one document, with a password or a code by email, a last day, a limit of visitors and a list of visits. It can be revoked at once.
   Confidential documents always need a code by email. The organization can switch all links off.
 - **Reading without a download:** the pages are shown as pictures with the name of the reader across them.
@@ -62,8 +62,10 @@ the same commit. A test fails if a page of the website or a permission is missin
 
 ## Messages
 
-- On the page "Messages", with a number at the top, and by email: tasks, late answers, results, comments, ends of periods, requests to destroy.
-- Everybody can switch off the emails about tasks, results and comments.
+- On the page "Messages", with a number at the top, and by email: tasks, late answers, results, comments, shared documents, ends of periods, requests to destroy.
+- Emails about shared documents wait five minutes, so that several shares come as one email. A share with more than 200 people sends no emails, only messages.
+- Emails never have the title of a confidential document.
+- Everybody can switch off the emails about tasks, results, comments and shared documents.
 
 ## People and rights
 
@@ -164,7 +166,7 @@ It works on phones and computers, in light and dark colours. The website is in E
 ## Not there yet
 
 - **Office files:** no preview and no editing in the browser.
-- **Shared documents:** nobody gets a message when something is shared with them. The DMS does not send links to people outside; the person who made the link sends it.
+- **Links for people outside:** the DMS does not send them; the person who made the link does. Nobody gets a message when a link is opened.
 - **Order:** no folders, no favourites, and no action for several documents at once, except asking for their destruction.
 - **Tasks:** no calendar of days when something is due, and no board. Workflows count calendar days, also weekends and holidays.
 - **Search:** no total number of results, no saved searches, no search in the trash or in comments. Only the newest fields of a template are offered.

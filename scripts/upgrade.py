@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OLD = ROOT / ".build/upgrade"
 FIRST = "673e51629d61558d111a3433b4d58670a29cf067"  # before it, connections were not encrypted
-TENANT, EMAIL = "update", "admin@update.example"
+TENANT, EMAIL, COLLEAGUE = "update", "admin@update.example", "colleague@update.example"
 
 
 def run(*args, at=ROOT, ok=True):
@@ -99,6 +99,18 @@ def everything():
     return result
 
 
+def begin():
+    global who, colleague
+    who = stack.enter(TENANT, EMAIL)
+    who.api(TENANT, "POST", "/users/invitations", {"email": COLLEAGUE})  # refused if they are there already
+    colleague = stack.enter(TENANT, COLLEAGUE)
+
+
+def messages():
+    """The page with the messages of a version works, whatever others have written there."""
+    return colleague.api(TENANT, "GET", "/notifications")[0] == 200 == colleague.api(TENANT, "GET", "/notifications/count")[0]
+
+
 def use(step):
     """What people do: a new document, a new version, one into the trash. Afterwards one more is on its way."""
     first, h1 = send(f"{step} one")
@@ -110,6 +122,7 @@ def use(step):
     t = until(lambda: stored(third))
     check(api("DELETE", f"/documents/{t['document_id']}")[0] == 204, f"{step}: one goes into the trash", who.body[:200])
     check(until(lambda: api("GET", f"/search?q={step}")[1].get("results")), f"{step}: the search finds them")
+    check(api("POST", f"/documents/{u['document_id']}/shares", {"user_id": colleague.me(TENANT)[1]["user"]["id"]})[0] == 204 and messages(), f"{step}: a colleague gets it", colleague.body[:200])
     all_ = everything()
     check((2, h2) in all_[u["document_id"]][3] and (1, h1) in all_[u["document_id"]][3], f"{step}: both versions have the right content", all_[u["document_id"]])
     return all_
@@ -119,6 +132,7 @@ def same(before, step, waiting):
     """After a change of versions: still signed in, everything is there, and the file on its way arrives."""
     check(who.me(TENANT)[0] == 200, f"{step}: people are still signed in", who.body[:200])
     check(stack.Browser().login(TENANT, EMAIL, stack.PASSWORD).me(TENANT)[0] == 200, f"{step}: others can sign in")
+    check(messages(), f"{step}: the messages of a colleague can be read", colleague.body[:200])
     upload, h = waiting
     u = until(lambda: stored(upload))
     check(u, f"{step}: the file that was on its way is stored", api("GET", f"/uploads/{upload}"))
@@ -146,12 +160,12 @@ def dms(old):
     run("make", "dev", at=OLD)
     settings(OLD, ROOT)
     print(f"      the DMS of {run('git', 'log', '-1', '--format=%h, %as', old)} runs", flush=True)
-    global stack, check, who
+    global stack, check
     import stack
     from stack import check
     stack.ROOT = OLD
     run("scripts/files.sh", "add", TENANT, "Update", EMAIL, at=OLD)
-    who = stack.enter(TENANT, EMAIL)
+    begin()
 
     def new():
         settings(OLD, ROOT)
@@ -181,11 +195,11 @@ def dms(old):
 
 
 def opencloud(old, new):
-    global stack, check, who
+    global stack, check
     import stack
     from stack import check
     run("scripts/files.sh", "add", TENANT, "Update", EMAIL)
-    who = stack.enter(TENANT, EMAIL)
+    begin()
 
     def to(version):
         run("scripts/files.sh", "opencloud", TENANT, version)

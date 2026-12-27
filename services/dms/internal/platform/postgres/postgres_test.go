@@ -485,7 +485,7 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`SELECT * FROM storage_usage`, `DELETE FROM storage_findings`, `DELETE FROM storage_checks`,
 			`SELECT * FROM find_active_tenant('tenant-a')`,
 			`UPDATE notifications SET read_at = now()`, `DELETE FROM notifications`, `DELETE FROM notification_emails`, `UPDATE notification_emails SET attempts = 0`,
-			`UPDATE notification_preferences SET email_tasks = true`, `UPDATE document_shares SET can_edit = true`, `INSERT INTO document_shares SELECT * FROM document_shares`,
+			`UPDATE notification_preferences SET email_tasks = true`, `UPDATE notification_preferences SET email_shares = false`, `UPDATE document_shares SET can_edit = true`, `INSERT INTO document_shares SELECT * FROM document_shares`,
 			`DELETE FROM search_entries`, `INSERT INTO search_entries SELECT * FROM search_entries`, `DELETE FROM search_checks`, `UPDATE tag_names SET name = 'x'`,
 			`SELECT * FROM external_links`, `SELECT * FROM external_link_visits`, `SELECT address FROM external_link_codes`, `SELECT code FROM external_link_codes`, `DELETE FROM external_link_codes`,
 			`UPDATE external_link_codes SET guesses = 0`,

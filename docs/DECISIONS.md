@@ -1113,3 +1113,20 @@ new functions, not a theme, and are not part of this decision.
 **Consequence.** The colours stand three times: for the website, for the pages of Keycloak and for its emails, because mail programs understand no variables.
 Tests compare them. The logo and the pile of papers are pictures with colours of their own, which no test compares.
 - Keycloak keeps the look of its pages in memory. `scripts/start.sh` restarts it when files of the theme are newer than its last start, so an update shows the new pages.
+
+## ADR-053: Messages about shared documents — Proposed
+**Decision.** Extends ADR-025.
+- *Who gets one.* The person, the members of the group or the members of the department with whom a document is shared. Not the person who shares it, not the
+  owner, nobody to whom a role denies documents, and nobody whom another share reaches already. Changing a share is no news.
+- *One message for each document* until it is read. Opening the document reads it. It does not count any more when the sharing has ended or the document is in the trash.
+- *By email after five minutes.* Everything that was shared with somebody in between goes into the same email, up to 20 documents by name. Who has
+  read the message by then gets no email. Everybody can switch these emails off.
+- *What the email says.* Who has shared what: number and title, for confidential documents only the number. It is checked again before sending, as in ADR-025.
+- *More than 200 people at once get no emails*, only the messages in the DMS. Otherwise one click could send thousands.
+- *People outside get nothing from the DMS.* Whoever makes a link sends it (ADR-029).
+**Why.** Until now somebody had to tell a colleague by other means. Sharing ten documents must not mean ten emails.
+**Consequence.**
+- Who joins a group or department later gets no message about what was shared with it before.
+- The email comes a few minutes late. The message in the DMS comes at once.
+- The email names the person who has shared, if they have a name in the DMS; the program that sends emails still cannot read addresses.
+- Going back to the version before hides these messages until the next update; nothing is lost.

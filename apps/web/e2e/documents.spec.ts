@@ -167,6 +167,8 @@ test("documents from upload to trash", async ({ browser }) => {
     await choose(bob, cleoMail);
     await bob.getByRole("button", { name: "Share", exact: true }).click();
     await expect(row(bob, "Cleo")).toContainText("Can download");
+    await open(cleo, inbox(cleo), "Messages");
+    await expect(row(cleo, "Shared with you by Bob")).toContainText("New");
     await openTab(cleo, "Documents");
     await cleo.getByRole("link", { name: "Shared with me" }).click();
     await openItem(cleo, `Plan A ${run}`);
@@ -188,6 +190,8 @@ test("documents from upload to trash", async ({ browser }) => {
     await expect(bob.getByText("Not shared with anyone.")).toBeVisible();
     await cleo.reload();
     await expect(cleo.getByRole("heading", { name: "This does not exist" })).toBeVisible();
+    await open(cleo, inbox(cleo), "Messages");
+    await expect(row(cleo, "(not any more)")).not.toContainText("New");
 
     await bob.getByLabel("Share with").selectOption("a department");
     await bob.getByLabel("Members of").selectOption({ label: sales });

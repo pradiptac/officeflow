@@ -218,14 +218,14 @@ func TestEmailSettings(t *testing.T) {
 	s := start(t)
 	a, server := s.tenant("acme"), mailtest.New(t)
 	p := a.people("tasks", "results", "nothing", "read", "gone")
-	if got := p[0].want("200", "GET", "/notification-settings", nil); got["email_tasks"] != true || got["email_results"] != true || got["email_comments"] != true {
+	if got := p[0].want("200", "GET", "/notification-settings", nil); got["email_tasks"] != true || got["email_results"] != true || got["email_comments"] != true || got["email_shares"] != true {
 		t.Error("at first everything:", got)
 	}
-	p[0].want("400", "PUT", "/notification-settings", obj{"email_tasks": true, "email_results": true})
-	p[0].want("204", "PUT", "/notification-settings", obj{"email_tasks": true, "email_results": false, "email_comments": true})
-	p[1].want("204", "PUT", "/notification-settings", obj{"email_tasks": false, "email_results": true, "email_comments": true})
-	p[2].want("204", "PUT", "/notification-settings", obj{"email_tasks": true, "email_results": true, "email_comments": true})
-	p[2].want("204", "PUT", "/notification-settings", obj{"email_tasks": false, "email_results": false, "email_comments": true})
+	p[0].want("400", "PUT", "/notification-settings", obj{"email_tasks": true, "email_results": true, "email_comments": true})
+	p[0].want("204", "PUT", "/notification-settings", obj{"email_tasks": true, "email_results": false, "email_comments": true, "email_shares": true})
+	p[1].want("204", "PUT", "/notification-settings", obj{"email_tasks": false, "email_results": true, "email_comments": true, "email_shares": true})
+	p[2].want("204", "PUT", "/notification-settings", obj{"email_tasks": true, "email_results": true, "email_comments": true, "email_shares": true})
+	p[2].want("204", "PUT", "/notification-settings", obj{"email_tasks": false, "email_results": false, "email_comments": true, "email_shares": true})
 	if got := p[2].want("200", "GET", "/notification-settings", nil); got["email_tasks"] != false || got["email_results"] != false || got["email_comments"] != true {
 		t.Error(got)
 	}
@@ -376,7 +376,7 @@ func TestMessagesOfOthersAreOutOfReach(t *testing.T) {
 		}
 		p.want("204", "POST", "/notifications/read", obj{"document_id": id}) // only their own
 		p.want("204", "POST", "/notifications/read", obj{"up_to": message})
-		p.want("204", "PUT", "/notification-settings", obj{"email_tasks": false, "email_results": false, "email_comments": true})
+		p.want("204", "PUT", "/notification-settings", obj{"email_tasks": false, "email_results": false, "email_comments": true, "email_shares": true})
 	}
 	if mine.unread() != 1 || mine.want("200", "GET", "/notification-settings", nil)["email_tasks"] != true {
 		t.Error("somebody else has changed it")

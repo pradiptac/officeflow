@@ -19,7 +19,7 @@ somebody can do something or a timer runs, and at the end nothing is left open.
 | D | Messages in the DMS and by email | Done, ADR-025, `make e2e`, `make smoke` |
 
 ## Limits
-- Every message is an email of its own; there is no daily summary. Sharing a document sends none.
+- Every message is an email of its own; there is no daily summary. Only shares of a few minutes come together (ADR-053).
 - If everybody who could still answer was switched off, nobody gets a message. The workflow is
   listed for those who manage workflows.
 - Steps are moved with buttons, not by dragging, and only within their row.

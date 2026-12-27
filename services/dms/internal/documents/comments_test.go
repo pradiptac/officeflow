@@ -199,6 +199,7 @@ func TestMessagesAboutComments(t *testing.T) {
 	for _, x := range p[1:] {
 		owner.want("204", "POST", "/documents/"+id+"/shares", obj{"user_id": x.id})
 	}
+	s.forget()
 	all := func() string {
 		t.Helper()
 		var out []string
@@ -254,7 +255,7 @@ func TestMessagesAboutComments(t *testing.T) {
 	// Somebody who does not want these emails, and one who may no longer see it.
 	silent.comment(id, "silent")
 	quiet.comment(id, "quiet")
-	silent.want("204", "PUT", "/notification-settings", obj{"email_tasks": true, "email_results": true, "email_comments": false})
+	silent.want("204", "PUT", "/notification-settings", obj{"email_tasks": true, "email_results": true, "email_comments": false, "email_shares": true})
 	if err := s.mail(server); err != nil {
 		t.Fatal(err)
 	}

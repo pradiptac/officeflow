@@ -25,6 +25,10 @@ it("says what there is to do and what has happened", () => {
   expect(news(message({ ...comment, from: ada, comments: 3 }))).toBe("3 comments, the first by Ada");
   expect(news(message({ ...comment, current: false }))).toBe("Comments (removed)");
   expect(news(message({ ...comment, document: null }))).toBe("Comments");
+  const shared = { kind: "shared", task: null, step: "", state: "", instance_id: null, from: ada } as const;
+  expect(news(message(shared))).toBe("Shared with you by Ada");
+  expect(news(message({ ...shared, current: false }))).toBe("Shared with you by Ada (not any more)");
+  expect(place(message(shared))).toBe("/documents/d");
 });
 
 it("leads to where something can be done", () => {

@@ -148,6 +148,8 @@ sequenceDiagram
   still matters and whether the person may see the document.
 - A message about comments stands for all that come until it is read (ADR-031). It keeps only the first comment; how many
   there are is counted when somebody looks. Writing a comment locks the document, so that nobody gets two messages or none.
+- An email about a shared document leaves after five minutes and takes along all others of the same person that wait (ADR-053). Those get the state
+  `dropped` and point to it with `sent_with`, so a second try names the same documents. A share with more than 200 people writes messages but no emails.
 
 ## Retention, archive and legal holds
 

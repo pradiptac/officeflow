@@ -71,6 +71,7 @@ export function ShareFields({ groups, departments, pages }: Props) {
         Last day (optional)
         <Input type="date" name="expires_at" />
       </FormField>
+      <Hint>They get a message, unless somebody has already shared this document with them.</Hint>
     </>
   );
 }

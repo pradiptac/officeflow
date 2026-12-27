@@ -33,7 +33,7 @@ export default async function Messages({ searchParams }: Props) {
         <h1>Messages</h1>
         {unread > 0 && !cursor && newest && <ApiButton method="POST" path="/notifications/read" body={{ up_to: newest.id }} label="Mark all as read" about="messages" />}
       </PageHead>
-      <Intro>What you are asked to do, what became of your documents, and what others wrote about them.</Intro>
+      <Intro>What you are asked to do, what became of your documents, what others wrote about them, and what they have shared with you.</Intro>
       <Views aria-label="Which messages">
         <Link href="/messages" aria-current={show === "all" ? "page" : undefined}>All</Link>
         <Link href="/messages?show=unread" aria-current={show === "unread" ? "page" : undefined}>New</Link>
@@ -71,6 +71,9 @@ export default async function Messages({ searchParams }: Props) {
           </Check>
           <Check>
             <Checkbox name="email_comments" defaultChecked={settings.email_comments} /> When others write about my documents, or where I have written too
+          </Check>
+          <Check>
+            <Checkbox name="email_shares" defaultChecked={settings.email_shares} /> When somebody shares documents with me. Those of a few minutes come together
           </Check>
           <p>Emails about comments do not say what was written. For confidential documents, emails contain only the number, not the title.</p>
         </ApiForm>

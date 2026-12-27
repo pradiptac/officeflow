@@ -610,6 +610,22 @@ print("\n## Comments")
 talk = settle(upload(b"talk", "talk.txt"))["document_id"]
 notes = f"/documents/{talk}/comments"
 a.api("smoke-a", "POST", f"/documents/{talk}/shares", {"user_id": me, "can_comment": False})
+heard = user.api("smoke-a", "GET", f"/notifications?document={talk}")[1]["notifications"]
+check(len(heard) == 1 and (heard[0]["kind"], heard[0]["unread"]) == ("shared", True), "somebody learns that a document was shared with them", heard)
+talked = get(a, f"/{talk}")[1]["number"]
+other = settle(upload(b"talk too", "talk2.txt"))["document_id"]
+a.api("smoke-a", "POST", f"/documents/{other}/shares", {"user_id": me})
+due = f"FROM notification_emails e WHERE e.state = 'waiting' AND e.notification_id IN (SELECT id FROM notifications WHERE kind = 'shared' AND document_id IN ('{talk}', '{other}'))"
+check(sql(f"SELECT count(*) {due} AND e.next_try_at > now() + interval '3 minutes'") == "2", "the emails wait for others")
+sql(f"UPDATE notification_emails SET next_try_at = now() WHERE state = 'waiting' AND notification_id = '{heard[0]['id']}'")
+end, letters = time.time() + 30, []
+while time.time() < end and not letters:
+    time.sleep(0.5)
+    found = json.loads(http("/api/v1/search?query=" + urllib.parse.quote('to:"user@smoke-a.example"'), MAIL)[1])["messages"]
+    texts = [json.loads(http(f"/api/v1/message/{m['ID']}", MAIL)[1])["Text"] for m in found if "shared with you" in m["Subject"]]
+    letters = [t for t in texts if talked in t]
+check(len(letters) == 1 and get(a, f"/{other}")[1]["number"] in letters[0] and sql(f"SELECT count(*) {due}") == "0", "then one email names all of them", letters)
+check(b.api("smoke-b", "GET", f"/notifications?document={talk}")[1]["notifications"] == [], "another tenant learns nothing")
 code, out = a.api("smoke-a", "POST", notes, {"text": f"Please look {MARK}"})
 check(code == 201 and out["version"] == 1, "the owner writes a comment", out)
 code, out = user.api("smoke-a", "GET", notes)
@@ -772,7 +788,7 @@ for name, u in (("scanner", unchecked), ("OpenCloud", early), ("object storage",
     check(same(u), f"no file is lost: {name}", u)
 check(same(first), "the first file is still unchanged")
 got = sql(f"SELECT count(*), count(DISTINCT file_id) FROM uploads WHERE name LIKE '{MARK}%' AND state = 'stored'")
-check(got == "14|14", "every file is registered exactly once, and the destroyed one is gone", got)
+check(got == "15|15", "every file is registered exactly once, and the destroyed one is gone", got)
 got = sql("SELECT count(*) FROM files f LEFT JOIN uploads u ON u.file_id = f.id WHERE u.id IS NULL")
 check(got == "0", "no file is registered without its upload", got)
 docker("stop", FILES)

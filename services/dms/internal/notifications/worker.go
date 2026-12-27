@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -167,12 +168,17 @@ func (w *Worker) settle(ctx context.Context, e postgres.Email, change string, ar
 func (w *Worker) compose(ctx context.Context, e postgres.Email) (to string, content []byte, err error) {
 	err = w.db.InTenant(ctx, e.Tenant, func(tx pgx.Tx) error {
 		var user uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT user_id FROM notifications WHERE tenant_id = $1 AND id = $2`, e.Tenant, e.ID).Scan(&user); err != nil {
+		var kind string
+		if err := tx.QueryRow(ctx, `SELECT user_id, kind FROM notifications WHERE tenant_id = $1 AND id = $2`, e.Tenant, e.ID).Scan(&user, &kind); err != nil {
 			return err
 		}
 		args := []any{e.Tenant, e.ID}
 		may, err := visible(ctx, tx, e.Tenant, user, &args)
 		if err != nil {
+			return err
+		}
+		if kind == Shared {
+			to, content, err = w.composeShares(ctx, tx, e, user, may, args)
 			return err
 		}
 		var f facts
@@ -200,6 +206,44 @@ func (w *Worker) compose(ctx context.Context, e postgres.Email) (to string, cont
 		return err
 	})
 	return to, content, err
+}
+
+// composeShares writes one email about everything that was shared with somebody lately. The
+// messages that it stands for are found again if it has to be written again.
+func (w *Worker) composeShares(ctx context.Context, tx pgx.Tx, e postgres.Email, user uuid.UUID, may string, args []any) (to string, content []byte, err error) {
+	if e.Attempt == 1 { // later it could be a second copy of an email that has arrived
+		// Those that another worker has now, or that were tried before, stay emails of their own.
+		if _, err := tx.Exec(ctx, `
+			WITH others AS (
+				SELECT o.notification_id FROM notification_emails o JOIN notifications n ON n.tenant_id = o.tenant_id AND n.id = o.notification_id
+				WHERE o.tenant_id = $1 AND o.notification_id <> $2 AND o.state = 'waiting' AND o.attempts = 0 AND n.user_id = $3 AND n.kind = 'shared'
+				FOR UPDATE OF o SKIP LOCKED
+			)
+			UPDATE notification_emails o SET state = 'dropped', ended_at = now(), sent_with = $2 FROM others WHERE o.tenant_id = $1 AND o.notification_id = others.notification_id`,
+			e.Tenant, e.ID, user); err != nil {
+			return "", nil, err
+		}
+	}
+	args = append(args, user)
+	rows, err := tx.Query(ctx, `
+		SELECT d.id, d.number, CASE d.classification WHEN 'internal' THEN d.title ELSE '' END, coalesce(nullif(a.display_name, ''), 'Somebody')
+		FROM notifications n`+joins+`
+		JOIN notification_emails o ON o.tenant_id = n.tenant_id AND o.notification_id = n.id
+		JOIN users u ON u.tenant_id = n.tenant_id AND u.id = n.user_id
+		JOIN users a ON a.tenant_id = n.tenant_id AND a.id = n.from_user_id
+		LEFT JOIN notification_preferences p ON p.tenant_id = n.tenant_id AND p.user_id = n.user_id
+		WHERE n.tenant_id = $1 AND $2 IN (n.id, o.sent_with) AND n.user_id = $`+strconv.Itoa(len(args))+` AND n.kind = 'shared' AND n.read_at IS NULL
+			AND u.status <> 'disabled' AND coalesce(p.email_shares, true) AND `+current+` AND `+may+` ORDER BY n.id`, args...)
+	if err != nil {
+		return "", nil, err
+	}
+	shares, err := pgx.CollectRows(rows, pgx.RowToStructByPos[sharedDocument])
+	if err != nil || len(shares) == 0 {
+		return "", nil, err
+	}
+	subject, text := wordsAboutShares(shares, e.TenantName, func(path string) string { return tenancy.URL(w.base, e.Slug, path) })
+	content, err = mailer.Email{ID: e.ID.String() + "@" + w.base.Hostname(), From: w.server.From, FromName: e.TenantName, To: e.Address, Subject: subject, Text: text, Date: time.Now()}.Bytes()
+	return e.Address, content, err
 }
 
 // CodePurpose is what the code of a visitor is sealed for.
@@ -232,7 +276,6 @@ type facts struct {
 }
 
 func (f facts) words() (string, string) {
-	var subject []rune
 	if f.document == nil {
 		return f.several()
 	}
@@ -266,11 +309,42 @@ func (f facts) words() (string, string) {
 		lines = append(lines, "Due on: "+f.due)
 	}
 	lines = append(lines, "", "Open it: "+f.url(path), "", "-- ", f.tenant+", document management", "Choose which emails you get: "+f.url("/messages"))
-	subject = []rune(what + ": " + paper)
-	if len(subject) > longestSubject { // the text has the whole title
-		subject = append(subject[:longestSubject-1], '…')
+	return cut(what + ": " + paper), strings.Join(lines, "\r\n") + "\r\n"
+}
+
+// cut keeps a subject short. The text has the whole title.
+func cut(subject string) string {
+	if letters := []rune(subject); len(letters) > longestSubject {
+		return string(letters[:longestSubject-1]) + "…"
 	}
-	return string(subject), strings.Join(lines, "\r\n") + "\r\n"
+	return subject
+}
+
+const mostNamed = 20 // documents in one email
+
+// sharedDocument has no title if it is confidential.
+type sharedDocument struct {
+	ID                  uuid.UUID
+	Number, Title, From string
+}
+
+func (s sharedDocument) name() string { return strings.TrimSpace(s.Number + " " + s.Title) }
+
+func wordsAboutShares(shares []sharedDocument, tenant string, url func(path string) string) (string, string) {
+	subject, path := "Shared with you: "+shares[0].name(), "/documents/"+shares[0].ID.String()
+	lines := []string{shares[0].From + " has shared a document with you.", "", "Document: " + shares[0].name()}
+	if len(shares) > 1 {
+		subject, path = strconv.Itoa(len(shares))+" documents were shared with you", "/documents?place=shared"
+		lines = []string{"These documents were shared with you:", ""}
+		for _, s := range shares[:min(len(shares), mostNamed)] {
+			lines = append(lines, "- "+s.name()+", by "+s.From)
+		}
+		if more := len(shares) - mostNamed; more > 0 {
+			lines = append(lines, "- and "+strconv.Itoa(more)+" more")
+		}
+	}
+	lines = append(lines, "", "Open it: "+url(path), "", "-- ", tenant+", document management", "Choose which emails you get: "+url("/messages"))
+	return cut(subject), strings.Join(lines, "\r\n") + "\r\n"
 }
 
 // several writes an email about more than one document. It names none of them.

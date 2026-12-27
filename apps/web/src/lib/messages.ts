@@ -29,6 +29,9 @@ export function news({ kind, task, step, state, from, current, comments }: Pick<
     case "destruction_own":
       return current ? "Somebody has approved it. Say in time if one of them is still needed" : "Settled";
   }
+  if (kind === "shared") {
+    return `Shared with you${from ? ` by ${from.name}` : ""}${current ? "" : " (not any more)"}`;
+  }
   if (kind === "comment") {
     if (!from) {
       return current ? "Comments" : "Comments (removed)";

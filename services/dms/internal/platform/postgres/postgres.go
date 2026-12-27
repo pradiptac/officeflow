@@ -31,6 +31,7 @@ func Open(ctx context.Context, url string) (*DB, error) {
 	}
 	// Compiling a query takes PostgreSQL up to three seconds, and running ours a few milliseconds (ADR-046).
 	cfg.ConnConfig.RuntimeParams["jit"] = "off"
+	cfg.ConnConfig.RuntimeParams["dms.knows"] = "shared" // the newest kind of messages, see migration 28
 	cfg.AfterConnect = refusePrivilegedRole
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

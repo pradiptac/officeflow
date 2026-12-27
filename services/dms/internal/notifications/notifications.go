@@ -29,6 +29,7 @@ const (
 	Stuck    = "stuck"    // nobody was found for a step
 	Finished = "finished" // a workflow has ended
 	Comment  = "comment"  // somebody has written about a document
+	Shared   = "shared"   // somebody has shared a document with the person
 
 	Ending            = "ending"             // periods of documents end soon, for those who look after retention
 	EndingOwn         = "ending_own"         // the same, for the owner
@@ -76,6 +77,30 @@ func Tell(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, actor *uuid.UUID, ki
 	return nil
 }
 
+const (
+	sharesWait = 5 * time.Minute // for others that can go into the same email
+	mostMailed = 200             // people who get an email about one share; the DMS tells everybody
+)
+
+// TellShared writes a message to each of the users that somebody has shared a document with them,
+// unless they have an unread one about it. The caller has to lock the document.
+func TellShared(ctx context.Context, tx pgx.Tx, tenant, actor, document uuid.UUID, users []uuid.UUID) error {
+	ids := make([]uuid.UUID, len(users))
+	for i := range ids {
+		ids[i] = uuid.NewV7()
+	}
+	_, err := tx.Exec(ctx, `
+		WITH message AS (
+			INSERT INTO notifications (id, tenant_id, user_id, kind, document_id, from_user_id)
+			SELECT x.id, $1, x.person, 'shared', $2, $3 FROM unnest($4::uuid[], $5::uuid[]) x (id, person)
+			WHERE NOT EXISTS (SELECT FROM notifications o WHERE o.tenant_id = $1 AND o.user_id = x.person AND o.document_id = $2 AND o.kind = 'shared' AND o.read_at IS NULL)
+			RETURNING tenant_id, id
+		)
+		INSERT INTO notification_emails (tenant_id, notification_id, next_try_at) SELECT tenant_id, id, now() + $6::interval FROM message WHERE $7`,
+		tenant, document, actor, ids, users, sharesWait, len(users) <= mostMailed)
+	return err
+}
+
 // joins finds what a message n is about now.
 const joins = ` LEFT JOIN workflow_instances i ON i.tenant_id = n.tenant_id AND i.id = n.instance_id
 	LEFT JOIN documents d ON d.tenant_id = n.tenant_id AND d.id = n.document_id
@@ -93,6 +118,9 @@ const current = `CASE WHEN n.kind IN ('finished', 'ending', 'ending_own', 'destr
 	ELSE CASE n.kind WHEN 'destruction' THEN q.state = 'open'
 	WHEN 'destruction_own' THEN q.state = 'approved' AND EXISTS (SELECT FROM destruction_items x WHERE x.tenant_id = n.tenant_id AND x.request_id = n.request_id AND x.state = 'waiting')
 	WHEN 'comment' THEN c.written > 0
+	WHEN 'shared' THEN d.deleted_at IS NULL AND EXISTS (SELECT FROM document_shares h WHERE h.tenant_id = n.tenant_id AND h.document_id = n.document_id AND (h.expires_at IS NULL OR h.expires_at > now())
+		AND (h.user_id = n.user_id OR h.group_id IN (SELECT y.group_id FROM group_members y WHERE y.tenant_id = n.tenant_id AND y.user_id = n.user_id)
+			OR h.department_id IN (SELECT y.department_id FROM department_members y WHERE y.tenant_id = n.tenant_id AND y.user_id = n.user_id)))
 	WHEN 'stuck' THEN s.state = 'active' AND s.missing > 0
 	WHEN 'overdue' THEN s.state = 'active' AND coalesce(k.state = 'open', true)
 	ELSE k.state = 'open' END END`
@@ -180,7 +208,7 @@ type Message struct {
 	Step      string     `json:"step"`  // its name, or empty
 	DueAt     *time.Time `json:"due_at"`
 	Task      *task      `json:"task"`
-	From      *person    `json:"from"`     // who gave them the task or wrote the first comment; null: the workflow
+	From      *person    `json:"from"`     // who gave them the task, wrote the first comment or shared the document; null: the workflow
 	Comments  int        `json:"comments"` // how many came until it was read, without removed ones
 }
 
@@ -312,12 +340,13 @@ type Settings struct {
 	Tasks    *bool `json:"email_tasks"`
 	Results  *bool `json:"email_results"`
 	Comments *bool `json:"email_comments"`
+	Shares   *bool `json:"email_shares"`
 }
 
 func (s *Service) settings(w http.ResponseWriter, r *http.Request) error {
-	out := Settings{Tasks: new(true), Results: new(true), Comments: new(true)}
+	out := Settings{Tasks: new(true), Results: new(true), Comments: new(true), Shares: new(true)}
 	if err := s.in(r, func(c call) error {
-		err := c.QueryRow(c, `SELECT email_tasks, email_results, email_comments FROM notification_preferences WHERE tenant_id = $1 AND user_id = $2`, c.tenant, c.user).Scan(&out.Tasks, &out.Results, &out.Comments)
+		err := c.QueryRow(c, `SELECT email_tasks, email_results, email_comments, email_shares FROM notification_preferences WHERE tenant_id = $1 AND user_id = $2`, c.tenant, c.user).Scan(&out.Tasks, &out.Results, &out.Comments, &out.Shares)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -334,12 +363,12 @@ func (s *Service) setSettings(w http.ResponseWriter, r *http.Request) error {
 	if err := httpapi.ReadJSON(w, r, &in); err != nil {
 		return err
 	}
-	if in.Tasks == nil || in.Results == nil || in.Comments == nil {
-		return httpapi.Invalid("Send email_tasks, email_results and email_comments.")
+	if in.Tasks == nil || in.Results == nil || in.Comments == nil || in.Shares == nil {
+		return httpapi.Invalid("Send email_tasks, email_results, email_comments and email_shares.")
 	}
 	if err := s.in(r, func(c call) error {
-		_, err := c.Exec(c, `INSERT INTO notification_preferences (tenant_id, user_id, email_tasks, email_results, email_comments) VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (tenant_id, user_id) DO UPDATE SET email_tasks = $3, email_results = $4, email_comments = $5`, c.tenant, c.user, in.Tasks, in.Results, in.Comments)
+		_, err := c.Exec(c, `INSERT INTO notification_preferences (tenant_id, user_id, email_tasks, email_results, email_comments, email_shares) VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (tenant_id, user_id) DO UPDATE SET email_tasks = $3, email_results = $4, email_comments = $5, email_shares = $6`, c.tenant, c.user, in.Tasks, in.Results, in.Comments, in.Shares)
 		return err
 	}); err != nil {
 		return err
