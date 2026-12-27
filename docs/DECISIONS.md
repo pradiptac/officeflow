@@ -1114,7 +1114,7 @@ new functions, not a theme, and are not part of this decision.
 Tests compare them. The logo and the pile of papers are pictures with colours of their own, which no test compares.
 - Keycloak keeps the look of its pages in memory. `scripts/start.sh` restarts it when files of the theme are newer than its last start, so an update shows the new pages.
 
-## ADR-053: Messages about shared documents — Proposed
+## ADR-053: Messages about shared documents — Accepted (owner, 2026-12-27)
 **Decision.** Extends ADR-025.
 - *Who gets one.* The person, the members of the group or the members of the department with whom a document is shared. Not the person who shares it, not the
   owner, nobody to whom a role denies documents, and nobody whom another share reaches already. Changing a share is no news.

@@ -247,7 +247,7 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 - Realms get this with `tenantctl sync`, which `make dev` and every update run.
 
 ## Done after M11: messages about shared documents
-- Whom a document is shared with, directly, by a group or by a department, gets a message and an email (ADR-053, waits for approval).
+- Whom a document is shared with, directly, by a group or by a department, gets a message and an email (ADR-053).
   `PUT /api/v1/notification-settings` now needs `email_shares` too.
 - Migration 28 has the policy `known_kinds`: the version before does not see the new messages, so going back works. The policy and the setting `dms.knows` can go one version later.
 
