@@ -71,11 +71,11 @@ session. Operators can change these numbers. Above them the answer is `429 TOO_M
 
 ## Example: adding a document
 
-1. Announce the file. The `Idempotency-Key` is a new random text for every file; the same key again returns the same upload.
+1. Announce the file. The `Idempotency-Key` is a new text for every file, best a random one; the same key again returns the same upload.
 
    ```http
    POST /api/v1/uploads
-   Idempotency-Key: 6f1c0a52-7f0e-4c58-9d0b-2f7f1f0f6a11
+   Idempotency-Key: contract-upload-1
    Content-Type: application/json
 
    { "name": "contract.pdf", "size": 48213 }
