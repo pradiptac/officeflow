@@ -363,7 +363,9 @@ services:
       KC_BOOTSTRAP_ADMIN_CLIENT_ID: tenantctl
       KC_BOOTSTRAP_ADMIN_CLIENT_SECRET: ${KEYCLOAK_TENANTCTL_SECRET:?}
     network_mode: service:keycloak-tls
-    volumes: [{ type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: trust } }]
+    volumes:
+      - { type: volume, source: certificates, target: /certificates, read_only: true, volume: { subpath: trust } }
+      - ./deployments/keycloak/dms:/opt/keycloak/themes/dms:ro # how its pages and emails look; without it Keycloak uses its own
     depends_on: { postgres: { condition: service_healthy } }
     healthcheck:
       test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && read -r line <&3 && [[ $$line == *' 200 '* ]]"]

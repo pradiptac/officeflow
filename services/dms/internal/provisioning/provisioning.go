@@ -26,6 +26,8 @@ import (
 
 const invitationTime = 72 * time.Hour
 
+const theme = "dms" // in deployments/keycloak
+
 // Database is one connection, or a pool of them.
 type Database interface {
 	Begin(context.Context) (pgx.Tx, error)
@@ -229,13 +231,18 @@ func (s *Service) Sync(ctx context.Context) error {
 
 // realmSettings are the same for tenants and for the platform.
 func (s *Service) realmSettings(name string, idle, life time.Duration) map[string]any {
+	smtp := maps.Clone(s.SMTP)
+	if smtp != nil {
+		smtp["fromDisplayName"] = name
+	}
 	//nolint:gosec // a password policy, not a password
 	return map[string]any{
-		"enabled": true, "displayName": name, "sslRequired": "external",
+		"enabled": true, "displayName": name, "loginTheme": theme, "emailTheme": theme, "sslRequired": "external",
 		"registrationAllowed": false, "resetPasswordAllowed": true, "loginWithEmailAllowed": true, "duplicateEmailsAllowed": false,
 		"bruteForceProtected": true, "passwordPolicy": "length(12) and notUsername(undefined) and notEmail(undefined)",
-		"accessTokenLifespan": 300, "ssoSessionIdleTimeout": int(idle.Seconds()), "ssoSessionMaxLifespan": int(life.Seconds()),
-		"smtpServer": s.SMTP,
+		"accessTokenLifespan": 300, "actionTokenGeneratedByUserLifespan": 1800, // for the link to a new password: some emails take a while
+		"ssoSessionIdleTimeout": int(idle.Seconds()), "ssoSessionMaxLifespan": int(life.Seconds()),
+		"smtpServer": smtp,
 	}
 }
 
@@ -278,6 +285,7 @@ func (s *Service) syncLogin(ctx context.Context, realm string, keys *secret.Keys
 		"name": "DMS", "enabled": true, "protocol": "openid-connect", "publicClient": false,
 		"standardFlowEnabled": true, "implicitFlowEnabled": false, "directAccessGrantsEnabled": false, "serviceAccountsEnabled": false,
 		"fullScopeAllowed": false, "clientAuthenticatorType": "client-jwt", "attributes": signature(jwks, map[string]string{"pkce.code.challenge.method": "S256"}),
+		"baseUrl":      tenancy.URL(s.Base, realm, "/"), // the way on from a page that says that something did not work
 		"redirectUris": []string{tenancy.URL(s.Base, realm, login.CallbackPath), tenancy.URL(s.Base, realm, "/")},
 		"webOrigins":   []string{},
 	})

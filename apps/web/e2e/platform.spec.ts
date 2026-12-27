@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { accept, address, command, email, open, openItem, openTab, row, run } from "./helpers";
+import { accept, address, command, email, enterName, open, openItem, openTab, row, run } from "./helpers";
 
 const password = `Test-${run}-operator`; // works only on this computer, for a person of this run
 
@@ -25,9 +25,10 @@ test("an operator suspends an organization, lets it in again, and creates anothe
   const odo = await accept(browser, tenant, administrator, "Odo");
 
   // The invitation asks for an app with codes and for a password.
-  const link = /http:\/\/\S+/.exec(await email(browser, olga, "Update Your Account"))?.[0] ?? "";
+  const link = /http:\/\/\S+/.exec(await email(browser, olga, "Set up your access"))?.[0] ?? "";
   await page.goto(link);
-  await page.getByRole("link", { name: "proceed" }).click();
+  await page.getByRole("link", { name: "Continue" }).click();
+  await enterName(page, "Olga");
   const secret = await page.locator("#totpSecret").inputValue();
   await page.locator("#totp").fill(digits(secret));
   await page.locator("[type=submit]").first().click();
@@ -44,9 +45,6 @@ test("an operator suspends an organization, lets it in again, and creates anothe
     await page.locator("#otp").fill(digits(secret, 1)); // each code works once
     await page.locator("[type=submit]").first().click();
   }
-  await page.locator("#firstName").fill("Olga");
-  await page.locator("#lastName").fill(`Test${run}`);
-  await page.locator("[type=submit]").first().click();
 
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await openTab(page, "Plans");

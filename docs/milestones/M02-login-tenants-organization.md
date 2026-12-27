@@ -17,4 +17,4 @@ Both "every" tests fail if a new table, or a new endpoint that takes data, is no
 | General request limits per tenant | M3 and M11. Now: Keycloak blocks password guessing, and invitations are limited |
 | Outbox and events | M3; nothing listens to changes of the organization yet |
 | Separate internal address for the Keycloak administration | before production |
-| Own design and texts for login page and invitation mail | before the first customer |
+| Own design and texts for login page and invitation mail | done after M11 (ADR-051) |

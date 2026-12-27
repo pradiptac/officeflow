@@ -1,0 +1,350 @@
+/* The sign-in pages look like the entrance of the DMS (apps/web/src/components/entrance.tsx).
+   The colours are those of apps/web/src/app/globals.css; a test compares them. */
+@font-face {
+  font-family: "Geist Variable";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../fonts/geist-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Geist Variable";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../fonts/geist-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root,
+:root:where(.pf-v5-theme-dark) {
+  color-scheme: light dark;
+  --background: light-dark(#f8f9fb, #0f141b);
+  --foreground: light-dark(#16202e, #e6ebf2);
+  --card: light-dark(#ffffff, #161d27);
+  --muted: light-dark(#eff2f6, #1e2733);
+  --muted-foreground: light-dark(#536074, #a3aebe);
+  --primary: light-dark(#1d4fa0, #9cc1f7);
+  --primary-foreground: light-dark(#ffffff, #0f2340);
+  --destructive: light-dark(#b3261e, #f28b82);
+  --success: light-dark(#17693b, #5cc98a);
+  --warning: light-dark(#87500a, #e5ae55);
+  --border: light-dark(#dce2ea, #2a3442);
+  --input: light-dark(#7f8ca0, #6d7b8f);
+
+  --pf-v5-global--FontFamily--text: "Geist Variable", system-ui, sans-serif;
+  --pf-v5-global--FontFamily--heading: "Geist Variable", system-ui, sans-serif;
+  --pf-v5-global--Color--100: var(--foreground);
+  --pf-v5-global--Color--200: var(--muted-foreground);
+  --pf-v5-global--BackgroundColor--100: var(--background);
+  --pf-v5-global--link--Color: var(--primary);
+  --pf-v5-global--link--Color--hover: var(--primary);
+  --pf-v5-global--primary-color--100: var(--primary);
+  --pf-v5-global--danger-color--100: var(--destructive);
+}
+
+.login-pf body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: "Geist Variable", system-ui, sans-serif;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+/* One column; on wide screens the pile of documents lies on the right. */
+.pf-v5-c-login {
+  display: grid;
+  align-items: stretch;
+  justify-content: stretch;
+  min-height: 100dvh;
+  padding: 0;
+}
+
+.pf-v5-c-login .pf-v5-c-login__container {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 1.5rem;
+}
+
+@media (min-width: 40rem) {
+  .pf-v5-c-login .pf-v5-c-login__container {
+    padding: 2.5rem 3rem;
+  }
+}
+
+@media (min-width: 64rem) {
+  .pf-v5-c-login {
+    grid-template-columns: 1fr 1.1fr;
+  }
+
+  .pf-v5-c-login::after {
+    content: "";
+    background: url("../img/pile.svg") center / min(34rem, 92%) no-repeat, radial-gradient(rgb(255 255 255 / 0.13) 1px, transparent 1px) 0 0 / 22px 22px, #15315f;
+  }
+}
+
+/* The name of the organization. */
+.pf-v5-c-login__header {
+  margin: 0;
+  padding: 0;
+}
+
+#kc-header-wrapper {
+  display: grid;
+  grid-template-columns: 2rem 1fr;
+  column-gap: 0.625rem;
+  color: var(--foreground) !important; /* Keycloak has one too */
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+
+#kc-header-wrapper::before {
+  content: "";
+  grid-row: span 2;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.375rem;
+  background: url("../img/icon.svg") center / cover;
+}
+
+#kc-header-wrapper::after {
+  content: "Document management";
+  grid-column: 2;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.pf-v5-c-login .pf-v5-c-login__main {
+  width: 100%;
+  max-width: 28rem;
+  margin: auto 0;
+  padding: 3rem 0;
+  background: none;
+  box-shadow: none;
+}
+
+@media (min-width: 64rem) {
+  .pf-v5-c-login .pf-v5-c-login__main {
+    margin-inline: auto;
+  }
+}
+
+.pf-v5-c-login__main .pf-v5-c-login__main-header {
+  display: block;
+  padding: 0 0 1.5rem;
+  border: 0;
+}
+
+.pf-v5-c-login__main .pf-v5-c-login__main-body,
+.pf-v5-c-login__main .pf-v5-c-login__main-footer {
+  padding: 0;
+}
+
+.pf-v5-c-login__main .pf-v5-c-login__main-footer-band {
+  padding: 0;
+  background: none;
+  text-align: left;
+}
+
+#kc-page-title {
+  font-size: 1.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+#kc-page-title::before {
+  content: none;
+}
+
+/* Fields */
+.pf-v5-c-form__label-text,
+.pf-v5-c-check__label {
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+
+.pf-v5-c-form__label-text {
+  font-weight: 500;
+}
+
+.pf-v5-c-form-control {
+  --pf-v5-c-form-control--BackgroundColor: var(--card);
+  --pf-v5-c-form-control--Color: var(--foreground);
+  overflow: hidden;
+  border: 1px solid var(--input);
+  border-radius: 0.375rem;
+  background: var(--card);
+}
+
+.pf-v5-c-form-control::before,
+.pf-v5-c-form-control::after,
+.pf-v5-c-input-group .pf-v5-c-button::before,
+.pf-v5-c-input-group .pf-v5-c-button::after {
+  content: none;
+}
+
+.pf-v5-c-form-control > input {
+  min-height: 2.75rem;
+  color: var(--foreground);
+  font-size: 1rem; /* smaller, and telephones zoom in */
+  outline: 0;
+}
+
+.pf-v5-c-form-control.pf-m-readonly,
+.pf-v5-c-form-control:has(:disabled) {
+  border-color: var(--border);
+  background: var(--muted);
+}
+
+.pf-v5-c-form-control > input:disabled {
+  color: var(--muted-foreground);
+  -webkit-text-fill-color: currentcolor;
+}
+
+.pf-v5-c-form-control.pf-m-error {
+  border-color: var(--destructive);
+}
+
+.pf-v5-c-form-control__utilities {
+  align-self: center;
+  padding-block: 0;
+}
+
+.pf-v5-c-input-group {
+  gap: 0.5rem;
+}
+
+.pf-v5-c-input-group .pf-v5-c-button {
+  width: 2.875rem;
+  height: 100%;
+  border: 1px solid var(--input);
+  border-radius: 0.375rem;
+  background: var(--card);
+  color: var(--muted-foreground);
+}
+
+.pf-v5-c-form-control:focus-within,
+a:focus-visible,
+button:focus-visible,
+.pf-v5-c-check__input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.pf-v5-c-check__input {
+  accent-color: var(--primary);
+}
+
+.pf-v5-c-form__label-required,
+.pf-v5-c-helper-text__item-text.pf-m-error,
+.pf-v5-c-helper-text__item.pf-m-error .pf-v5-c-helper-text__item-text,
+.pf-v5-c-form-control__icon.pf-m-status {
+  color: var(--destructive);
+}
+
+/* Buttons and links */
+.pf-v5-c-login a:not(.pf-v5-c-button) {
+  color: var(--primary);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
+  text-underline-offset: 0.2em;
+}
+
+.pf-v5-c-login a:not(.pf-v5-c-button):hover {
+  text-decoration-color: currentcolor;
+}
+
+.pf-v5-c-form__actions .pf-v5-c-button,
+.pf-v5-c-login__main-body > form > .pf-v5-c-button,
+#kc-info-message .pf-v5-c-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.25rem;
+  border-radius: 0.375rem;
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.pf-v5-c-button::after {
+  border-radius: inherit;
+}
+
+.pf-v5-c-button.pf-m-primary {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.pf-v5-c-button.pf-m-primary:hover {
+  background: color-mix(in oklab, var(--primary) 88%, var(--foreground));
+}
+
+.pf-v5-c-button.pf-m-secondary {
+  border: 1px solid var(--input);
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.pf-v5-c-button.pf-m-secondary::after {
+  content: none;
+}
+
+/* What Keycloak has to say */
+.pf-v5-c-alert.pf-m-inline {
+  --tone: var(--foreground);
+  align-items: start;
+  margin-bottom: 1.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--tone) 35%, transparent);
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, var(--tone) 7%, var(--card));
+}
+
+.pf-v5-c-alert.pf-m-danger { --tone: var(--destructive); }
+.pf-v5-c-alert.pf-m-success { --tone: var(--success); }
+
+/* Keycloak calls every request a warning, also "choose a password". */
+.pf-v5-c-alert.pf-m-warning,
+.pf-v5-c-alert.pf-m-info { --tone: var(--primary); }
+.pf-v5-c-alert.pf-m-warning .pf-v5-c-alert__icon { display: none; }
+
+.pf-v5-c-alert .pf-v5-c-alert__icon {
+  color: var(--tone);
+}
+
+.pf-v5-c-alert .pf-v5-c-alert__title {
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+/* Setting up the app for codes: a phone reads only dark on light. */
+#kc-totp-secret-qr-code img,
+img#kc-totp-secret-qr-code {
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  background: #ffffff;
+}
+
+#kc-totp-secret-key {
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+#kc-info-message,
+#kc-error-message {
+  display: grid;
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}

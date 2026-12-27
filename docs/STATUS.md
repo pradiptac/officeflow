@@ -239,6 +239,12 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 - The long jobs of CI run only weekly, by hand (`gh workflow run ci.yml`) and before a version (ADR-049).
 - Tests and `make dev` refuse to run where `.env` has `DMS_DOMAIN`.
 
+## Done after M11: sign-in pages and their emails
+- Look and words of our own for the pages and emails of Keycloak (ADR-051): `deployments/keycloak/dms`. `apps/web/src/lib/sign-in-page.test.ts` compares the colours with ours.
+- After a change of `dms.css`, the number in `login/theme.properties` must change too; the same test says it. A Keycloak that runs shows changes after a restart.
+- An invitation asks for the name first, then for the password. The link for a new password works for 30 minutes.
+- Realms get this with `tenantctl sync`, which `make dev` and every update run.
+
 ## Blockers
 - For production the owner is needed: domain, server, mail server, place for backups, a watcher outside (`docs/MONITORING.md`), the goals in `docs/BACKUP.md`, the penetration test, a lawyer.
 

@@ -80,5 +80,4 @@
 - All operators have the same rights.
 - The list has no order by size, and no total number.
 - There is no message to a tenant about a suspension. Operators have to write to them.
-- The page of the invitation and the login page have the design of Keycloak.
 - See also the consequences of ADR-035.

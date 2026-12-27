@@ -308,7 +308,7 @@ registry, there is a real mail server, and systemd starts what is repeated. `scr
 | `services/dms/` | Go API, workers, migrations, OpenAPI |
 | `apps/web/` | Next.js frontend |
 | `compose.yaml` | the whole stack, with the settings for development |
-| `deployments/` | images, including the OpenCloud build without its web UI, service settings, the file platform of one tenant (`opencloud/compose.yaml`), backups (`backup/compose.yaml`) charts (`monitoring/compose.yaml`) and what is different on a real server (`production/`) |
+| `deployments/` | images, including the OpenCloud build without its web UI, service settings, the file platform of one tenant (`opencloud/compose.yaml`), backups (`backup/compose.yaml`) charts (`monitoring/compose.yaml`), how the pages and emails of Keycloak look (`keycloak/`) and what is different on a real server (`production/`) |
 | `poc/` | M0 proofs; never used in production |
 | `scripts/` | development stack, real server, versions, backups, all tests of the running stack, licence policy |
 

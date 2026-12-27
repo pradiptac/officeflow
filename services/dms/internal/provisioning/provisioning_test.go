@@ -45,7 +45,7 @@ func setup(t *testing.T) (testdb.DB, *keycloaktest.Server, *provisioning.Service
 	if err != nil {
 		t.Fatal(err)
 	}
-	return d, k, &provisioning.Service{Actor: platformlog.Command, PlatformKeys: platform, DB: db, Keycloak: keycloak.NewAdmin(realms, "tenantctl", "x"), Base: base, RealmsURL: realms, Keys: keys, FileKeys: files, DestroyKeys: destroys}
+	return d, k, &provisioning.Service{Actor: platformlog.Command, PlatformKeys: platform, DB: db, Keycloak: keycloak.NewAdmin(realms, "tenantctl", "x"), Base: base, RealmsURL: realms, SMTP: map[string]string{"host": "mail"}, Keys: keys, FileKeys: files, DestroyKeys: destroys}
 }
 
 func TestCreateContinuesAfterAFailure(t *testing.T) {

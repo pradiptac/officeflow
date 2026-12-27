@@ -57,6 +57,10 @@ Each organization has its own OpenCloud, so a new version can be tried with one 
 If the old version cannot read the data any more, `scripts/files.sh opencloud SLUG copy` brings back the copy from step 3. **Files that were stored since then are
 lost for the DMS**: the page "Storage" shows them as missing. So use it only if step 4 does not work, and soon.
 
+## Another Keycloak
+Change the version in `compose.yaml`. Our page `deployments/keycloak/dms/login/info.ftl` replaces `theme/base/login/info.ftl` in Keycloak's `keycloak-themes` archive: if that one has changed, take
+the change over. Then look at the pages: signing in, a wrong password, a forgotten one, and an invitation. `make smoke e2e` tests that they work, not how they look.
+
 ## What was tried
 `scripts/upgrade.py` signs in, stores files, versions and one in the trash, leaves one file on its way, changes the version, and compares every document and every
 file. Then it goes back and forward again, with new files each time.

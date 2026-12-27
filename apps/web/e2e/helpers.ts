@@ -34,6 +34,13 @@ export async function email(browser: Browser, to: string, subject: string): Prom
   return text;
 }
 
+/** The first page after an invitation. */
+export async function enterName(page: Page, first: string) {
+  await page.getByLabel("First name").fill(first);
+  await page.getByLabel("Last name").fill(`Test${run}`);
+  await page.getByRole("button", { name: "Continue" }).click();
+}
+
 /** Opens the invitation from the mail and signs in for the first time. */
 export async function accept(browser: Browser, tenant: string, email: string, first: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
@@ -52,21 +59,22 @@ export async function accept(browser: Browser, tenant: string, email: string, fi
     }, email);
   }).toPass({ timeout: 15_000 });
   await page.goto(link);
-  await page.getByRole("link", { name: "proceed" }).click();
+  await expect(page.getByRole("heading", { name: "Set up your access" })).toBeVisible();
+  await page.getByRole("link", { name: "Continue" }).click();
+  await enterName(page, first);
   await page.locator("#password-new").fill(password);
   await page.locator("#password-confirm").fill(password);
   await page.locator("[type=submit]").first().click();
+  await expect(page.getByRole("heading", { name: "Your access is ready" })).toBeVisible();
 
-  await page.goto(address(tenant));
+  await page.getByRole("link", { name: "Open the documents" }).click();
+  await expect(page).toHaveURL(address(tenant) + "/");
   await page.getByRole("link", { name: "Sign in" }).click();
   if (await page.locator("#username").count()) {
     await page.locator("#username").fill(email);
     await page.locator("#password").fill(password);
     await page.locator("[type=submit]").first().click();
   }
-  await page.locator("#firstName").fill(first);
-  await page.locator("#lastName").fill(`Test${run}`);
-  await page.locator("[type=submit]").first().click();
   await expect(page.getByRole("heading", { name: `Welcome, ${first} Test${run}` })).toBeVisible();
   return page;
 }

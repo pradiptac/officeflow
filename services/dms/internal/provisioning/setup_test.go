@@ -116,8 +116,10 @@ func TestSetupStepByStep(t *testing.T) {
 	if _, _, err := app.FindActiveTenant(t.Context(), "acme"); err != nil || len(s.kc.Mails) != 1 || len(s.kc.Accounts["acme"]) != 1 {
 		t.Errorf("not open: %v, mails %v", err, s.kc.Mails)
 	}
-	if name := s.kc.Realms["acme"]["displayName"]; name != "ACME" {
-		t.Errorf("name on the login page: %v", name)
+	realm := s.kc.Realms["acme"]
+	mail, _ := realm["smtpServer"].(map[string]any)
+	if realm["displayName"] != "ACME" || realm["loginTheme"] != "dms" || realm["emailTheme"] != "dms" || mail["fromDisplayName"] != "ACME" {
+		t.Errorf("the login page and the emails do not show who they come from: %v", realm)
 	}
 	for query, want := range map[string]int{
 		`SELECT count(*) FROM file_platforms WHERE quota = 3::bigint << 30 AND max_file_size = 5 << 20`: 1,

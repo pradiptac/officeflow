@@ -280,10 +280,10 @@ func (a *Admin) EnsureAccount(ctx context.Context, realm, email string) (Account
 	return Account{}, errors.New("keycloak does not show the account it just created")
 }
 
-// SendInvitation makes Keycloak send a link with which the person sets a password.
+// SendInvitation makes Keycloak send a link with which the person enters a name and sets a password.
 // With secondFactor, it also asks the person to set up an app for codes.
 func (a *Admin) SendInvitation(ctx context.Context, realm, account, clientID, redirect string, valid time.Duration, secondFactor bool) error {
-	actions := []string{setPassword, "VERIFY_EMAIL"}
+	actions := []string{setPassword, "UPDATE_PROFILE", "VERIFY_EMAIL"}
 	if secondFactor {
 		actions = append(actions, setSecondFactor)
 	}

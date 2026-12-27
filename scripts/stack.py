@@ -134,6 +134,13 @@ sql = lambda q: compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d"
 PASSWORD = "Smoke-" + env.get("TEST_PASSWORD", env["DMS_METRICS_TOKEN"])[:20]
 
 
+def name_of_ada(b, email):
+    if 'name="firstName"' in b.body:  # Keycloak asks once
+        b.submit(firstName="Ada", lastName="Smoke", email="somebody@else.example")
+        check(b.url.startswith(f"{WEB}://{AUTH}/") and 'name="firstName"' in b.body, "nobody can take another email address", b.url)
+        b.submit(firstName="Ada", lastName="Smoke", email=email)
+
+
 def enter(tenant, email):
     """Signs in; the first time through the invitation in the mail."""
     b = Browser()
@@ -143,12 +150,10 @@ def enter(tenant, email):
         invited = Browser().open(link)
         proceed = re.search(r'<a[^>]*href="([^"]+)"', invited.body[invited.body.find("kc-info-message"):])
         invited.open(html.unescape(proceed.group(1)))
+        name_of_ada(invited, email)
         invited.submit(**{"password-new": PASSWORD, "password-confirm": PASSWORD})
         b.login(tenant, email, PASSWORD)
-    if 'name="firstName"' in b.body:  # Keycloak asks once
-        b.submit(firstName="Ada", lastName="Smoke", email="somebody@else.example")
-        check(b.url.startswith(f"{WEB}://{AUTH}/"), "nobody can take another email address", b.url)
-        b.submit(firstName="Ada", lastName="Smoke", email=email)
+    name_of_ada(b, email)  # up to version 0.9.0 Keycloak asked only now
     code, me = b.me(tenant)
     check(code == 200 and me["user"]["email"] == email and me["user"]["name"] == "Ada Smoke" and me["tenant"]["slug"] == tenant,
           f"{email} signs in", (code, me))

@@ -1085,3 +1085,14 @@ the work, `docs/PRODUCTION.md` is the guide.
 **Decision.** Versions are made with a button on GitHub, not by pushing a tag (changes ADR-048). The button makes a draft; publishing it makes the tag. Green checks of an earlier commit count if
 only documents or the workflow of the button have changed since then.
 **Why.** The owner needs no commands, and nothing is a version before a person has said so. Checking the same code twice costs an hour of minutes (ADR-049).
+
+## ADR-051: Look and words of the sign-in pages and their emails — Proposed
+**Context.** Passwords belong to Keycloak only (ADR-009). So its pages for signing in and its emails are the first that a new person sees, and they looked and spoke like another product.
+**Decision.**
+- *A theme, not pages of our own.* `deployments/keycloak/dms` has our colours, words and pictures. Of the pages only the one after an invitation is replaced, so corrections of Keycloak reach all others.
+  The name of the organization stands at the top of each page and email, and is the name of the sender. There are no logos or colours for single organizations.
+- *The invitation asks for the name first*, then for the password. Before, the name was asked at the first login, with error messages before anything was typed.
+- *The link for a new password works for 30 minutes*, not 5, because some mail servers let emails wait on purpose. It still works only once.
+- The other emails of the DMS stay plain text.
+**Consequence.** After an update of Keycloak, `info.ftl` must be compared with Keycloak's own (`docs/UPDATE.md`). If the theme is missing, for example after going back to version 0.9.0, Keycloak
+shows its own pages, and everything works. The pages follow the colours of the device, not what somebody chose in the DMS: that is stored under another address.
