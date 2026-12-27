@@ -25,6 +25,7 @@ jobs:
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::A version looks like 1.0.0"; exit 1; }
           used=$( { gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'; gh api "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name'; } )
           if grep -qxF "v$VERSION" <<< "$used"; then echo "::error::Version $VERSION exists already, perhaps as a draft."; exit 1; fi
+          [ -s "docs/releases/$VERSION.md" ] || { echo "::error::Write docs/releases/$VERSION.md first: what is new."; exit 1; }
       - name: All checks must be green
         run: |
           # For this commit, or for one before it if only documents or this file have changed since then: that saves an hour (ADR-049).
@@ -52,4 +53,5 @@ jobs:
         run: |
           for f in .build/sbom/*.cdx.json; do cp "$f" ".build/release/sbom-$(basename "$f")"; done
           cp .build/licences.csv .build/release/
-          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$VERSION" --generate-notes .build/release/*
+          kind=; case $VERSION in 0.*) kind=--prerelease;; esac # only for tests
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft $kind --title "$VERSION" --notes-file "docs/releases/$VERSION.md" .build/release/*

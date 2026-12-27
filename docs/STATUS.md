@@ -232,7 +232,7 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 ## Done in M11, part E
 - A real server (ADR-048): `scripts/production.sh`, `deployments/production`, guide in `docs/PRODUCTION.md`. `.env` has the settings, and names the additional Compose file.
 - `scripts/production-test.py` (`make production-test`, job `production` in CI) rehearses the guide with an invented domain.
-- Versions: `docs/RELEASE.md`, `.github/workflows/release.yml`, `scripts/release.sh`. They are made with a button on GitHub (ADR-050). The first version is 0.9.0, for a test server. 1.0.0 comes after the penetration test.
+- Versions: `docs/RELEASE.md`, `.github/workflows/release.yml`, `scripts/release.sh`. They are made with a button on GitHub (ADR-050). The first one to publish is 0.10.0, for a test server; the draft 0.9.0 is older and not needed. 1.0.0 comes after the penetration test.
 - `scripts/start.sh` is what `make dev` and a real server have in common. `scripts/dev-env.sh` is now `scripts/passwords.sh`.
 - The proxy: `deployments/proxy/sites` has what development and production have in common. It sends only one address in `X-Forwarded-For`.
 - A warning ten days before the certificate of the website ends: `website_certificate_ending`.
@@ -259,7 +259,7 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
   by `make api-docs` from the OpenAPI files. Tests compare them, and the pages and permissions in `docs/FEATURES.md`.
 
 ## Next smallest task
-With the owner: set up a test server on a real domain with version 0.9.0, the first one (`docs/PRODUCTION.md`). Then what the penetration test finds, and version 1.0.0.
+With the owner: set up a test server on a real domain with version 0.10.0 (`docs/PRODUCTION.md`). Then what the penetration test finds, and version 1.0.0.
 
 ## Environment notes
 - `README.md` explains setup and daily work.
