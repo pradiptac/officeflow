@@ -1112,3 +1112,4 @@ shows its own pages, and everything works. The pages follow the colours of the d
 new functions, not a theme, and are not part of this decision.
 **Consequence.** The colours stand three times: for the website, for the pages of Keycloak and for its emails, because mail programs understand no variables.
 Tests compare them. The logo and the pile of papers are pictures with colours of their own, which no test compares.
+- Keycloak keeps the look of its pages in memory. `scripts/start.sh` restarts it when files of the theme are newer than its last start, so an update shows the new pages.

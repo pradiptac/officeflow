@@ -5,6 +5,11 @@ set -eu
 cd "$(dirname "$0")/.."
 docker compose up --wait "$@" postgres
 docker compose exec -T postgres sh /docker-entrypoint-initdb.d/10-dms.sh
+# Keycloak keeps the look of its pages in memory, and Compose does not see when only those files change.
+keycloak=$(docker compose ps --quiet keycloak)
+if [ -n "$keycloak" ] && [ -n "$(find deployments/keycloak -newermt "$(docker inspect --format '{{.State.StartedAt}}' "$keycloak")" -print -quit)" ]; then
+  docker compose restart keycloak
+fi
 docker compose up --remove-orphans --wait --wait-timeout 300 "$@"
 docker compose run --rm -T tenantctl sync
 scripts/files.sh staging
