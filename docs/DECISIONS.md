@@ -1086,7 +1086,7 @@ the work, `docs/PRODUCTION.md` is the guide.
 only documents or the workflow of the button have changed since then.
 **Why.** The owner needs no commands, and nothing is a version before a person has said so. Checking the same code twice costs an hour of minutes (ADR-049).
 
-## ADR-051: Look and words of the sign-in pages and their emails — Proposed
+## ADR-051: Look and words of the sign-in pages and their emails — Accepted (owner, 2026-12-27)
 **Context.** Passwords belong to Keycloak only (ADR-009). So its pages for signing in and its emails are the first that a new person sees, and they looked and spoke like another product.
 **Decision.**
 - *A theme, not pages of our own.* `deployments/keycloak/dms` has our colours, words and pictures. Of the pages only the one after an invitation is replaced, so corrections of Keycloak reach all others.
