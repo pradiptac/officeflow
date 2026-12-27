@@ -146,7 +146,7 @@ invited = Browser().open(invitation(OPERATOR))
 proceed = re.search(r'<a[^>]*href="([^"]+)"', invited.body[invited.body.find("kc-info-message"):])
 check("dms.css" in invited.body and "Set up your access" in invited.body, "the pages of Keycloak have our looks and words")
 style = re.search(r'href="([^"]+/dms\.css[^"]*)"', invited.body).group(1)
-check(all(http(urllib.parse.urljoin(style, path), AUTH)[0] == 200 for path in ("", "../img/pile.svg", "../img/icon.svg", "../fonts/geist-latin-wght-normal.woff2")),
+check(all(Browser().open(urllib.parse.urljoin(invited.url, urllib.parse.urljoin(style, path))).code == 200 for path in ("", "../img/pile.svg", "../img/icon.svg", "../fonts/geist-latin-wght-normal.woff2")),
       "with all their files", style)
 invited.open(html.unescape(proceed.group(1)))
 invited.submit(firstName="Olga", lastName="Smoke", email=OPERATOR)
