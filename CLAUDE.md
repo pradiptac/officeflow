@@ -9,6 +9,13 @@ Read `docs/STATUS.md` and `docs/DECISIONS.md` before continuing. Update them
 after meaningful work. The repository, not chat history, is the source of truth.
 Do not start a milestone while the current one has failing acceptance criteria.
 
+## Documents that must always be current
+- `docs/API.md`: every change of the API changes it in the same commit. Change the
+  OpenAPI file, run `make api-docs`, and correct the hand-written part if a rule changed.
+- `docs/FEATURES.md`: every change of what people can do changes it in the same
+  commit, also the list "Not there yet".
+- Work is not finished while one of them is out of date. Tests compare what they can.
+
 ## Architecture
 - Go DMS modular monolith plus independent workers.
 - PostgreSQL is authoritative for DMS business data.

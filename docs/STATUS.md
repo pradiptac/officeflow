@@ -249,6 +249,10 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 ## Blockers
 - For production the owner is needed: domain, server, mail server, place for backups, a watcher outside (`docs/MONITORING.md`), the goals in `docs/BACKUP.md`, the penetration test, a lawyer.
 
+## Documents about the API and the features
+- `docs/API.md` and `docs/FEATURES.md`, always kept current: a rule of the owner, in `CLAUDE.md`. The lists of requests are written
+  by `make api-docs` from the OpenAPI files. Tests compare them, and the pages and permissions in `docs/FEATURES.md`.
+
 ## Next smallest task
 With the owner: set up a test server on a real domain with version 0.9.0, the first one (`docs/PRODUCTION.md`). Then what the penetration test finds, and version 1.0.0.
 

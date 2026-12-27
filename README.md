@@ -3,7 +3,7 @@
 A document management system for many companies on one platform, built with Go, Next.js
 and PostgreSQL. Files are stored in a pinned release of OpenCloud Community.
 
-Status: early development. See `docs/STATUS.md`.
+What it can do: `docs/FEATURES.md`. The API: `docs/API.md`. Status: early development, see `docs/STATUS.md`.
 
 ## Start
 
@@ -168,5 +168,6 @@ docker compose run --rm tenantctl
 
 - Never change a migration that was applied. Add a new one.
 - Every new table needs a Row Level Security policy; a test checks it.
-- Every new endpoint needs an entry in the OpenAPI file; a test compares them.
+- Every new endpoint needs an entry in the OpenAPI file; then run `make api-docs`. Tests compare code, OpenAPI file and `docs/API.md`.
+- Whoever changes what people can do changes `docs/FEATURES.md` in the same commit.
 - No secrets in Git, and no unpatched vulnerabilities of other projects.

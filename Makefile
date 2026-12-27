@@ -11,7 +11,7 @@ MONITORING := docker compose --env-file .env -f deployments/monitoring/compose.y
 IN_REPO := docker run --rm -v "$(CURDIR):/repo:ro" -w /repo
 WITH_DOCKER := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
 
-.PHONY: help dev storage tenants stop reset smoke contract e2e drill upgrade production-test rotation monitoring monitoring-stop test-monitoring load check install-web test test-api test-web test-scripts lint lint-api lint-web lint-files \
+.PHONY: help dev storage tenants stop reset smoke contract e2e drill upgrade production-test rotation monitoring monitoring-stop test-monitoring load check install-web test test-api test-web test-scripts api-docs lint lint-api lint-web lint-files \
 	vulnerabilities vulnerabilities-api vulnerabilities-web secrets scan-images licences sbom
 
 help: ## Show this list
@@ -102,6 +102,9 @@ test-web: ## Type check and tests of the website
 
 test-scripts:
 	cd scripts/licences && python3 -B test_check.py
+
+api-docs: ## Write the lists in docs/API.md again after a change of the API
+	cd services/dms && go test ./api/openapi -update
 
 lint: lint-api lint-web lint-files ## All linters
 
