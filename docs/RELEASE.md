@@ -11,7 +11,7 @@ of all parts (`.github/workflows/release.yml`). Publishing the draft makes the t
 2. All checks must be green. On <https://github.com/pradiptac/officeflow/actions>: “CI”, “Run workflow”, `all`, about 25 minutes. This is not needed again if only documents
    have changed since the last time.
 3. On the same page: “Release”, “Run workflow”, the number such as `1.0.0`. It stops if a check is not green or the number is used already.
-4. After about 20 minutes there is a draft under “Releases”. Write in plain words what is new, and click “Publish release”. Now servers can get it. The files in it (`sbom-….json`, `licences.csv`,
+4. After about 10 minutes there is a draft under “Releases”. Write in plain words what is new, and click “Publish release”. Now servers can get it. The files in it (`sbom-….json`, `licences.csv`,
    `images.txt`) stay with the version: with them you can say years later what was in it.
    If you do not want the version: delete the draft. Its number can then be used again.
 5. The first time only: under “Packages” of the repository, make each package public, or give the server an account that can read them (`docker login ghcr.io`).
