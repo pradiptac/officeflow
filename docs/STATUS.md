@@ -232,7 +232,7 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 ## Done in M11, part E
 - A real server (ADR-048): `scripts/production.sh`, `deployments/production`, guide in `docs/PRODUCTION.md`. `.env` has the settings, and names the additional Compose file.
 - `scripts/production-test.py` (`make production-test`, job `production` in CI) rehearses the guide with an invented domain.
-- Versions: `docs/RELEASE.md`, `.github/workflows/release.yml`, `scripts/release.sh`. The first version is 0.9.0, for a test server. 1.0.0 comes after the penetration test.
+- Versions: `docs/RELEASE.md`, `.github/workflows/release.yml`, `scripts/release.sh`. They are made with a button on GitHub (ADR-050). The first version is 0.9.0, for a test server. 1.0.0 comes after the penetration test.
 - `scripts/start.sh` is what `make dev` and a real server have in common. `scripts/dev-env.sh` is now `scripts/passwords.sh`.
 - The proxy: `deployments/proxy/sites` has what development and production have in common. It sends only one address in `X-Forwarded-For`.
 - A warning ten days before the certificate of the website ends: `website_certificate_ending`.

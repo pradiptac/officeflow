@@ -1080,3 +1080,8 @@ the work, `docs/PRODUCTION.md` is the guide.
 `stack`, about 50 minutes) run once a week, when somebody starts them, and before every version. Earlier decisions that say “on every change” mean this now.
 **Consequence.** A mistake that only the running stack shows can be found up to a week later. So whoever changes the stack, scripts or migrations runs `make smoke` and what fits
 (`make e2e contract drill upgrade production-test`) on their own computer first. A version cannot be made without the long jobs.
+
+## ADR-050: A button for versions — Accepted (owner, 2026-12-27)
+**Decision.** Versions are made with a button on GitHub, not by pushing a tag (changes ADR-048). The button makes a draft; publishing it makes the tag. Green checks of an earlier commit count if
+only documents or the workflow of the button have changed since then.
+**Why.** The owner needs no commands, and nothing is a version before a person has said so. Checking the same code twice costs an hour of minutes (ADR-049).

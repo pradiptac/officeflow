@@ -1,8 +1,13 @@
 name: Release
 
+# The button for a version (docs/RELEASE.md): Actions, Release, Run workflow. It builds and stores the images and makes a draft.
+# Publishing the draft makes the tag. Before that no server can get the version.
 on:
-  push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      version: { description: "Number of the version, such as 1.0.0", required: true, type: string }
+
+concurrency: { group: release }
 
 permissions: {}
 
@@ -11,18 +16,30 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions: { contents: write, packages: write, checks: read } # for the draft of the release, the images and the result of CI
-    env: { GH_TOKEN: "${{ github.token }}", VERSION: "${{ github.ref_name }}", REGISTRY: "ghcr.io/${{ github.repository }}" }
+    env: { GH_TOKEN: "${{ github.token }}", VERSION: "${{ inputs.version }}", REGISTRY: "ghcr.io/${{ github.repository }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - name: CI must be green for this commit
+        with: { persist-credentials: false, fetch-depth: 50 }
+      - name: The number must be right and new
         run: |
-          # The newest result of each job; a push skips the long ones.
-          results=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
-            --jq '[.check_runs[] | select(.name | IN("api", "web", "repository", "upgrade", "production", "stack")) | select(.conclusion != "skipped")]
-              | group_by(.name)[] | max_by(.started_at) | "\(.name) \(.conclusion)"')
-          echo "$results"
-          [ "$(echo "$results" | grep -c ' success$')" = 6 ] && ! echo "$results" | grep -qv ' success$'
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::A version looks like 1.0.0"; exit 1; }
+          used=$( { gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'; gh api "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name'; } )
+          if grep -qxF "v$VERSION" <<< "$used"; then echo "::error::Version $VERSION exists already, perhaps as a draft."; exit 1; fi
+      - name: All checks must be green
+        run: |
+          # For this commit, or for one before it if only documents or this file have changed since then: that saves an hour (ADR-049).
+          for commit in $(git rev-list --first-parent --max-count 40 HEAD); do
+            git diff --quiet "$commit" HEAD -- . ':(exclude)docs' ':(exclude,glob)*.md' ':(exclude).github/workflows/release.yml' || break
+            # The newest result of each job; a push skips the long ones.
+            results=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.name | IN("api", "web", "repository", "upgrade", "production", "stack")) | select(.conclusion != "skipped")]
+                | group_by(.name)[] | max_by(.started_at) | "\(.name) \(.conclusion)"')
+            printf '%s\n%s\n' "$commit" "$results"
+            if grep -qE ' (failure|timed_out|cancelled)$' <<< "$results"; then break; fi
+            if [ "$(grep -c ' success$' <<< "$results")" = 6 ]; then exit 0; fi
+          done
+          echo "::error::Not all checks are green. First: Actions, CI, Run workflow, all."
+          exit 1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: services/dms/go.mod, cache: false } # nothing from other runs gets into a version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -30,9 +47,9 @@ jobs:
       - run: scripts/passwords.sh && docker compose --profile images build --pull
       - run: make install-web scan-images licences sbom
       - run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - run: scripts/release.sh "${VERSION#v}" "$(echo "$REGISTRY" | tr '[:upper:]' '[:lower:]')"
+      - run: scripts/release.sh "$VERSION" "$(echo "$REGISTRY" | tr '[:upper:]' '[:lower:]')"
       - name: Draft of the release
         run: |
           for f in .build/sbom/*.cdx.json; do cp "$f" ".build/release/sbom-$(basename "$f")"; done
           cp .build/licences.csv .build/release/
-          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$VERSION" --generate-notes .build/release/*
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$VERSION" --generate-notes .build/release/*

@@ -1,29 +1,19 @@
 # Making a version
 
-A version is a tag in git, such as `v1.0.0`. GitHub then builds the images, checks them again, stores them in its registry and makes a draft of a release with the lists
-of all parts (`.github/workflows/release.yml`). Servers get the scripts from the tag and the images from the registry.
+A version is a tag in git, such as `v1.0.0`. A button on GitHub builds the images, checks them again, stores them in the registry of GitHub and makes a draft of a release with the lists
+of all parts (`.github/workflows/release.yml`). Publishing the draft makes the tag. Servers get the scripts from the tag and the images from the registry.
 
 ## Numbers
 `1.2.3`: the last number for corrections, the middle one for something new. The first one changes only when going back needs a backup (ADR-047).
 
 ## Steps
 1. `docs/STATUS.md` says what is new, and what must be done on servers (“Servers from before need …”).
-2. All checks are green for this commit; the workflow refuses it otherwise. The long ones must be started (about 25 minutes):
-
-   ```bash
-   gh workflow run ci.yml
-   ```
-3. Tag it:
-
-   ```bash
-   git tag v1.0.0
-   ```
-
-   ```bash
-   git push origin v1.0.0
-   ```
-4. After about 20 minutes there is a draft under “Releases”. Write in plain words what is new, and publish it. The files in it (`sbom-….json`, `licences.csv`, `images.txt`) stay
-   with the version: with them you can say years later what was in it.
+2. All checks must be green. On <https://github.com/pradiptac/officeflow/actions>: “CI”, “Run workflow”, `all`, about 25 minutes. This is not needed again if only documents
+   have changed since the last time.
+3. On the same page: “Release”, “Run workflow”, the number such as `1.0.0`. It stops if a check is not green or the number is used already.
+4. After about 20 minutes there is a draft under “Releases”. Write in plain words what is new, and click “Publish release”. Now servers can get it. The files in it (`sbom-….json`, `licences.csv`,
+   `images.txt`) stay with the version: with them you can say years later what was in it.
+   If you do not want the version: delete the draft. Its number can then be used again.
 5. The first time only: under “Packages” of the repository, make each package public, or give the server an account that can read them (`docker login ghcr.io`).
 6. Try it on a test server first, then `scripts/production.sh update`.
 
