@@ -118,6 +118,7 @@ def use(step):
 def same(before, step, waiting):
     """After a change of versions: still signed in, everything is there, and the file on its way arrives."""
     check(who.me(TENANT)[0] == 200, f"{step}: people are still signed in", who.body[:200])
+    check(stack.Browser().login(TENANT, EMAIL, stack.PASSWORD).me(TENANT)[0] == 200, f"{step}: others can sign in")
     upload, h = waiting
     u = until(lambda: stored(upload))
     check(u, f"{step}: the file that was on its way is stored", api("GET", f"/uploads/{upload}"))
@@ -164,7 +165,8 @@ def dms(old):
         stack.ROOT = OLD
         return "going back"
 
-    program = lambda: run("docker", "inspect", "-f", "{{.Image}}", "dms-api-1")
+    # What really runs. The ID of an image can change although everything in it is the same.
+    program = lambda: hashlib.sha256(subprocess.run(["docker", "cp", "dms-api-1:/api", "-"], check=True, capture_output=True).stdout).hexdigest()
     settings(OLD, ROOT)
     first = program()
     change("old", new)
