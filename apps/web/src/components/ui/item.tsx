@@ -6,8 +6,8 @@ export function ItemList({ className, ...props }: React.ComponentProps<"ul">) {
     <ul
       data-slot="item-list"
       className={cn(
-        "divide-y rounded-xl border bg-card shadow-xs [form+&]:mt-4 [p+&]:mt-4",
-        "[[data-slot=panel]>&]:-mx-(--panel) [[data-slot=panel]>&]:rounded-none [[data-slot=panel]>&]:border-x-0 [[data-slot=panel]>&]:shadow-none [[data-slot=panel]>&:first-child]:-mt-(--panel) [[data-slot=panel]>&:first-child]:border-t-0 [[data-slot=panel]>&:last-child]:-mb-(--panel) [[data-slot=panel]>&:last-child]:border-b-0",
+        "divide-y rounded-xl bg-card shadow-xs [form+&]:mt-4 [p+&]:mt-4",
+        "[[data-slot=panel]>&]:-mx-(--panel) [[data-slot=panel]>&]:rounded-none [[data-slot=panel]>&]:border-y [[data-slot=panel]>&:last-child]:rounded-b-xl [[data-slot=panel]>&]:shadow-none [[data-slot=panel]>&:first-child]:-mt-(--panel) [[data-slot=panel]>&:first-child]:border-t-0 [[data-slot=panel]>&:last-child]:-mb-(--panel) [[data-slot=panel]>&:last-child]:border-b-0",
         className,
       )}
       {...props}
@@ -19,7 +19,7 @@ export function Item({ className, ...props }: React.ComponentProps<"li">) {
   return (
     <li
       data-slot="item"
-      className={cn("flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5 text-sm transition-colors hover:bg-muted/50 sm:px-(--panel,1.25rem)", className)}
+      className={cn("flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5 text-sm transition-colors hover:bg-muted/50 last:rounded-b-[inherit] sm:px-(--panel,1.25rem)", className)}
       {...props}
     />
   );
@@ -30,7 +30,7 @@ export function ItemContent({ className, ...props }: React.ComponentProps<"span"
   return (
     <span
       data-slot="item-content"
-      className={cn("min-w-0 flex-[1_1_14rem] wrap-anywhere [&>a]:font-medium [&>a]:text-foreground [&>a]:no-underline [&>a:hover]:text-primary [&>a:hover]:underline [&>small]:block [&>small]:text-[0.8125rem] [&>small]:text-muted-foreground", className)}
+      className={cn("min-w-0 flex-[1_1_14rem] wrap-anywhere [&>a]:font-medium [&>a]:text-foreground [&>a]:no-underline [&>a:hover]:text-link [&>a:hover]:underline [&>small]:block [&>small]:text-[0.8125rem] [&>small]:text-muted-foreground", className)}
       {...props}
     />
   );

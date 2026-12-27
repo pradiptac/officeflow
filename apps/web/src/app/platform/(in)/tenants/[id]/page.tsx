@@ -12,7 +12,7 @@ import { Usage } from "@/components/usage";
 import { load } from "@/lib/api";
 import { allows, day, share, statuses, type Plan, type PlatformEvents, type Tenant } from "@/lib/platform";
 import { size } from "@/lib/storage";
-import { Meter } from "@/components/ui/meter";
+import { Ring } from "@/components/ui/ring";
 
 export const metadata: Metadata = { title: "Organization" };
 
@@ -51,9 +51,13 @@ export default async function TenantPage({ params, searchParams }: Props) {
           <Empty>This organization has no file storage yet.</Empty>
         ) : (
           <>
-            <p id="used" className="text-2xl font-semibold tracking-tight tabular-nums">{size(t.stored)} of {t.quota_gb.toLocaleString("en")} GB</p>
-            <Meter aria-labelledby="space used" max={1} value={share(t)} full={share(t) >= 0.9} />
-            <Intro>{t.files === 1 ? "1 file" : `${t.files.toLocaleString("en")} files`}.</Intro>
+            <div className="flex items-center gap-5">
+              <Ring aria-labelledby="space used" share={share(t)} full={share(t) >= 0.9} />
+              <div>
+                <p id="used" className="text-2xl font-bold tracking-tight tabular-nums">{size(t.stored)} of {t.quota_gb.toLocaleString("en")} GB</p>
+                <Intro>{t.files === 1 ? "1 file" : `${t.files.toLocaleString("en")} files`}.</Intro>
+              </div>
+            </div>
           </>
         )}
       </Section>

@@ -30,7 +30,7 @@ export function Contents({ parts }: { parts: { id: string; name: string }[] }) {
           key={id}
           href={`#${id}`}
           aria-current={here === id ? "location" : undefined}
-          className="-ml-px block border-l-2 border-transparent px-3 py-1 text-muted-foreground no-underline hover:text-foreground aria-[current]:border-primary aria-[current]:font-medium aria-[current]:text-foreground"
+          className="-ml-px block border-l-2 border-transparent px-3 py-1 text-muted-foreground no-underline hover:text-foreground aria-[current]:border-link aria-[current]:font-medium aria-[current]:text-foreground"
         >
           {name}
         </a>

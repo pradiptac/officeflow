@@ -31,8 +31,8 @@ export async function Frame({ name, about, person, nav, unread, children }: Prop
         popover="auto"
         className="fixed inset-y-0 left-0 m-0 h-dvh max-h-none w-60 max-w-[85vw] flex-col overflow-y-auto border-0 border-r bg-sidebar p-0 text-foreground backdrop:bg-black/50 open:flex lg:flex"
       >
-        <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
-          <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-primary text-sm font-semibold text-primary-foreground">{name.charAt(0).toUpperCase()}</span>
+        <div className="flex h-16 shrink-0 items-center gap-2.5 px-4">
+          <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary text-base font-bold text-secondary-foreground">{name.charAt(0).toUpperCase()}</span>
           <p className="min-w-0 leading-tight">
             <strong className="block truncate text-sm font-semibold" title={name}>{name}</strong>
             <small className="block truncate text-xs text-muted-foreground">{about}</small>
@@ -42,7 +42,7 @@ export async function Frame({ name, about, person, nav, unread, children }: Prop
       </div>
       <CloseMenus />
 
-      <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur-sm sm:gap-3 sm:px-6">
+      <header className="sticky top-0 z-20 flex h-16 items-center gap-2 bg-background/90 px-4 backdrop-blur-sm sm:gap-3 sm:px-6">
         <Button type="button" variant="ghost" size="icon" className="-ml-2 lg:hidden" popoverTarget="menu" aria-label="Menu"><Menu aria-hidden /></Button>
         <div className="flex min-w-0 flex-1 items-center">{unread !== undefined && <SearchBox />}</div>
         {unread !== undefined && (
@@ -55,7 +55,7 @@ export async function Frame({ name, about, person, nav, unread, children }: Prop
           <Avatar name={who} />
           <span aria-hidden className="max-w-40 truncate max-md:hidden">{who}</span>
         </Button>
-        <div id="account" popover="auto" className="fixed inset-auto top-13 right-3 m-0 w-64 rounded-xl border bg-popover p-1.5 text-sm text-foreground shadow-lg">
+        <div id="account" popover="auto" className="fixed inset-auto top-15 right-3 m-0 w-64 rounded-xl border bg-popover p-1.5 text-sm text-foreground shadow-lg">
           <p className="px-2.5 py-2 leading-snug wrap-anywhere">
             <strong className="block font-medium">{who}</strong>
             {person.name && <small className="block text-[0.8125rem] text-muted-foreground">{person.email}</small>}
@@ -67,7 +67,7 @@ export async function Frame({ name, about, person, nav, unread, children }: Prop
         </div>
       </header>
 
-      <main id="content" tabIndex={-1} className="mx-auto max-w-6xl px-4 pt-6 pb-16 outline-none sm:px-6 sm:pt-8">{children}</main>
+      <main id="content" tabIndex={-1} className="mx-auto max-w-6xl px-4 pt-4 pb-16 outline-none sm:px-6">{children}</main>
     </div>
   );
 }

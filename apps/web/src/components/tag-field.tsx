@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { call } from "@/lib/form";
+import { tagColour } from "@/lib/tag-colour";
 import type { Named } from "@/lib/types";
 import styles from "./ui.module.css";
 import { FormFieldBox, Hint, Input } from "./ui/field";
@@ -49,7 +50,7 @@ export function TagField({ label = "Tags", tags, onChange, department = "", temp
       {tags.length > 0 && (
         <ul className={styles.tags}>
           {tags.map((t) => (
-            <li key={t.id}>
+            <li key={t.id} data-colour={tagColour(t.id)}>
               {t.name}
               <button type="button" aria-label={`Remove the tag ${t.name}`} onClick={() => onChange(tags.filter((other) => other.id !== t.id))}>×</button>
             </li>

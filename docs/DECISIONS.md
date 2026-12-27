@@ -1096,3 +1096,19 @@ only documents or the workflow of the button have changed since then.
 - The other emails of the DMS stay plain text.
 **Consequence.** After an update of Keycloak, `info.ftl` must be compared with Keycloak's own (`docs/UPDATE.md`). If the theme is missing, for example after going back to version 0.9.0, Keycloak
 shows its own pages, and everything works. The pages follow the colours of the device, not what somebody chose in the DMS: that is stored under another address.
+
+## ADR-052: Lavender and lime — Proposed
+**Decision.** The owner chose a picture as the theme for the whole product. It replaces the blue look of ADR-040; the building blocks and rules of ADR-040 stay.
+- *Lavender pages, white cards without lines, navy words, lime for what matters.* Lime marks the open page in the navigation, the main button of a card, new
+  messages and how much is used. Colours, corners and shadows stand in one place, `globals.css`.
+- *Lime is never a colour of words or lines.* On white nobody could read it. Links, the frame around the field in use and ticked boxes are violet (`--link`),
+  which the picture has as its second colour. `colours.test.ts` now also checks badges, tags and the card of a task.
+- *Tags have five quiet colours.* The number of a tag decides, so a tag looks the same everywhere. Green, yellow and red stay with states.
+- *The start page says as its headline how many tasks wait.* The picture has a slogan there; a fact helps more.
+- *Used space is a ring* with the number in it.
+- *Dark mode is our own addition:* navy pages with the same lime.
+- *The sign-in pages and their emails have the same look* (ADR-051).
+**Why.** The picture shows a tool to plan projects. Its look fits here, but not its parts: a board with columns, a calendar and photos of people would be
+new functions, not a theme, and are not part of this decision.
+**Consequence.** The colours stand three times: for the website, for the pages of Keycloak and for its emails, because mail programs understand no variables.
+Tests compare them. The logo and the pile of papers are pictures with colours of their own, which no test compares.

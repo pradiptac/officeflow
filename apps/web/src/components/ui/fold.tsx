@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 export function Fold({ title, open, children }: { title: ReactNode; open?: boolean; children: ReactNode }) {
   return (
     <details data-slot="fold" className="group/fold border-t first:border-t-0 last:-mb-2 [:not(details)+&]:mt-4 [&:first-child>summary]:-mt-2" open={open}>
-      <summary className="flex items-center gap-2 rounded-md py-3 text-sm font-medium hover:text-primary">
+      <summary className="flex items-center gap-2 rounded-md py-3 text-sm font-medium hover:text-link">
         <ChevronRight aria-hidden className="size-4 text-muted-foreground transition-transform group-open/fold:rotate-90" />
         {title}
       </summary>

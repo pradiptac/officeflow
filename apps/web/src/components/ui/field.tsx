@@ -46,7 +46,7 @@ export function Check({ className, ...props }: React.ComponentProps<"label">) {
 }
 
 export function Checkbox({ className, type = "checkbox", ...props }: React.ComponentProps<"input">) {
-  return <input type={type} data-slot="checkbox" className={cn("mt-0.5 size-4 shrink-0 accent-primary", className)} {...props} />;
+  return <input type={type} data-slot="checkbox" className={cn("mt-0.5 size-4 shrink-0 accent-link", className)} {...props} />;
 }
 
 export function FieldSet({ className, ...props }: React.ComponentProps<"fieldset">) {

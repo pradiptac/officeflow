@@ -29,7 +29,7 @@ export function Visitor() {
 function Frame({ organization, children }: { organization?: string; children: React.ReactNode }) {
   return (
     <div className="mx-auto min-h-dvh max-w-3xl px-4 pt-6 pb-16 sm:px-6 sm:pt-10">
-      <header className="mb-8 flex items-center gap-2.5 text-sm font-semibold"><span aria-hidden className="grid size-8 place-items-center rounded-md bg-primary text-primary-foreground"><FileText className="size-4" /></span><p className="min-w-0 wrap-anywhere">{organization ?? "Corporate DMS"}</p></header>
+      <header className="mb-8 flex items-center gap-2.5 text-sm font-semibold"><span aria-hidden className="grid size-8 place-items-center rounded-lg bg-secondary text-secondary-foreground"><FileText className="size-4" /></span><p className="min-w-0 wrap-anywhere">{organization ?? "Corporate DMS"}</p></header>
       <main id="content">{children}</main>
     </div>
   );

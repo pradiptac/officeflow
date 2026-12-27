@@ -16,6 +16,9 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-link: var(--link);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-success: var(--success);
@@ -25,6 +28,11 @@
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
   --color-marker: var(--marker);
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --shadow-xs: 0 1px 2px rgb(50 40 120 / 0.05);
 }
 
 /* Follows the device, unless somebody chose one in the menu of their name. */
@@ -41,25 +49,29 @@
 
 :root {
   color-scheme: light dark;
-  --background: light-dark(#f8f9fb, #0f141b);
-  --foreground: light-dark(#16202e, #e6ebf2);
-  --card: light-dark(#ffffff, #161d27);
-  --popover: light-dark(#ffffff, #1b2430);
-  --muted: light-dark(#eff2f6, #1e2733);
-  --muted-foreground: light-dark(#536074, #a3aebe);
-  --accent: light-dark(#e6edf8, #21324c);
-  --accent-foreground: light-dark(#173f80, #cbdefb);
-  --primary: light-dark(#1d4fa0, #9cc1f7);
-  --primary-foreground: light-dark(#ffffff, #0f2340);
-  --destructive: light-dark(#b3261e, #f28b82);
-  --destructive-foreground: light-dark(#ffffff, #3b0a06);
-  --success: light-dark(#17693b, #5cc98a);
-  --warning: light-dark(#87500a, #e5ae55);
-  --border: light-dark(#dce2ea, #2a3442);
-  --input: light-dark(#7f8ca0, #6d7b8f);
-  --ring: var(--primary);
-  --sidebar: light-dark(#f0f3f7, #121821);
-  --marker: light-dark(#ffe58f, #5c4b12);
+  --background: light-dark(#f1f0fd, #11122a);
+  --foreground: light-dark(#181a3d, #ecebfb);
+  --card: light-dark(#ffffff, #1b1c3c);
+  --popover: light-dark(#ffffff, #232449);
+  --muted: light-dark(#e9e7fb, #292a52);
+  --muted-foreground: light-dark(#5a5b7e, #aeaed0);
+  --accent: light-dark(#e6e2fd, #35346a);
+  --accent-foreground: light-dark(#4a35b8, #dcd7ff);
+  /* Lime is only for areas, with dark words on it. As text nobody could read it, so links have their own colour. */
+  --primary: light-dark(#cdf96a, #c8f560);
+  --primary-foreground: light-dark(#181a3d, #181a3d);
+  --secondary: light-dark(#181a3d, #ecebfb);
+  --secondary-foreground: light-dark(#ffffff, #181a3d);
+  --link: light-dark(#5a43cf, #b7acff);
+  --destructive: light-dark(#b1204e, #ff9db5);
+  --destructive-foreground: light-dark(#ffffff, #40081c);
+  --success: light-dark(#2b6a17, #9bdc6e);
+  --warning: light-dark(#7d5200, #f1c863);
+  --border: light-dark(#dfdcf5, #33345f);
+  --input: light-dark(#8583ab, #7a79a8);
+  --ring: var(--link);
+  --sidebar: light-dark(#f8f7ff, #16172f);
+  --marker: light-dark(#fff0a8, #5c4b12);
 }
 
 :root[data-theme="light"] {
@@ -88,10 +100,10 @@
   }
 
   h1 {
-    font-size: 1.5rem;
-    font-weight: 600;
-    line-height: 1.25;
-    letter-spacing: -0.015em;
+    font-size: clamp(1.625rem, 1.3rem + 1.4vw, 2.25rem);
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.03em;
     text-wrap: balance;
     overflow-wrap: anywhere;
   }
@@ -102,7 +114,7 @@
 
   /* A link inside text. Everything that looks different says so itself. */
   a {
-    color: var(--primary);
+    color: var(--link);
     text-decoration: underline;
     text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
     text-underline-offset: 0.2em;

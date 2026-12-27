@@ -27,7 +27,7 @@ export function Back({ className, children, ...props }: React.ComponentProps<typ
 export function Empty({ className, icon: Icon = Inbox, children, ...props }: React.ComponentProps<"div"> & { icon?: LucideIcon }) {
   return (
     <div data-slot="empty" className={cn("mx-auto flex max-w-md flex-col items-center gap-3 px-4 py-8 text-center text-sm text-balance text-muted-foreground", "in-data-[slot=section]:mx-0 in-data-[slot=section]:max-w-none in-data-[slot=section]:items-start in-data-[slot=section]:p-0 in-data-[slot=section]:text-left", className)} {...props}>
-      <span aria-hidden className="in-data-[slot=section]:hidden grid size-10 place-items-center rounded-lg border bg-muted text-muted-foreground"><Icon className="size-5" /></span>
+      <span aria-hidden className="in-data-[slot=section]:hidden grid size-10 place-items-center rounded-full bg-accent text-accent-foreground"><Icon className="size-5" /></span>
       <p>{children}</p>
     </div>
   );
@@ -45,7 +45,7 @@ export function Outcome({ ok = false, className, children, ...props }: React.Com
 
 const signs: Record<Tone, { icon: LucideIcon; box: string; sign: string }> = {
   neutral: { icon: Info, box: "bg-card", sign: "text-muted-foreground" },
-  info: { icon: Info, box: "border-primary/25 bg-primary/5", sign: "text-primary" },
+  info: { icon: Info, box: "border-link/25 bg-link/5", sign: "text-link" },
   good: { icon: CircleCheck, box: "border-success/25 bg-success/5", sign: "text-success" },
   warn: { icon: TriangleAlert, box: "border-warning/30 bg-warning/6", sign: "text-warning" },
   bad: { icon: CircleAlert, box: "border-destructive/30 bg-destructive/5", sign: "text-destructive" },
@@ -89,7 +89,7 @@ export function Views({ className, ...props }: React.ComponentProps<"nav">) {
     <nav
       data-slot="views"
       className={cn(
-        "my-5 flex w-fit max-w-full flex-wrap gap-0.5 rounded-lg border bg-muted p-[3px] text-sm font-medium",
+        "my-5 flex w-fit max-w-full flex-wrap gap-0.5 rounded-lg bg-muted p-1 text-sm font-medium",
         "[&_a]:rounded-md [&_a]:px-3 [&_a]:py-1 [&_a]:text-muted-foreground [&_a]:no-underline [&_a:hover]:text-foreground pointer-coarse:[&_a]:py-2",
         "[&_a[aria-current]]:bg-card [&_a[aria-current]]:text-foreground [&_a[aria-current]]:shadow-xs",
         className,
@@ -116,8 +116,8 @@ export function Figures({ className, ...props }: React.ComponentProps<"dl">) {
     <dl
       data-slot="figures"
       className={cn(
-        "mt-6 grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3 [&>div]:flex [&>div]:flex-col [&>div]:justify-between [&>div]:gap-2 [&>div]:rounded-xl [&>div]:border [&>div]:bg-card [&>div]:p-4 [&>div]:shadow-xs",
-        "[&_dd]:text-2xl [&_dd]:leading-none [&_dd]:font-semibold [&_dd]:tracking-tight [&_dt]:text-[0.8125rem] [&_dt]:text-muted-foreground",
+        "mt-6 grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3 [&>div]:flex [&>div]:flex-col [&>div]:justify-between [&>div]:gap-2 [&>div]:rounded-xl [&>div]:bg-card [&>div]:p-4 [&>div]:shadow-xs",
+        "[&_dd]:text-[1.75rem] [&_dd]:leading-none [&_dd]:font-bold [&_dd]:tracking-[-0.03em] [&_dt]:text-[0.8125rem] [&_dt]:text-muted-foreground",
         className,
       )}
       {...props}

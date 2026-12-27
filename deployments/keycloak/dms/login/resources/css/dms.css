@@ -18,27 +18,28 @@
 :root,
 :root:where(.pf-v5-theme-dark) {
   color-scheme: light dark;
-  --background: light-dark(#f8f9fb, #0f141b);
-  --foreground: light-dark(#16202e, #e6ebf2);
-  --card: light-dark(#ffffff, #161d27);
-  --muted: light-dark(#eff2f6, #1e2733);
-  --muted-foreground: light-dark(#536074, #a3aebe);
-  --primary: light-dark(#1d4fa0, #9cc1f7);
-  --primary-foreground: light-dark(#ffffff, #0f2340);
-  --destructive: light-dark(#b3261e, #f28b82);
-  --success: light-dark(#17693b, #5cc98a);
-  --warning: light-dark(#87500a, #e5ae55);
-  --border: light-dark(#dce2ea, #2a3442);
-  --input: light-dark(#7f8ca0, #6d7b8f);
+  --background: light-dark(#f1f0fd, #11122a);
+  --foreground: light-dark(#181a3d, #ecebfb);
+  --card: light-dark(#ffffff, #1b1c3c);
+  --muted: light-dark(#e9e7fb, #292a52);
+  --muted-foreground: light-dark(#5a5b7e, #aeaed0);
+  --primary: light-dark(#cdf96a, #c8f560);
+  --primary-foreground: light-dark(#181a3d, #181a3d);
+  --link: light-dark(#5a43cf, #b7acff);
+  --destructive: light-dark(#b1204e, #ff9db5);
+  --success: light-dark(#2b6a17, #9bdc6e);
+  --warning: light-dark(#7d5200, #f1c863);
+  --border: light-dark(#dfdcf5, #33345f);
+  --input: light-dark(#8583ab, #7a79a8);
 
   --pf-v5-global--FontFamily--text: "Geist Variable", system-ui, sans-serif;
   --pf-v5-global--FontFamily--heading: "Geist Variable", system-ui, sans-serif;
   --pf-v5-global--Color--100: var(--foreground);
   --pf-v5-global--Color--200: var(--muted-foreground);
   --pf-v5-global--BackgroundColor--100: var(--background);
-  --pf-v5-global--link--Color: var(--primary);
-  --pf-v5-global--link--Color--hover: var(--primary);
-  --pf-v5-global--primary-color--100: var(--primary);
+  --pf-v5-global--link--Color: var(--link);
+  --pf-v5-global--link--Color--hover: var(--link);
+  --pf-v5-global--primary-color--100: var(--link);
   --pf-v5-global--danger-color--100: var(--destructive);
 }
 
@@ -81,7 +82,7 @@
 
   .pf-v5-c-login::after {
     content: "";
-    background: url("../img/pile.svg") center / min(34rem, 92%) no-repeat, radial-gradient(rgb(255 255 255 / 0.13) 1px, transparent 1px) 0 0 / 22px 22px, #15315f;
+    background: url("../img/pile.svg") center / min(34rem, 92%) no-repeat, radial-gradient(rgb(113 86 239 / 0.28) 1px, transparent 1px) 0 0 / 22px 22px, light-dark(#dad6fd, #1e1f45);
   }
 }
 
@@ -93,7 +94,7 @@
 
 #kc-header-wrapper {
   display: grid;
-  grid-template-columns: 2rem 1fr;
+  grid-template-columns: 2.25rem 1fr;
   column-gap: 0.625rem;
   color: var(--foreground) !important; /* Keycloak has one too */
   font-size: 0.875rem;
@@ -108,10 +109,16 @@
 #kc-header-wrapper::before {
   content: "";
   grid-row: span 2;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 0.375rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.625rem;
   background: url("../img/icon.svg") center / cover;
+}
+
+@media (prefers-color-scheme: dark) {
+  #kc-header-wrapper::before {
+    background-image: url("../img/icon-dark.svg");
+  }
 }
 
 #kc-header-wrapper::after {
@@ -155,10 +162,10 @@
 }
 
 #kc-page-title {
-  font-size: 1.875rem;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.015em;
+  font-size: clamp(1.75rem, 1.3rem + 1.4vw, 2.25rem);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
   text-wrap: balance;
 }
 
@@ -182,7 +189,7 @@
   --pf-v5-c-form-control--Color: var(--foreground);
   overflow: hidden;
   border: 1px solid var(--input);
-  border-radius: 0.375rem;
+  border-radius: 0.625rem;
   background: var(--card);
 }
 
@@ -228,7 +235,7 @@
   width: 2.875rem;
   height: 100%;
   border: 1px solid var(--input);
-  border-radius: 0.375rem;
+  border-radius: 0.625rem;
   background: var(--card);
   color: var(--muted-foreground);
 }
@@ -237,12 +244,12 @@
 a:focus-visible,
 button:focus-visible,
 .pf-v5-c-check__input:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--link);
   outline-offset: 2px;
 }
 
 .pf-v5-c-check__input {
-  accent-color: var(--primary);
+  accent-color: var(--link);
 }
 
 .pf-v5-c-form__label-required,
@@ -254,7 +261,7 @@ button:focus-visible,
 
 /* Buttons and links */
 .pf-v5-c-login a:not(.pf-v5-c-button) {
-  color: var(--primary);
+  color: var(--link);
   text-decoration: underline;
   text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
   text-underline-offset: 0.2em;
@@ -272,9 +279,9 @@ button:focus-visible,
   justify-content: center;
   min-height: 2.75rem;
   padding: 0.5rem 1.25rem;
-  border-radius: 0.375rem;
+  border-radius: 0.625rem;
   font-size: 1rem;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .pf-v5-c-button::after {
@@ -287,7 +294,7 @@ button:focus-visible,
 }
 
 .pf-v5-c-button.pf-m-primary:hover {
-  background: color-mix(in oklab, var(--primary) 88%, var(--foreground));
+  background: color-mix(in oklab, var(--primary) 88%, var(--primary-foreground));
 }
 
 .pf-v5-c-button.pf-m-secondary {
@@ -307,7 +314,7 @@ button:focus-visible,
   margin-bottom: 1.5rem;
   padding: 0.75rem 1rem;
   border: 1px solid color-mix(in oklab, var(--tone) 35%, transparent);
-  border-radius: 0.5rem;
+  border-radius: 0.75rem;
   background: color-mix(in oklab, var(--tone) 7%, var(--card));
 }
 
@@ -316,7 +323,7 @@ button:focus-visible,
 
 /* Keycloak calls every request a warning, also "choose a password". */
 .pf-v5-c-alert.pf-m-warning,
-.pf-v5-c-alert.pf-m-info { --tone: var(--primary); }
+.pf-v5-c-alert.pf-m-info { --tone: var(--link); }
 .pf-v5-c-alert.pf-m-warning .pf-v5-c-alert__icon { display: none; }
 
 .pf-v5-c-alert .pf-v5-c-alert__icon {
@@ -333,7 +340,7 @@ button:focus-visible,
 #kc-totp-secret-qr-code img,
 img#kc-totp-secret-qr-code {
   padding: 0.5rem;
-  border-radius: 0.5rem;
+  border-radius: 0.75rem;
   background: #ffffff;
 }
 

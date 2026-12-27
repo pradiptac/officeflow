@@ -40,7 +40,7 @@ export default async function Home({ searchParams }: Props) {
       <Entrance pile>
         {status !== "ok" && <SystemNotice status={status} />}
         <div>
-          <h1 className="text-3xl">Sign in to your documents</h1>
+          <h1>Sign in to your documents</h1>
           <Intro className="mt-2 text-base">You continue on the sign-in page of your organization and come back here.</Intro>
         </div>
         {problem && <Notice tone="bad" role="alert">{problem}</Notice>}
@@ -53,13 +53,24 @@ export default async function Home({ searchParams }: Props) {
   // Here only the state helps. "ok" would be wrong if the session could not be read.
   return (
     <Entrance>
-      <h1 className="text-3xl">Corporate DMS</h1>
+      <h1>Corporate DMS</h1>
       <SystemNotice status={session.state === "failed" && status === "ok" ? "unavailable" : status} />
       {session.state === "no-tenant" && (
         <p className="text-sm wrap-anywhere">Is this the address of your organization? It is not in use at the moment. Your administrator can tell you more.</p>
       )}
     </Entrance>
   );
+}
+
+function headline(work: Page<"tasks", MyTask> | null) {
+  if (work === null) {
+    return "Your documents";
+  }
+  const count = work.tasks.length;
+  if (work.next_cursor) {
+    return `More than ${count} tasks wait for you`;
+  }
+  return count === 0 ? "Nothing waits for you" : count === 1 ? "1 task waits for you" : `${count} tasks wait for you`;
 }
 
 /** What somebody needs first: their work, the way to their documents, and what is new. */
@@ -75,8 +86,9 @@ async function Start({ me, status }: { me: Me; status: SystemStatus }) {
   return (
     <>
       {status !== "ok" && <SystemNotice status={status} />}
-      <h1>{me.user.name ? `Welcome, ${me.user.name}` : "Welcome"}</h1>
-      <Intro>You are signed in as {me.user.email}.</Intro>
+      <p className="mb-1 text-sm text-muted-foreground">{me.user.name ? `Welcome, ${me.user.name}` : "Welcome"}</p>
+      <h1>{headline(work)}</h1>
+      <Intro className="mt-2">You are signed in as {me.user.email}.</Intro>
       {news.length > 0 && (
         <section aria-label="Notices">
           <Notice>

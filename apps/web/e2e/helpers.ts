@@ -75,7 +75,7 @@ export async function accept(browser: Browser, tenant: string, email: string, fi
     await page.locator("#password").fill(password);
     await page.locator("[type=submit]").first().click();
   }
-  await expect(page.getByRole("heading", { name: `Welcome, ${first} Test${run}` })).toBeVisible();
+  await expect(page.getByText(`Welcome, ${first} Test${run}`, { exact: true })).toBeVisible();
   return page;
 }
 

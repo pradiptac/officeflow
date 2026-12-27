@@ -9,7 +9,7 @@ import { load } from "@/lib/api";
 import { signedIn } from "@/lib/me";
 import { almostFull, size, used } from "@/lib/storage";
 import type { Storage } from "@/lib/types";
-import { Meter } from "@/components/ui/meter";
+import { Ring } from "@/components/ui/ring";
 
 export const metadata: Metadata = { title: "Storage" };
 
@@ -40,8 +40,10 @@ export default async function StoragePage() {
       <Intro>The space for the files of {me.tenant.name}. The operator of this system can change the limits.</Intro>
 
       <Section title="Used space" titleId="space">
-        <p id="used" className="text-2xl font-semibold tracking-tight tabular-nums">{size(used(storage))} of {size(storage.quota)}</p>
-        <Meter aria-labelledby="space used" max={Math.max(storage.quota, 1)} value={Math.min(used(storage), storage.quota)} full={almostFull(storage)} />
+        <div className="flex items-center gap-5">
+          <Ring aria-labelledby="space used" share={used(storage) / Math.max(storage.quota, 1)} full={almostFull(storage)} />
+          <p id="used" className="text-2xl font-bold tracking-tight tabular-nums">{size(used(storage))} of {size(storage.quota)}</p>
+        </div>
         {almostFull(storage) && <Outcome>The space is almost used up. When it is full, nobody can upload files.</Outcome>}
         <Facts>
           <div><dt>Stored files</dt><dd>{storage.files.toLocaleString("en")} ({size(storage.stored)})</dd></div>
