@@ -1054,7 +1054,7 @@ is at port 8081, which is open only on the server itself. From elsewhere it is r
 - OpenCloud 9.3.0 (the free "rolling" line) reads our data and passes all checks, and going back to 9.1.2 works. So the date in April 2027, when the production line needs
   a subscription, does not lock us in. The pin stays at 9.1.2 (ADR-001).
 
-## ADR-048: A real server — Proposed
+## ADR-048: A real server — Accepted (owner, 2026-12-27)
 **Decision.** Production is the same stack as in development, on one server with Docker Compose, with `deployments/production/compose.yaml` on top. `scripts/production.sh` does
 the work, `docs/PRODUCTION.md` is the guide.
 - *HTTPS*: one certificate for the domain and all names below it. It comes from Let's Encrypt over the DNS of the domain (the program lego), or somebody brings it. Caddy could get one for each

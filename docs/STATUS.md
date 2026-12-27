@@ -11,7 +11,7 @@ M7, search, OCR and processing (`docs/milestones/M07-search.md`);
 M8, sharing, external links and comments (`docs/milestones/M08-sharing.md`);
 M9, retention, archive and legal hold (`docs/milestones/M09-retention.md`);
 M10, administration of the platform (`docs/milestones/M10-platform-administration.md`)
-**Last updated:** 2026-12-26
+**Last updated:** 2026-12-27
 
 ## Done in M1
 - Go API skeleton: settings, logs, health, standard errors, clean shutdown.
@@ -232,7 +232,7 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 ## Done in M11, part E
 - A real server (ADR-048): `scripts/production.sh`, `deployments/production`, guide in `docs/PRODUCTION.md`. `.env` has the settings, and names the additional Compose file.
 - `scripts/production-test.py` (`make production-test`, job `production` in CI) rehearses the guide with an invented domain.
-- Versions: `docs/RELEASE.md`, `.github/workflows/release.yml`, `scripts/release.sh`. **No version was made yet.** The first one is the first run of that workflow.
+- Versions: `docs/RELEASE.md`, `.github/workflows/release.yml`, `scripts/release.sh`. The first version is 0.9.0, for a test server. 1.0.0 comes after the penetration test.
 - `scripts/start.sh` is what `make dev` and a real server have in common. `scripts/dev-env.sh` is now `scripts/passwords.sh`.
 - The proxy: `deployments/proxy/sites` has what development and production have in common. It sends only one address in `X-Forwarded-For`.
 - A warning ten days before the certificate of the website ends: `website_certificate_ending`.
@@ -243,7 +243,7 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 - For production the owner is needed: domain, server, mail server, place for backups, a watcher outside (`docs/MONITORING.md`), the goals in `docs/BACKUP.md`, the penetration test, a lawyer.
 
 ## Next smallest task
-With the owner: make version 1.0.0 (`docs/RELEASE.md`), and set up a test server on a real domain with it. Then what the penetration test finds.
+With the owner: set up a test server on a real domain with version 0.9.0, the first one (`docs/PRODUCTION.md`). Then what the penetration test finds, and version 1.0.0.
 
 ## Environment notes
 - `README.md` explains setup and daily work.
