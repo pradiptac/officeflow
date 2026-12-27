@@ -241,7 +241,7 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 
 ## Done after M11: sign-in pages and their emails
 - Look and words of our own for the pages and emails of Keycloak (ADR-051): `deployments/keycloak/dms`. `apps/web/src/lib/sign-in-page.test.ts` compares the colours with ours.
-- New theme after a picture of the owner, lavender and lime, for the website, the sign-in pages and their emails (ADR-052, waits for approval).
+- New theme after a picture of the owner, lavender and lime, for the website, the sign-in pages and their emails (ADR-052).
 - After a change of `dms.css`, the number in `login/theme.properties` must change too; the same test says it. A Keycloak that runs shows changes after a restart.
 - An invitation asks for the name first, then for the password. The link for a new password works for 30 minutes.
 - Realms get this with `tenantctl sync`, which `make dev` and every update run.

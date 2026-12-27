@@ -1097,7 +1097,7 @@ only documents or the workflow of the button have changed since then.
 **Consequence.** After an update of Keycloak, `info.ftl` must be compared with Keycloak's own (`docs/UPDATE.md`). If the theme is missing, for example after going back to version 0.9.0, Keycloak
 shows its own pages, and everything works. The pages follow the colours of the device, not what somebody chose in the DMS: that is stored under another address.
 
-## ADR-052: Lavender and lime — Proposed
+## ADR-052: Lavender and lime — Accepted (owner, 2026-12-27)
 **Decision.** The owner chose a picture as the theme for the whole product. It replaces the blue look of ADR-040; the building blocks and rules of ADR-040 stay.
 - *Lavender pages, white cards without lines, navy words, lime for what matters.* Lime marks the open page in the navigation, the main button of a card, new
   messages and how much is used. Colours, corners and shadows stand in one place, `globals.css`.
