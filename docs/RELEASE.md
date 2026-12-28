@@ -20,8 +20,8 @@ of all parts (`.github/workflows/release.yml`). Publishing the draft makes the t
 6. Try it on a test server first, then `scripts/production.sh update`.
 
 ## Every month
-- New versions of everything that is pinned: base images, Go, npm, PostgreSQL 17, Keycloak, Solr, Caddy, Valkey, ClamAV, lego; PDFium, Prometheus and Grafana too. CI looks every
-  Monday for known vulnerabilities in our images and libraries, but not in unmodified images of others.
+- New versions of everything that is pinned: base images, Go, npm, PostgreSQL 17, Keycloak, Solr, Caddy, Valkey, ClamAV, lego; PDFium, Prometheus and Grafana too. CI looks
+  for known vulnerabilities in our images and libraries, but not in unmodified images of others. It does not start by itself (ADR-054): “CI”, “Run workflow”, `all`.
 - A new OpenCloud: `docs/UPDATE.md`.
 
 ## If a vulnerability is known

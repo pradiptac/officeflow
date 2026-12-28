@@ -236,7 +236,7 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 - `scripts/start.sh` is what `make dev` and a real server have in common. `scripts/dev-env.sh` is now `scripts/passwords.sh`.
 - The proxy: `deployments/proxy/sites` has what development and production have in common. It sends only one address in `X-Forwarded-For`.
 - A warning ten days before the certificate of the website ends: `website_certificate_ending`.
-- The long jobs of CI run only weekly, by hand (`gh workflow run ci.yml`) and before a version (ADR-049).
+- CI runs only when the owner has agreed, never by itself (ADR-054): `gh workflow run ci.yml -f job=short`, or `all`, which every version needs.
 - Tests and `make dev` refuse to run where `.env` has `DMS_DOMAIN`.
 
 ## Done after M11: sign-in pages and their emails

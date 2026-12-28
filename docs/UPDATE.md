@@ -71,4 +71,4 @@ file. Then it goes back and forward again, with new files each time.
 | OpenCloud 9.1.1 | 9.1.2 | yes | yes | 3 seconds |
 | OpenCloud 9.1.2 | 9.3.0 (rolling) | yes, also `make contract` | yes | 3 seconds |
 
-CI repeats the first two rows every week and before every version.
+CI repeats the first two rows before every version.

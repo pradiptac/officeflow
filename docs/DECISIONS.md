@@ -1130,3 +1130,11 @@ Tests compare them. The logo and the pile of papers are pictures with colours of
 - The email comes a few minutes late. The message in the DMS comes at once.
 - The email names the person who has shared, if they have a name in the DMS; the program that sends emails still cannot read addresses.
 - Going back to the version before hides these messages until the next update; nothing is lost.
+
+## ADR-054: GitHub checks nothing by itself — Accepted (owner, 2026-12-28: “don't run github action unless I confirm”, “Turn both off”)
+**Decision.** Changes ADR-049. No push and no time starts a GitHub Action. Somebody starts it, after the owner has agreed: `short` (`api`, `web`, `repository`), one of the long jobs, or `all`.
+A version still needs all of them.
+**Why.** The owner wants to decide when minutes are used.
+**Consequence.**
+- Whoever changes something runs the same checks on their own computer before pushing: `make check` and what fits of `make smoke e2e contract drill upgrade production-test`.
+- New vulnerabilities in images and libraries are found only when somebody looks. Do it once a month, with the updates (`docs/RELEASE.md`).
