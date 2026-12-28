@@ -20,8 +20,9 @@ var Groups = []Group{
 		"absence.set", "absence.ended",
 	}},
 	{"documents", []string{
-		"document.registered", "document.version_added", "document.changed", "document.trashed", "document.restored",
+		"document.registered", "document.version_added", "document.changed", "document.moved", "document.trashed", "document.restored",
 		"document.read", "document.previewed", "document.downloaded", "document.commented", "document.comment_removed",
+		"folder.created", "folder.changed", "folder.deleted",
 	}},
 	{"sharing", []string{
 		"document.shared", "document.unshared",

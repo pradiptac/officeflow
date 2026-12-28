@@ -11,6 +11,7 @@
   <field name="trash" type="boolean" />
   <field name="owner" type="string" />
   <field name="department" type="string" />
+  <field name="folder" type="string" /> <!-- only the one it is in, not those around it -->
   <field name="classification" type="string" />
   <field name="template" type="string" />
   <field name="tags" type="string" multiValued="true" />

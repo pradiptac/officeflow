@@ -11,7 +11,7 @@ M7, search, OCR and processing (`docs/milestones/M07-search.md`);
 M8, sharing, external links and comments (`docs/milestones/M08-sharing.md`);
 M9, retention, archive and legal hold (`docs/milestones/M09-retention.md`);
 M10, administration of the platform (`docs/milestones/M10-platform-administration.md`)
-**Last updated:** 2026-12-27
+**Last updated:** 2026-12-28
 
 ## Done in M1
 - Go API skeleton: settings, logs, health, standard errors, clean shutdown.
@@ -250,6 +250,11 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 - Whom a document is shared with, directly, by a group or by a department, gets a message and an email (ADR-053).
   `PUT /api/v1/notification-settings` now needs `email_shares` too.
 - Migration 28 has the policy `known_kinds`: the version before does not see the new messages, so going back works. The policy and the setting `dms.knows` can go one version later.
+
+## Done after M11: folders
+- Folders of departments and own ones; moving up to 100 documents at once; search in a folder and everything inside it (ADR-055, proposed). Package `internal/folders`,
+  `internal/documents/moving.go`, migration 29.
+- The search writes its index once more after the update (`format` 4). Until then a search in a folder can miss documents.
 
 ## Blockers
 - For production the owner is needed: domain, server, mail server, place for backups, a watcher outside (`docs/MONITORING.md`), the goals in `docs/BACKUP.md`, the penetration test, a lawyer.

@@ -19,6 +19,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/access"
 	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
+	"github.com/pradiptac/officeflow/services/dms/internal/folders"
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
 	"github.com/pradiptac/officeflow/services/dms/internal/pages"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
@@ -46,6 +47,7 @@ func (s *Service) Routes() []httpapi.Route {
 	return []httpapi.Route{
 		{Pattern: "GET /api/v1/documents", Handler: s.list},
 		{Pattern: "POST /api/v1/documents", Handler: s.create},
+		{Pattern: "POST /api/v1/documents/move", Handler: s.moveAll},
 		{Pattern: "GET /api/v1/documents/{id}", Handler: s.get},
 		{Pattern: "PATCH /api/v1/documents/{id}", Handler: s.change},
 		{Pattern: "DELETE /api/v1/documents/{id}", Handler: s.trash},
@@ -124,6 +126,7 @@ type Document struct {
 	Description    string             `json:"description"`
 	Classification string             `json:"classification"`
 	Department     *named             `json:"department"`
+	Folder         *named             `json:"folder"` // null also if the user may not see the folders there
 	Owner          person             `json:"owner"`
 	CreatedAt      time.Time          `json:"created_at"`
 	UpdatedAt      time.Time          `json:"updated_at"`
@@ -212,8 +215,9 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 	}
 	manage := may[access.ManageDocuments]
 	keep := scopes[access.ManageRetention].Granted(&args)
+	inFolder := scopes[access.ViewDocuments].WhereFolder(&args)
 	rows, err := c.Query(c, `
-		SELECT d.id, d.number, d.title, d.description, d.classification, d.department_id, p.name, d.owner_id, coalesce(nullif(o.display_name, ''), o.email),
+		SELECT d.id, d.number, d.title, d.description, d.classification, d.department_id, p.name, fd.id, fd.name, d.owner_id, coalesce(nullif(o.display_name, ''), o.email),
 			d.created_at, d.updated_at, d.deleted_at, d.revision, `+download+`, `+comment+`, `+may[access.EditDocuments]+`, `+manage+`,
 			d.archived_at, `+retention.Held+`, `+retention.Column+`, `+keep+`,
 			(SELECT json_build_object('requested_at', q.requested_at, 'due_at', q.due_at) FROM destruction_items i JOIN destruction_requests q ON q.tenant_id = i.tenant_id AND q.id = i.request_id
@@ -227,6 +231,7 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 		FROM documents d
 		JOIN users o ON o.tenant_id = d.tenant_id AND o.id = d.owner_id
 		LEFT JOIN departments p ON p.tenant_id = d.tenant_id AND p.id = d.department_id
+		LEFT JOIN folders fd ON fd.tenant_id = d.tenant_id AND fd.id = d.folder_id AND `+inFolder+`
 		LEFT JOIN document_templates t ON t.tenant_id = d.tenant_id AND t.id = d.template_id
 		JOIN document_versions v ON v.tenant_id = d.tenant_id AND v.document_id = d.id AND v.number = d.current_version
 		`+versionJoins+`
@@ -236,10 +241,10 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (d Document, err error) {
-		var dep, kind *uuid.UUID
-		var name, kindName *string
+		var dep, folder, kind *uuid.UUID
+		var name, folderName, kindName *string
 		var version, latest *int
-		err = row.Scan(append([]any{&d.ID, &d.Number, &d.Title, &d.Description, &d.Classification, &dep, &name, &d.Owner.ID, &d.Owner.Name,
+		err = row.Scan(append([]any{&d.ID, &d.Number, &d.Title, &d.Description, &d.Classification, &dep, &name, &folder, &folderName, &d.Owner.ID, &d.Owner.Name,
 			&d.CreatedAt, &d.UpdatedAt, &d.DeletedAt, &d.Revision, &d.CanDownload, &d.CanComment, &d.CanEdit, &d.CanManage,
 			&d.ArchivedAt, &d.LegalHold, &d.Retention, &d.CanSetRetention, &d.Destruction,
 			&kind, &kindName, &version, &latest, &d.Fields, &d.Tags, &d.Workflow}, d.Version.fields()...)...)
@@ -248,6 +253,9 @@ func (c call) find(filter string, args ...any) ([]Document, error) {
 		d.Version.shown()
 		if dep != nil {
 			d.Department = &named{*dep, *name}
+		}
+		if folder != nil {
+			d.Folder = &named{*folder, *folderName}
 		}
 		if kind != nil {
 			d.Template = &template{ID: *kind, Name: *kindName, Version: *version, Latest: *latest}
@@ -316,11 +324,21 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 		}
 		last = &id
 	}
-	department, err := httpapi.QueryID(r, "department")
-	if err != nil {
-		return err
+	nowhere := r.URL.Query().Get("department") == "none"
+	var department *uuid.UUID
+	if !nowhere {
+		if department, err = httpapi.QueryID(r, "department"); err != nil {
+			return err
+		}
 	}
 	q := r.URL.Query()
+	var folder *uuid.UUID
+	loose := q.Get("folder") == "none"
+	if !loose {
+		if folder, err = httpapi.QueryID(r, "folder"); err != nil {
+			return err
+		}
+	}
 	deleted := `NULL`
 	switch q.Get("trash") {
 	case "", "false":
@@ -334,6 +352,12 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	only := `true`
+	if loose {
+		only = `d.folder_id IS NULL`
+	}
+	if nowhere {
+		only += ` AND d.department_id IS NULL`
+	}
 	if hold != nil { // also in the trash
 		deleted = `NOT DISTINCT FROM d.deleted_at`
 	}
@@ -407,7 +431,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 	}
 	found, next := []Document{}, (*string)(nil)
 	err = s.in(r, func(c call) error { //nolint:contextcheck // call carries the context
-		args := []any{c.tenant, last, department, owner, strings.TrimSpace(q.Get("q")), limit + 1, c.user, template, tag, hold, policy}
+		args := []any{c.tenant, last, department, owner, strings.TrimSpace(q.Get("q")), limit + 1, c.user, template, tag, hold, policy, folder}
 		scopes, err := access.Scopes(c, c.Tx, c.tenant, c.user, access.ViewDocuments, access.ManageDocuments)
 		if err != nil {
 			return err
@@ -426,8 +450,16 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 		if q.Get("shared") == "outside" {
 			only += ` AND ` + manage.Where(&args)
 		}
+		if folder != nil {
+			if _, err := folders.Visible(c, c.Tx, c.tenant, c.user, *folder); err != nil {
+				return err
+			}
+			only += ` AND d.folder_id = $12`
+		}
 		var from []access.Source
-		if len(few) == 0 {
+		if folder != nil && len(few) == 0 {
+			from = []access.Source{access.Everywhere} // of which the condition leaves only the folder
+		} else if len(few) == 0 {
 			from = view.Sources(&args)
 		} else {
 			from = []access.Source{access.Single(few[0])}
@@ -445,7 +477,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 		rows, err := c.Query(c, access.Newest(from, joins, `d.deleted_at IS `+deleted+` AND ($2::uuid IS NULL OR d.id < $2) AND ($3::uuid IS NULL OR d.department_id = $3)
 			AND ($4::uuid IS NULL OR d.owner_id = $4) AND ($5 = '' OR strpos(lower(d.title), lower($5)) > 0 OR strpos(lower(d.number), lower($5)) > 0)
 			AND ($8::uuid IS NULL OR d.template_id = $8) AND ($9::uuid IS NULL OR d.id IN (SELECT document_id FROM document_tags WHERE tenant_id = $1 AND tag_id = $9))
-			AND $7::uuid IS NOT NULL AND ($10::uuid IS NULL OR true) AND ($11::uuid IS NULL OR true)
+			AND $7::uuid IS NOT NULL AND ($10::uuid IS NULL OR true) AND ($11::uuid IS NULL OR true) AND ($12::uuid IS NULL OR true)
 			AND `+view.Where(&args)+` AND (d.deleted_at IS NULL OR `+manage.Where(&args)+`) AND `+only, `$6`), args...)
 		if err != nil {
 			return err

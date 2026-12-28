@@ -141,7 +141,7 @@ test("templates and tags, from the first draft to a second version", async ({ br
     await expect(details(admin).getByRole("link", { name: checked })).toBeVisible();
     await details(admin).getByRole("link", { name: bill }).click();
     await expect(admin.getByText(`With the tag ${bill}`)).toBeVisible();
-    await expect(admin.locator("section[aria-labelledby=place] > ul > li")).toHaveCount(1);
+    await expect(admin.locator("section[aria-labelledby=place] form > ul > li")).toHaveCount(1);
   });
 
   await test.step("a second version changes no existing document", async () => {

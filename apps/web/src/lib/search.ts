@@ -5,6 +5,7 @@ export type Search = {
   q?: string;
   owner?: string; // "me" or an ID
   department?: string;
+  folder?: string; // of the department, or an own one
   template?: string;
   tag?: string;
   classification?: string;
@@ -18,7 +19,7 @@ export type Search = {
 
 export type Comparison = { from?: string; to?: string; is?: string };
 
-const simple = ["q", "owner", "department", "template", "tag", "classification", "kind", "workflow", "created_from", "created_before", "sort"] as const;
+const simple = ["q", "owner", "department", "folder", "template", "tag", "classification", "kind", "workflow", "created_from", "created_before", "sort"] as const;
 const comparisons = ["from", "to", "is"] as const;
 
 export const kinds: Record<string, string> = {

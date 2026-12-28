@@ -127,7 +127,7 @@ test("a document on its way through a workflow", async ({ browser }) => {
   const paper = admin.url();
 
   await test.step("nobody changes it meanwhile", async () => {
-    await expect(admin.getByText("only tags and sharing can be changed")).toBeVisible();
+    await expect(admin.getByText("only the folder, tags and sharing can be changed")).toBeVisible();
     await expect(summary(admin, "Add a new version")).toHaveCount(0);
     await expect(admin.getByRole("button", { name: "Move to trash" })).toHaveCount(0);
     await expect(summary(admin, "Tags")).toBeVisible();

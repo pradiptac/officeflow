@@ -11,6 +11,7 @@ import (
 
 	"github.com/pradiptac/officeflow/services/dms/internal/audit"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
+	"github.com/pradiptac/officeflow/services/dms/internal/folders"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/retention"
 	"github.com/pradiptac/officeflow/services/dms/internal/tags"
@@ -32,9 +33,10 @@ type request struct {
 	Version        *int // of the template
 	Fields         map[string]any
 	Tags           []uuid.UUID
+	Folder         *uuid.UUID
 }
 
-const requestColumns = `upload_id, user_id, name, document_id, comment, title, description, classification, department_id, owner_id, template_id, template_version, fields, tags`
+const requestColumns = `upload_id, user_id, name, document_id, comment, title, description, classification, department_id, owner_id, template_id, template_version, fields, tags, folder_id`
 
 // Registered tells what became of an upload.
 type Registered struct {
@@ -50,6 +52,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 		Description    string
 		Classification string
 		DepartmentID   *uuid.UUID `json:"department_id"`
+		FolderID       *uuid.UUID `json:"folder_id"`
 		OwnerID        *uuid.UUID `json:"owner_id"`
 		TemplateID     *uuid.UUID `json:"template_id"`
 		Fields         map[string]json.RawMessage
@@ -80,6 +83,22 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 			if err := c.checkOwner(q.Owner); err != nil {
 				return q, err
 			}
+		}
+		if in.FolderID != nil {
+			f, err := folders.Visible(c, c.Tx, c.tenant, c.user, *in.FolderID)
+			if errors.Is(err, httpapi.ErrNotFound) {
+				return q, httpapi.Invalid("This folder does not exist.")
+			}
+			if err != nil {
+				return q, err
+			}
+			if q.Department != nil && !same(q.Department, f.Department) {
+				return q, httpapi.Invalid("The folder does not belong to this department.")
+			}
+			if f.Department == nil && q.Owner != c.user {
+				return q, errNotYours
+			}
+			q.Department, q.Folder = f.Department, &f.ID
 		}
 		if err := c.mayCreateIn(q.Department); err != nil {
 			return q, err
@@ -168,11 +187,11 @@ func (s *Service) accept(w http.ResponseWriter, r *http.Request, upload uuid.UUI
 			q.Tags = []uuid.UUID{}
 		}
 		status = http.StatusAccepted
-		_, err = c.Exec(c, `INSERT INTO document_requests (tenant_id, `+requestColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+		_, err = c.Exec(c, `INSERT INTO document_requests (tenant_id, `+requestColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 			ON CONFLICT (tenant_id, upload_id) DO UPDATE SET document_id = excluded.document_id, comment = excluded.comment, title = excluded.title, description = excluded.description,
 				classification = excluded.classification, department_id = excluded.department_id, owner_id = excluded.owner_id,
-				template_id = excluded.template_id, template_version = excluded.template_version, fields = excluded.fields, tags = excluded.tags`,
-			c.tenant, q.Upload, q.User, q.Name, q.Document, q.Comment, q.Title, q.Description, q.Classification, q.Department, q.Owner, q.Template, q.Version, q.Fields, q.Tags)
+				template_id = excluded.template_id, template_version = excluded.template_version, fields = excluded.fields, tags = excluded.tags, folder_id = excluded.folder_id`,
+			c.tenant, q.Upload, q.User, q.Name, q.Document, q.Comment, q.Title, q.Description, q.Classification, q.Department, q.Owner, q.Template, q.Version, q.Fields, q.Tags, q.Folder)
 		return err
 	})
 	if err != nil {
@@ -216,9 +235,9 @@ func register(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, q request, file 
 		if d.Number, err = nextNumber(ctx, tx, tenant, q.Department, q.Template); err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO documents (id, tenant_id, number, title, description, classification, department_id, owner_id, created_by, template_id, template_version, fields)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-			d.ID, tenant, d.Number, q.Title, q.Description, q.Classification, q.Department, q.Owner, q.User, q.Template, q.Version, q.Fields); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO documents (id, tenant_id, number, title, description, classification, department_id, owner_id, created_by, template_id, template_version, fields, folder_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+			d.ID, tenant, d.Number, q.Title, q.Description, q.Classification, q.Department, q.Owner, q.User, q.Template, q.Version, q.Fields, q.Folder); err != nil {
 			return nil, err
 		}
 	}

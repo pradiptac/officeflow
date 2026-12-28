@@ -33,6 +33,7 @@ export const actions = {
     "document.registered": "added a document",
     "document.version_added": "added a new version",
     "document.changed": "changed a document",
+    "document.moved": "moved a document to another place",
     "document.trashed": "moved a document to the trash",
     "document.restored": "restored a document",
     "document.read": "looked at a document",
@@ -40,6 +41,9 @@ export const actions = {
     "document.downloaded": "downloaded the file",
     "document.commented": "wrote a comment",
     "document.comment_removed": "removed a comment",
+    "folder.created": "created a folder",
+    "folder.changed": "changed a folder",
+    "folder.deleted": "deleted a folder",
   } },
   sharing: { name: "Sharing", actions: {
     "document.shared": "shared a document",

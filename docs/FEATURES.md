@@ -14,7 +14,13 @@ the same commit. A test fails if a page of the website or a permission is missin
 - **Details.** Title, description, owner, department, tags, own fields, and "internal" or "confidential".
 - **Versions.** A new file becomes a new version. Old versions stay and can be opened.
 - **Looking at files.** Pictures, PDF and plain text are shown in the browser. Everything else can be downloaded.
-- **Finding the place.** Lists of own documents, by department, shared with me, shared by me, shared by link, archive, period over and trash.
+- **Folders.** Every department can have folders, up to ten inside each other, and everybody can have folders of their own for documents without a department.
+  A document is in one folder or in none. It can go into a folder when it is added, or later, also up to 100 documents at once.
+  - Folders only sort. They never decide who sees a document.
+  - Managers of a department, and people whose role lets them manage documents there, make, rename, move and delete its folders. Whoever may edit a document puts it into a folder.
+  - A folder of another department also moves the document to that department. The page says so before.
+  - Only an empty folder can be deleted.
+- **Finding the place.** Lists of own documents, by folder, by department, shared with me, shared by me, shared by link, archive, period over and trash.
   They can be filtered by template and tag.
 - **Trash.** Deleted documents can be restored. Emptying the trash needs two people; see "Destroying".
 - **Comments.** Everybody who sees a document reads them. Removed comments leave a trace without the text.
@@ -33,7 +39,7 @@ the same commit. A test fails if a page of the website or a permission is missin
 - Finds words in number, title, description, fields, tags, names and **inside the files**: PDF, Office files, emails, texts, and scanned pages
   and pictures by text recognition, in up to four of 50 languages for each organization.
 - Shows the place where a word was found. Words in quotes stay together; a minus excludes a word.
-- Filters by owner, department, template, tag, kind of file, classification, workflow and date, and by the fields of a template, for example amounts from-to.
+- Filters by owner, department, folder with everything inside it, template, tag, kind of file, classification, workflow and date, and by the fields of a template, for example amounts from-to.
 - Shows only what the person may see. A document says so if the text of its file cannot be searched.
 
 ## Workflows and tasks
@@ -120,7 +126,7 @@ It works on phones and computers, in light and dark colours. The website is in E
 |---|---|
 | `/` | Start: what waits for the person, newest documents, uploads that were refused. Without a login the way to the sign-in |
 | `/tasks` | Own tasks, and naming a deputy |
-| `/documents` | All lists of documents |
+| `/documents` | All lists of documents, and the folders |
 | `/documents/upload` | Adding files |
 | `/documents/[id]` | One document: details, preview, versions, workflow, sharing, links, comments, keeping |
 | `/documents/[id]/links/[link]` | Who opened a link for people outside |
@@ -167,7 +173,8 @@ It works on phones and computers, in light and dark colours. The website is in E
 
 - **Office files:** no preview and no editing in the browser.
 - **Links for people outside:** the DMS does not send them; the person who made the link does. Nobody gets a message when a link is opened.
-- **Order:** no folders, no favourites, and no action for several documents at once, except asking for their destruction.
+- **Folders:** a whole folder cannot be shared, uploaded from a computer or downloaded. Nothing can be dragged with the mouse. A folder cannot go to another department.
+- **Order:** no favourites, and no action for several documents at once, except moving them and asking for their destruction.
 - **Tasks:** no calendar of days when something is due, and no board. Workflows count calendar days, also weekends and holidays.
 - **Search:** no total number of results, no saved searches, no search in the trash or in comments. Only the newest fields of a template are offered.
 - **Comments:** no answers to one comment, no mentions of people.

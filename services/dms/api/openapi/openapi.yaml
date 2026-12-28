@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Corporate DMS API
-  version: 0.25.0
+  version: 0.26.0
   description: |
     Every endpoint is listed here. A test compares this file with the code.
 
@@ -412,7 +412,8 @@ paths:
         - { $ref: "#/components/parameters/cursor" }
         - { name: owner, in: query, description: Only the own documents, schema: { enum: [me] } }
         - { name: shared, in: query, description: "with_me: documents of others that are shared with the user; by_me: documents that the user has shared; outside: documents that the user may manage and that have a link for people outside", schema: { enum: [with_me, by_me, outside] } }
-        - { name: department, in: query, description: "Only this department, without those below it", schema: { type: string, format: uuid } }
+        - { name: department, in: query, description: "Only this department, without those below it. none: only documents without a department", schema: { anyOf: [{ type: string, format: uuid }, { const: none }] } }
+        - { name: folder, in: query, description: "Only documents directly in this folder. none: only those in no folder, also those in one that the user may not see", schema: { anyOf: [{ type: string, format: uuid }, { const: none }] } }
         - { name: q, in: query, description: Part of the title or number, schema: { type: string } }
         - { name: template, in: query, description: Only documents of this template, schema: { type: string, format: uuid } }
         - { name: tag, in: query, description: Only documents with this tag, schema: { type: string, format: uuid } }
@@ -446,6 +447,7 @@ paths:
                 description: { type: string, maxLength: 5000 }
                 classification: { enum: [internal, confidential], default: internal }
                 department_id: { type: [string, "null"], format: uuid }
+                folder_id: { type: [string, "null"], format: uuid, description: "The document goes to the department of this folder. If the folder is gone when the file is stored, it is in none" }
                 owner_id: { type: [string, "null"], format: uuid, description: By default the user }
                 template_id: { type: [string, "null"], format: uuid, description: The document gets the current version of this template and keeps it }
                 fields: { $ref: "#/components/schemas/Values" }
@@ -454,6 +456,115 @@ paths:
         "200": { description: It was registered before, content: { application/json: { schema: { $ref: "#/components/schemas/Registered" } } } }
         "201": { description: Registered, content: { application/json: { schema: { $ref: "#/components/schemas/Registered" } } } }
         "202": { description: Will be registered when the file is stored, content: { application/json: { schema: { $ref: "#/components/schemas/Registered" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/documents/move:
+    post:
+      operationId: moveDocuments
+      summary: Put documents into a folder or take them out
+      description: |
+        Within a department, or among one's own folders, this needs documents.edit. It changes only where a document is
+        found, so it is possible at any time. A folder of another department also moves the document to that
+        department: this needs documents.manage and, there, documents.create, and it is refused with IN_WORKFLOW during a
+        workflow. Only documents that the user owns can go to the user's own folders (NOT_YOURS); they then have no department.
+        What cannot be moved is listed in refused, and the others are moved.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [document_ids, folder_id]
+              properties:
+                document_ids: { type: array, minItems: 1, maxItems: 100, items: { type: string, format: uuid } }
+                folder_id: { type: [string, "null"], format: uuid, description: "null: out of the folder, in the same department" }
+      responses:
+        "200":
+          description: Done, at least in part
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [moved, refused]
+                properties:
+                  moved: { type: array, items: { type: string, format: uuid } }
+                  refused:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, code, message]
+                      properties:
+                        id: { type: string, format: uuid }
+                        code: { type: string }
+                        message: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/folders:
+    get:
+      operationId: listFolders
+      summary: All folders of a department, or one's own
+      description: |
+        Folders sort documents and never decide who sees them. The folders of a department are visible to everybody who can see all
+        its internal documents; for others the list is empty.
+      parameters:
+        - { name: department, in: query, description: Without it one's own folders, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [folders, can_manage]
+                properties:
+                  folders: { type: array, items: { $ref: "#/components/schemas/Folder" } }
+                  can_manage: { type: boolean, description: "Whether the user may make, change and delete folders here" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createFolder
+      summary: Make a folder
+      description: |
+        Needs documents.manage for the department; for own folders nothing. Up to 10 can be inside each other (FOLDERS_TOO_DEEP),
+        and up to 1,000 in one department or of one person (TOO_MANY_FOLDERS). NAME_TAKEN if there is one with this name at this place.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                department_id: { type: [string, "null"], format: uuid, description: "null: one's own folder" }
+                parent_id: { type: [string, "null"], format: uuid, description: "The folder around it, of the same department or person" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Folder" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/folders/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/id" }
+    patch:
+      operationId: changeFolder
+      summary: Rename a folder or put it inside another one
+      description: "Needs documents.manage for the department. A folder stays in its department. Errors include NAME_TAKEN, FOLDER_CIRCLE and FOLDERS_TOO_DEEP."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                parent_id: { type: [string, "null"], format: uuid, description: "null: inside no other folder" }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteFolder
+      summary: Delete an empty folder
+      description: |
+        Needs documents.manage for the department. FOLDER_NOT_EMPTY if it has folders or documents, also documents that the user
+        cannot see. Documents in the trash do not count; restored, they are in no folder.
+      responses:
+        "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/search:
     get:
@@ -472,6 +583,7 @@ paths:
         - { name: q, in: query, description: Up to 20 words count, schema: { type: string, maxLength: 500 } }
         - { name: owner, in: query, description: me or the ID of a user, schema: { type: string } }
         - { name: department, in: query, description: "Only this department, without those below it", schema: { type: string, format: uuid } }
+        - { name: folder, in: query, description: Only what is in this folder or inside one of its folders, schema: { type: string, format: uuid } }
         - { name: template, in: query, schema: { type: string, format: uuid } }
         - { name: tag, in: query, schema: { type: string, format: uuid } }
         - { name: classification, in: query, schema: { enum: [internal, confidential] } }
@@ -505,6 +617,7 @@ paths:
                 q: { type: string, maxLength: 500 }
                 owner: { type: string, description: me or the ID of a user }
                 department: { type: [string, "null"], format: uuid }
+                folder: { type: [string, "null"], format: uuid, description: Also what is in the folders inside it }
                 template: { type: [string, "null"], format: uuid, description: Required together with fields }
                 tag: { type: [string, "null"], format: uuid }
                 classification: { enum: [internal, confidential, ""] }
@@ -2068,7 +2181,7 @@ components:
         created_at: { type: string, format: date-time }
     Document:
       type: object
-      required: [id, number, title, description, classification, department, owner, created_at, updated_at, deleted_at, archived_at, legal_hold, retention, destruction, revision, version, template, tags, workflow, can_download, can_comment, can_edit, can_manage, can_set_retention]
+      required: [id, number, title, description, classification, department, folder, owner, created_at, updated_at, deleted_at, archived_at, legal_hold, retention, destruction, revision, version, template, tags, workflow, can_download, can_comment, can_edit, can_manage, can_set_retention]
       properties:
         id: { type: string, format: uuid }
         number: { type: string, description: Unique in the tenant and never changed or used again }
@@ -2077,6 +2190,13 @@ components:
         classification: { enum: [internal, confidential], description: "internal: the members of the department see it" }
         department:
           type: [object, "null"]
+          required: [id, name]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+        folder:
+          type: [object, "null"]
+          description: "null: in none, or in one that the user may not see"
           required: [id, name]
           properties:
             id: { type: string, format: uuid }
@@ -2180,6 +2300,14 @@ components:
         released_by: { type: string }
         release_reason: { type: string }
         documents: { type: integer, description: "Also those that the user cannot see. If it was released, those that it protected until then" }
+    Folder:
+      type: object
+      required: [id, department_id, parent_id, name]
+      properties:
+        id: { type: string, format: uuid }
+        department_id: { type: [string, "null"], format: uuid, description: "null: one of the user's own" }
+        parent_id: { type: [string, "null"], format: uuid, description: The folder around it }
+        name: { type: string }
     AuditAction:
       description: Names without a dot are groups of actions
       type: string
@@ -2213,6 +2341,7 @@ components:
         - document.registered
         - document.version_added
         - document.changed
+        - document.moved
         - document.trashed
         - document.restored
         - document.read
@@ -2220,6 +2349,9 @@ components:
         - document.downloaded
         - document.commented
         - document.comment_removed
+        - folder.created
+        - folder.changed
+        - folder.deleted
         - sharing
         - document.shared
         - document.unshared

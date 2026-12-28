@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { listPath } from "@/lib/documents";
+import { listPath, ownFolders } from "@/lib/documents";
 import styles from "./ui.module.css";
 import { Button } from "./ui/button";
 
@@ -23,6 +23,7 @@ export function Places({ departments, current, over }: { departments: Place[]; c
         <ul>
           {item("", "All documents")}
           {item("mine", "My documents")}
+          {item(ownFolders, "My folders")}
           {item("shared", "Shared with me")}
           {item("given", "Shared by me")}
           {item("outside", "Shared by link")}

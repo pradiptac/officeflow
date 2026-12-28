@@ -23,6 +23,11 @@ export type Department = {
   can_set_retention: boolean;
 };
 
+/** Sorts documents of a department, or of the person themselves if department_id is null. */
+export type Folder = { id: string; department_id: string | null; parent_id: string | null; name: string };
+
+export type Folders = { folders: Folder[]; can_manage: boolean };
+
 export type Group = { id: string; name: string; members: number };
 
 export type Role = { id: string; name: string; administrator: boolean; permissions: string[] };
@@ -56,6 +61,7 @@ export type Document = {
   description: string;
   classification: "internal" | "confidential";
   department: { id: string; name: string } | null;
+  folder: Named | null; // null also if the user may not see the folders there
   owner: { id: string; name: string };
   created_at: string;
   updated_at: string;

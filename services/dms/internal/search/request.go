@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pradiptac/officeflow/services/dms/internal/folders"
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
 	"github.com/pradiptac/officeflow/services/dms/internal/platform/httpapi"
 	"github.com/pradiptac/officeflow/services/dms/internal/templates"
@@ -31,6 +32,7 @@ type request struct {
 	Q              string      `json:"q"`
 	Owner          string      `json:"owner"` // me or an ID
 	Department     *uuid.UUID  `json:"department"`
+	Folder         *uuid.UUID  `json:"folder"` // also everything inside it
 	Template       *uuid.UUID  `json:"template"`
 	Tag            *uuid.UUID  `json:"tag"`
 	Classification string      `json:"classification"`
@@ -54,7 +56,7 @@ type condition struct {
 func (s *Service) search(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	in := request{Q: q.Get("q"), Owner: q.Get("owner"), Classification: q.Get("classification"), Kind: q.Get("kind"), Workflow: q.Get("workflow"), Sort: q.Get("sort")}
-	for name, into := range map[string]**uuid.UUID{"department": &in.Department, "template": &in.Template, "tag": &in.Tag} {
+	for name, into := range map[string]**uuid.UUID{"department": &in.Department, "folder": &in.Folder, "template": &in.Template, "tag": &in.Tag} {
 		id, err := httpapi.QueryID(r, name)
 		if err != nil {
 			return err
@@ -107,6 +109,16 @@ func (s *Service) answer(w http.ResponseWriter, r *http.Request, in request) err
 	filters, err := in.filters(user)
 	if err != nil {
 		return err
+	}
+	if in.Folder != nil {
+		var inside []uuid.UUID
+		if err := s.db.InTenant(r.Context(), tenant, func(tx pgx.Tx) error { //nolint:contextcheck // it uses the one of the request
+			inside, err = folders.Below(r.Context(), tx, tenant, user, *in.Folder)
+			return err
+		}); err != nil {
+			return err
+		}
+		filters = append(filters, oneOf("folder", inside))
 	}
 	order, err := in.order(len(terms) > 0)
 	if err != nil {

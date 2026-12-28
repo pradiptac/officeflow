@@ -15,7 +15,7 @@ import (
 )
 
 // format is the meaning of the fields below. When it goes up, every entry is written again.
-const format = 3
+const format = 4
 
 // entry is what the index knows about a document: deployments/solr/documents/conf/schema.xml.
 type entry struct {
@@ -25,6 +25,7 @@ type entry struct {
 	Trash          bool        `json:"trash"`
 	Owner          *uuid.UUID  `json:"owner,omitempty"`
 	Department     *uuid.UUID  `json:"department,omitempty"`
+	Folder         *uuid.UUID  `json:"folder,omitempty"`
 	Classification string      `json:"classification,omitempty"`
 	Template       *uuid.UUID  `json:"template,omitempty"`
 	Tags           []uuid.UUID `json:"tags,omitempty"`
@@ -45,7 +46,7 @@ type entry struct {
 // read makes the entries of documents. The stamp comes from the same moment as the rest.
 func read(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, ids []uuid.UUID) ([]entry, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT d.id, e.wanted, d.deleted_at IS NOT NULL, d.owner_id, d.department_id, d.classification, d.template_id,
+		SELECT d.id, e.wanted, d.deleted_at IS NOT NULL, d.owner_id, d.department_id, d.folder_id, d.classification, d.template_id,
 			ARRAY(SELECT x.tag_id FROM document_tags x WHERE x.tenant_id = d.tenant_id AND x.document_id = d.id ORDER BY x.tag_id),
 			coalesce((SELECT i.state FROM workflow_instances i WHERE i.tenant_id = d.tenant_id AND i.document_id = d.id ORDER BY i.id DESC LIMIT 1), ''),
 			f.media_type, d.created_at, d.number, d.title, d.description, v.name,
@@ -71,7 +72,7 @@ func read(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, ids []uuid.UUID) ([]
 		var names []string
 		var fields map[string]any
 		var definition *templates.Definition
-		if err := row.Scan(&e.ID, &e.Stamp, &e.Trash, &e.Owner, &e.Department, &e.Classification, &e.Template, &e.Tags, &e.Workflow,
+		if err := row.Scan(&e.ID, &e.Stamp, &e.Trash, &e.Owner, &e.Department, &e.Folder, &e.Classification, &e.Template, &e.Tags, &e.Workflow,
 			&media, &e.Created, &number, &e.Title, &description, &e.File, &e.Labels, &names, &fields, &definition, &e.Text, &e.Version); err != nil {
 			return e, err
 		}

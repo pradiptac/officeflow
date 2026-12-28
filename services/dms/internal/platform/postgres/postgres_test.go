@@ -304,6 +304,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 		`WITH d AS (INSERT INTO documents (id, tenant_id, number, title, classification, owner_id, created_by) VALUES ($2, $1, '1', 't', 'internal', $2, $2))
 			INSERT INTO document_versions (tenant_id, document_id, number, file_id, name, created_by) VALUES ($1, $2, 1, $2, 'n', $2)`,
 		`INSERT INTO document_requests VALUES ($1, $2, $2, 'n', NULL, '', 't', '', 'internal', NULL, $2)`,
+		`INSERT INTO folders (id, tenant_id, owner_id, name) VALUES ($2, $1, $2, 'f')`,
 		`INSERT INTO document_templates (id, tenant_id, name, draft) VALUES ($2, $1, 't', '{}')`,
 		`INSERT INTO document_template_versions (tenant_id, template_id, number, definition, published_by) VALUES ($1, $2, 1, '{}', $2)`,
 		`INSERT INTO tags (id, tenant_id) VALUES ($2, $1)`,
@@ -382,7 +383,7 @@ func TestOtherTenantIsOutOfReachInEveryTable(t *testing.T) {
 			}
 		}
 	}
-	if err := rows.Err(); err != nil || tables < 54 {
+	if err := rows.Err(); err != nil || tables < 55 {
 		t.Fatalf("%d tables, %v", tables, err)
 	}
 	err = roles[0].InTenant(t.Context(), a, func(tx pgx.Tx) error {
@@ -440,7 +441,7 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`UPDATE file_platforms SET quota = 1`, `UPDATE file_platforms SET check_due_at = now()`,
 			`UPDATE storage_usage SET bytes = 0`, `UPDATE storage_findings SET resolved_at = now()`,
 			`SELECT * FROM file_verifications`,
-			`UPDATE documents SET number = '2'`, `UPDATE documents SET created_by = owner_id`, `DELETE FROM documents`,
+			`UPDATE folders SET department_id = id`, `UPDATE folders SET owner_id = id`, `UPDATE documents SET number = '2'`, `UPDATE documents SET created_by = owner_id`, `DELETE FROM documents`,
 			`UPDATE document_versions SET name = 'x'`, `DELETE FROM document_versions`, `DELETE FROM document_counters`, `UPDATE document_counters SET series = 'x'`,
 			`SELECT * FROM claim_upload(gen_random_uuid(), interval '1 hour', 1)`,
 			`SELECT tenants_with_files()`, `SELECT tenants_due_for_check()`, `SELECT * FROM workflow_timers_due(1)`,
@@ -474,7 +475,7 @@ func TestRolesOfAPIAndWorker(t *testing.T) {
 			`UPDATE files SET sha256 = sha256('y')`,
 			`DELETE FROM files`,
 			`UPDATE file_platforms SET endpoint = 'http://evil'`, `UPDATE file_platforms SET quota = 1`,
-			`UPDATE documents SET title = 'x'`, `UPDATE documents SET owner_id = id`, `UPDATE documents SET deleted_at = now()`, `DELETE FROM documents`,
+			`SELECT * FROM folders`, `UPDATE documents SET folder_id = NULL`, `UPDATE documents SET title = 'x'`, `UPDATE documents SET owner_id = id`, `UPDATE documents SET deleted_at = now()`, `DELETE FROM documents`,
 			`UPDATE document_versions SET name = 'x'`, `UPDATE document_settings SET company_code = 'X'`, `UPDATE departments SET name = 'x'`,
 			`SELECT email FROM users`, `UPDATE users SET status = 'active'`, `DELETE FROM role_grants`, `DELETE FROM group_members`,
 			`UPDATE workflow_template_versions SET definition = '[]'`, `SELECT * FROM workflow_templates`, `DELETE FROM workflow_events`, `UPDATE workflow_events SET kind = 'x'`,

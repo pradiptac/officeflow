@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
+import { ownFolders } from "@/lib/documents";
 import { comparisonOf, day, kinds, limits, moment, searchPath, type Comparison, type Search } from "@/lib/search";
 import type { Field, Named } from "@/lib/types";
 import { states } from "@/lib/workflow";
 import { Reference, TimeInput, useHere, type Places } from "./field-inputs";
+import { FolderSelect } from "./folders";
 import styles from "./ui.module.css";
 import { FormField, FieldSet, Hint, Input, Select } from "./ui/field";
 import { Button } from "./ui/button";
@@ -43,7 +45,7 @@ export function SearchForm({ search, templates, names, children, ...places }: Pr
   const select = (label: string, name: "department" | "template" | "classification" | "kind" | "workflow" | "sort", options: Named[], none: string) => (
     <FormField>
       {label}
-      <Select value={form[name] ?? ""} onChange={({ target: { value } }) => set({ [name]: value })}>
+      <Select value={form[name] ?? ""} onChange={({ target: { value } }) => set({ [name]: value, ...(name === "department" && { folder: "" }) })}>
         <option value="">{none}</option>
         {form[name] && !options.some((o) => o.id === form[name]) && <option value={form[name]}>One that is not here any more</option>}
         {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
@@ -65,6 +67,7 @@ export function SearchForm({ search, templates, names, children, ...places }: Pr
             {select("Order", "sort", [{ id: "newest", name: "Newest first" }, { id: "oldest", name: "Oldest first" }], "Best match first")}
             {select("Kind of file", "kind", named(kinds), "Any")}
             {places.departments.length > 0 && select("Department", "department", places.departments.map(({ id, path }) => ({ id, name: path })), "Any or none")}
+            <FolderSelect place={form.department || ownFolders} value={form.folder ?? ""} none={form.department ? "All of them" : "Any or none"} onChange={(folder) => set({ folder })} />
             <FormField>
               Owner
               <Select value={form.other ? "other" : (form.owner ?? "")} onChange={({ target: { value } }) => set({ other: value === "other", owner: value === "me" ? "me" : "" })}>

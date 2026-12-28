@@ -337,7 +337,18 @@ a.open(f"http://smoke-a.{HOST}/api/v1/documents{here}/versions/1/content")
 check(a.raw == sent[first["id"]], "the first version is unchanged")
 check(a.api("smoke-a", "DELETE", f"/documents{here}")[0] == 204 and get(user, here)[0] == 404 and load(first)[0] == 409, "in the trash nobody can load it")
 check(a.api("smoke-a", "POST", f"/documents{here}/restore")[0] == 204 and load(first, user) == (200, b"second"), "and restored it is back")
+folder = a.api("smoke-a", "POST", "/folders", {"name": "Reports", "department_id": department})[1]
+inner = a.api("smoke-a", "POST", "/folders", {"name": "2026", "department_id": department, "parent_id": folder.get("id")})[1]
+moved = a.api("smoke-a", "POST", "/documents/move", {"document_ids": [first["document_id"]], "folder_id": inner.get("id")})
+check(moved == (200, {"moved": [first["document_id"]], "refused": []}) and [d["id"] for d in get(user, f"?folder={inner['id']}")[1]["documents"]] == [first["document_id"]], "a colleague finds it in its folder", moved)
+within = lambda who, tenant="smoke-a": who.api(tenant, "GET", "/search?" + urllib.parse.urlencode({"folder": folder["id"], "q": MARK}))
+end = time.time() + 40
+while not (got := within(user)[1].get("results")) and time.time() < end:
+    time.sleep(0.3)
+check([r["document"]["id"] for r in got] == [first["document_id"]] and within(b, "smoke-b")[0] == 404, "the search finds it in the folder around that one, and another tenant finds no folder", got)
+check(a.api("smoke-a", "DELETE", f"/folders/{inner['id']}")[1]["error"]["code"] == "FOLDER_NOT_EMPTY", "a folder with a document cannot be deleted")
 a.api("smoke-a", "PATCH", f"/documents{here}", {"revision": get(a, here)[1]["revision"], "department_id": None})
+check(get(a, here)[1]["folder"] is None and a.api("smoke-a", "DELETE", f"/folders/{inner['id']}")[0] == 204, "a document that leaves the department leaves its folder")
 apart = get(user, here)[0]
 shared = a.api("smoke-a", "POST", f"/documents{here}/shares", {"user_id": me})[0]
 check((apart, shared, load(first, user)) == (404, 204, (200, b"second")) and get(user, "?shared=with_me")[1]["documents"][0]["id"] == first["document_id"],

@@ -10,6 +10,7 @@
 //   - The members of a department may see its documents, unless they are confidential.
 //   - Whoever a document is shared with may see it, and also edit it if the share says so.
 //   - Whoever has a task in a workflow may see the document until the workflow ends.
+//   - A folder only sorts documents. It never decides who sees one.
 //   - A link for people outside needs a role with documents.share_outside, and gives them only
 //     what package links describes.
 package access

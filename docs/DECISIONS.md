@@ -299,7 +299,7 @@ findings come with the notifications in a later milestone.
 **Decision.** Extends ADR-006, 015 and 017.
 - *Document.* It has a number, title, description, classification, owner, versions and at
   most one department. There are no free folders in M4: people browse by department. Folders
-  can be added later without changing documents.
+  can be added later without changing documents (ADR-055).
 - *Registering.* The browser says what an upload shall become, at any moment after the
   upload has started. The document exists when the file is stored, also if the browser was
   closed meanwhile: then the worker registers it. File, document, number, version and audit
@@ -1138,3 +1138,22 @@ A version still needs all of them.
 **Consequence.**
 - Whoever changes something runs the same checks on their own computer before pushing: `make check` and what fits of `make smoke e2e contract drill upgrade production-test`.
 - New vulnerabilities in images and libraries are found only when somebody looks. Do it once a month, with the updates (`docs/RELEASE.md`).
+
+## ADR-055: Folders — Proposed (2026-12-28)
+**Decision.** Extends ADR-019, which had none.
+- *Folders only sort.* Who sees a document is still decided by department, classification, roles, shares and tasks, never by a folder.
+- *Each folder belongs to a department, or to one person* for own documents without a department. It stays there. Up to 10 are inside each other, and up to 1,000 at one place.
+- *A document is in one folder or in none.* Number, versions and history stay when it moves.
+- *Who may do what.* `documents.manage` for the department, which managers have, is needed to make, rename, move and delete folders. `documents.edit` is needed to put a document into one.
+  The names of folders are visible to everybody who sees all internal documents of the department. Whoever only has a share does not see the folder.
+- *Sorting is no change of the document.* It is possible during a workflow, in the archive and under a legal hold, and is in the audit log.
+- *A folder of another department moves the document there.* The same rights are needed as for a change of department, and the page says before that other people can see it then.
+- *Several at once:* up to 100. Those that cannot be moved are named with the reason, the others are moved.
+- *Only an empty folder can be deleted*, also empty of documents that the person cannot see. Documents in the trash do not count; they come back without a folder.
+- *Own folders are private.* Administrators do not see their names, and the audit log does not have them.
+**Why.** Rights on folders would be a second set of rules beside departments and roles. Then nobody could say any more why somebody sees a document, and moving one would change that by accident.
+**Consequence.**
+- A folder cannot be shared as a whole. People share documents, or use departments.
+- "Not empty" tells a manager that there is something in the folder, although they may not see what.
+- When a document gets another department or owner in another way, it leaves its folder.
+- The search writes its index again after this update. After going back to the version before, folders are hidden; the next update brings them back, with the documents in them, and writes the index once more.

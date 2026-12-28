@@ -128,6 +128,14 @@ sequenceDiagram
 - Each version is its own file and is never overwritten (ADR-006).
 - An infected file stays in staging, blocked, and never reaches OpenCloud or search.
 
+## Folders
+
+- A folder belongs to a department, or to one person for own documents without a department (ADR-055). `documents.folder_id` says where a document is.
+- `internal/access` decides who may know the names of folders; nothing there asks for the folder of a document. A trigger takes a document out of its
+  folder when its department or owner changes, so the two always fit, also after changes by a version that knows no folders.
+- Changes in the tree of one place wait for each other with a lock in PostgreSQL. Otherwise two could put folders inside each other.
+- The index of the search knows only the folder a document is in. The API looks up which folders are inside the wanted one, so moving a folder counts at once.
+
 ## Workflows
 
 - A workflow is a tree of steps in a version that never changes (ADR-024). `internal/workflows`
@@ -199,7 +207,7 @@ sequenceDiagram
 - The page `/search` keeps the whole search in its address, so "back", reloading and links work. The website sends it
   to the API as a body.
 - `deployments/solr` holds the fields and settings. A change of their meaning needs a new
-  `format` in `internal/search/entry.go`; then the worker writes all entries again.
+  `format` in `internal/search/entry.go`; then the worker writes all entries again, also after going back to an older version and forward again.
 
 ## Links for people outside
 

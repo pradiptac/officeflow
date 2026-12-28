@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { accept, choose, email, inbox, open, openItem, openTab, pdf, png, prepare, row, run } from "./helpers";
+import { accept, address, choose, email, inbox, open, openItem, openTab, pdf, png, prepare, row, run } from "./helpers";
 
 // The tenant of scripts/smoke.py: it has storage.
 const tenant = "smoke-a";
@@ -75,6 +75,75 @@ test("documents from upload to trash", async ({ browser }) => {
     await ada.getByLabel("Title or number").fill(`${run} PLAN`);
     await ada.getByRole("button", { name: "Search here" }).click();
     await expect(ada.locator("section[aria-labelledby=place]").getByRole("listitem")).toHaveCount(1);
+  });
+
+  await test.step("folders: make, fill, open and search", async () => {
+    await openTab(ada, "Documents");
+    await ada.getByRole("navigation", { name: "Places" }).getByRole("link", { name: sales }).click();
+    await expect(ada.getByRole("heading", { name: sales })).toBeVisible();
+    await summary(ada, "New folder").click();
+    await ada.getByLabel("Name", { exact: true }).fill("Offers");
+    await ada.getByRole("button", { name: "Create folder" }).click();
+    await ada.getByRole("list", { name: "Folders" }).getByRole("link", { name: "Offers" }).click();
+    await expect(ada.getByRole("heading", { name: `${sales} / Offers` })).toBeVisible();
+    await expect(ada.getByText("There are no documents here that you can see.")).toBeVisible();
+    await summary(ada, "New folder inside this one").click();
+    await ada.getByRole("group").filter({ hasText: "New folder inside" }).getByLabel("Name").fill("2026");
+    await ada.getByRole("button", { name: "Create folder" }).click();
+    await expect(ada.getByRole("link", { name: "2026" })).toBeVisible();
+
+    await ada.getByRole("link", { name: sales }).first().click();
+    await ada.getByRole("checkbox", { name: `Choose ${run} photo` }).check();
+    await ada.getByRole("checkbox", { name: `Choose ${run} notes` }).check();
+    await ada.getByRole("group", { name: "Move" }).getByRole("combobox", { name: "Folder", exact: true }).selectOption({ label: "Offers / 2026" });
+    await ada.getByRole("button", { name: "Move 2 documents" }).click();
+    await expect(ada.getByText("2 moved.")).toBeVisible();
+    await expect(row(ada, `${run} photo`)).toContainText("/ 2026");
+    await ada.getByRole("link", { name: "Not in a folder" }).click();
+    await expect(ada.getByRole("heading", { name: `${sales} / Not in a folder` })).toBeVisible();
+    await expect(row(ada, "photo")).toHaveCount(0);
+    await expect(row(ada, "plan")).toHaveCount(1);
+
+    await ada.getByRole("link", { name: sales }).first().click();
+    await ada.getByRole("link", { name: "Offers", exact: true }).click();
+    await ada.getByRole("link", { name: "Search in this folder" }).click();
+    await expect(ada.getByRole("combobox", { name: "Folder", exact: true })).toContainText("Offers / 2026");
+    await expect(async () => {
+      await ada.reload();
+      await expect(row(ada, `${run} photo`)).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+
+    // Its page says where it is, and takes it out again.
+    await openItem(ada, `${run} photo`);
+    await expect(ada.getByLabel("Details")).toContainText("Offers / 2026");
+    await summary(ada, "Folder").click();
+    await expect(ada.getByRole("combobox", { name: "Folder", exact: true })).toContainText("Offers / 2026");
+    await ada.getByRole("combobox", { name: "Folder", exact: true }).selectOption({ label: "Not in a folder" });
+    await ada.getByRole("button", { name: "Move", exact: true }).click();
+    await expect(ada.getByLabel("Details")).not.toContainText("Offers");
+
+    // A folder with something in it stays.
+    await ada.goto(address(tenant) + "/documents");
+    await ada.getByRole("navigation", { name: "Places" }).getByRole("link", { name: sales }).click();
+    await ada.getByRole("link", { name: "Offers", exact: true }).click();
+    await ada.getByRole("link", { name: "2026", exact: true }).click();
+    await expect(ada.getByRole("heading", { name: `${sales} / Offers / 2026` })).toBeVisible();
+    await summary(ada, "Rename, move or delete").click();
+    await ada.getByRole("button", { name: "Delete folder" }).click();
+    await ada.getByRole("dialog").getByRole("button", { name: "Delete folder" }).click();
+    await expect(ada.getByRole("dialog").getByRole("alert")).toContainText("Move its folders and documents first.");
+    await ada.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+
+    // Upload right into it.
+    await ada.getByRole("link", { name: "Upload documents" }).click();
+    await expect(ada.getByRole("combobox", { name: "Folder", exact: true })).toContainText("Offers / 2026");
+    await ada.getByLabel("Files").setInputFiles(file("offer.txt", "An offer"));
+    await ada.getByRole("button", { name: "Upload", exact: true }).click();
+    await finished(ada, "1 of 1 finished.");
+    await ada.goBack();
+    await ada.reload();
+    await expect(row(ada, `${run} offer`)).toBeVisible();
+    expect(await ada.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 
   await test.step("a colleague of the department sees it, but changes nothing", async () => {

@@ -29,7 +29,7 @@ type section struct {
 var ofTenants = []section{
 	{"Signing in and state", []string{"/system", "/auth", "/me"}},
 	{"Files and storage", []string{"/uploads", "/storage"}},
-	{"Documents", []string{"/documents", "/document-settings"}},
+	{"Documents", []string{"/documents", "/folders", "/document-settings"}},
 	{"Archive, retention rules and legal holds", []string{"/documents/{id}/archive", "/documents/{id}/retention-policy", "/documents/{id}/legal-holds", "/departments/{id}/retention-policy", "/retention-policies", "/legal-holds"}},
 	{"Destroying documents", []string{"/destruction-requests"}},
 	{"Sharing and comments", []string{"/documents/{id}/shares", "/documents/{id}/comments"}},

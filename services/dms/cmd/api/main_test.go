@@ -21,6 +21,7 @@ import (
 	"github.com/pradiptac/officeflow/services/dms/internal/destruction"
 	"github.com/pradiptac/officeflow/services/dms/internal/documents"
 	"github.com/pradiptac/officeflow/services/dms/internal/files"
+	"github.com/pradiptac/officeflow/services/dms/internal/folders"
 	"github.com/pradiptac/officeflow/services/dms/internal/identity"
 	"github.com/pradiptac/officeflow/services/dms/internal/links"
 	"github.com/pradiptac/officeflow/services/dms/internal/notifications"
@@ -92,7 +93,7 @@ func TestActionsMatchOpenAPI(t *testing.T) {
 }
 
 func allDocs() []httpapi.Route {
-	return slices.Concat((&documents.Service{}).Routes(), (&templates.Service{}).Routes(), (&tags.Service{}).Routes(), (&workflows.Service{}).Routes(), (&notifications.Service{}).Routes(), (&retention.Service{}).Routes(), (&destruction.Service{}).Routes(), (&auditlog.Service{}).Routes(), (&search.Service{}).Routes(), (&links.Service{}).Routes())
+	return slices.Concat((&documents.Service{}).Routes(), (&templates.Service{}).Routes(), (&tags.Service{}).Routes(), (&folders.Service{}).Routes(), (&workflows.Service{}).Routes(), (&notifications.Service{}).Routes(), (&retention.Service{}).Routes(), (&destruction.Service{}).Routes(), (&auditlog.Service{}).Routes(), (&search.Service{}).Routes(), (&links.Service{}).Routes())
 }
 
 func get(t *testing.T, h http.Handler, path string) (int, map[string]any) {

@@ -272,6 +272,7 @@ func (c call) explain(events []Event) (map[string]string, error) {
 		SELECT id, coalesce(nullif(display_name, ''), email), false FROM users WHERE tenant_id = $1 AND id = ANY ($2)
 		UNION ALL SELECT id, name, false FROM groups WHERE tenant_id = $1 AND id = ANY ($2)
 		UNION ALL SELECT id, name, false FROM departments WHERE tenant_id = $1 AND id = ANY ($2)
+		UNION ALL SELECT id, name, false FROM folders WHERE tenant_id = $1 AND id = ANY ($2) AND department_id IS NOT NULL -- the own ones of others are private
 		UNION ALL SELECT id, name, false FROM roles WHERE tenant_id = $1 AND id = ANY ($2)
 		UNION ALL SELECT id, name, false FROM document_templates WHERE tenant_id = $1 AND id = ANY ($2)
 		UNION ALL SELECT id, name, false FROM workflow_templates WHERE tenant_id = $1 AND id = ANY ($2)

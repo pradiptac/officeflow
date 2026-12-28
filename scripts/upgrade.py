@@ -111,11 +111,28 @@ def messages():
     return colleague.api(TENANT, "GET", "/notifications")[0] == 200 == colleague.api(TENANT, "GET", "/notifications/count")[0]
 
 
+def folders(step, document):
+    """Only from this version on: a new folder, and everything that was sorted before is still found through the search."""
+    if api("GET", "/folders")[0] != 200:
+        return
+    code, folder = api("POST", "/folders", {"name": f"{step} {uuid.uuid4()}"})
+    moved = api("POST", "/documents/move", {"document_ids": [document], "folder_id": folder.get("id")})
+    sorted_.append((folder.get("id"), document))
+    check((code, moved) == (201, (200, {"moved": [document], "refused": []})), f"{step}: a document goes into a folder", moved)
+    inside = lambda f: [r["document"]["id"] for r in api("GET", f"/search?folder={f}")[1].get("results", [])]
+    check(until(lambda: all(inside(f) == [d] for f, d in sorted_)), f"{step}: the search finds {len(sorted_)} in their folders", [(d, inside(f)) for f, d in sorted_])
+
+
+sorted_ = []  # folders with their only document
+
+
 def use(step):
     """What people do: a new document, a new version, one into the trash. Afterwards one more is on its way."""
     first, h1 = send(f"{step} one")
     u = until(lambda: stored(first))
     check(u, f"{step}: a file is stored", api("GET", f"/uploads/{first}"))
+    for _, d in sorted_:  # also a version that knows no folders writes what the search knows about them
+        check(api("PATCH", f"/documents/{d}", {"revision": api("GET", f"/documents/{d}")[1]["revision"], "description": step})[0] == 204, f"{step}: a document in a folder can be changed")
     second, h2 = send(f"{step} two", u["document_id"])
     check(until(lambda: stored(second)), f"{step}: a new version is stored")
     third, _ = send(f"{step} three")
@@ -123,6 +140,7 @@ def use(step):
     check(api("DELETE", f"/documents/{t['document_id']}")[0] == 204, f"{step}: one goes into the trash", who.body[:200])
     check(until(lambda: api("GET", f"/search?q={step}")[1].get("results")), f"{step}: the search finds them")
     check(api("POST", f"/documents/{u['document_id']}/shares", {"user_id": colleague.me(TENANT)[1]["user"]["id"]})[0] == 204 and messages(), f"{step}: a colleague gets it", colleague.body[:200])
+    folders(step, u["document_id"])
     all_ = everything()
     check((2, h2) in all_[u["document_id"]][3] and (1, h1) in all_[u["document_id"]][3], f"{step}: both versions have the right content", all_[u["document_id"]])
     return all_

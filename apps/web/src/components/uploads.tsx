@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { carry, defaults, toValues, type Inputs } from "@/lib/fields";
+import { ownFolders } from "@/lib/documents";
 import { size } from "@/lib/storage";
 import type { Named, Template } from "@/lib/types";
 import { follow, sendFile, type Progress, type Target } from "@/lib/upload";
 import { FieldInputs, type Places } from "./field-inputs";
+import { FolderSelect } from "./folders";
 import { TagField } from "./tag-field";
 import styles from "./ui.module.css";
 import { Section } from "./ui/section";
@@ -140,13 +142,14 @@ function State({ item: { file, progress } }: { item: Item }) {
   }
 }
 
-type FormProps = { departments: { id: string; path: string }[]; selected: string; templates: Template[]; places: Places };
+type FormProps = { departments: { id: string; path: string }[]; selected: string; folder: string; templates: Template[]; places: Places };
 
 /** Makes documents of files. */
-export function UploadForm({ departments, selected, templates, places }: FormProps) {
+export function UploadForm({ departments, selected, folder: chosenFolder, templates, places }: FormProps) {
   const { items, add, again } = useUploads();
   const [files, setFiles] = useState<File[]>([]);
   const [department, setDepartment] = useState(selected);
+  const [folder, setFolder] = useState(chosenFolder);
   const [over, setOver] = useState(false);
   const [template, setTemplate] = useState<Template>();
   const [inputs, setInputs] = useState<Inputs>({});
@@ -179,6 +182,7 @@ export function UploadForm({ departments, selected, templates, places }: FormPro
       body: {
         title: String(fields.get("title") ?? "").trim(),
         department_id: department || null,
+        folder_id: folder || null,
         classification: fields.get("classification") ?? kind?.classification ?? "internal",
         tags: tags.map((t) => t.id),
         ...(template && { template_id: template.id, fields: toValues(kind?.fields ?? [], inputs) }),
@@ -219,11 +223,12 @@ export function UploadForm({ departments, selected, templates, places }: FormPro
         )}
         <FormField>
           Department
-          <Select value={department} onChange={(event) => setDepartment(event.target.value)}>
+          <Select value={department} onChange={(event) => { setDepartment(event.target.value); setFolder(""); }}>
             <option value="">None, these are my own documents</option>
             {departments.map((d) => <option key={d.id} value={d.id}>{d.path}</option>)}
           </Select>
         </FormField>
+        <FolderSelect place={department || ownFolders} value={folder} none="Not in a folder" onChange={setFolder} />
         {department ? (
           <FieldSet key={template?.id}>
             <legend>Who can see them</legend>

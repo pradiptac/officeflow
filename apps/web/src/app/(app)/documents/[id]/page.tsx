@@ -26,20 +26,21 @@ import { FormField, Hint, Input, Select, Textarea } from "@/components/ui/field"
 import { Section } from "@/components/ui/section";
 import { Item, ItemContent, ItemList, ItemMeta } from "@/components/ui/item";
 import { Badge } from "@/components/ui/badge";
+import { MoveDocuments } from "@/components/folders";
 import { VersionForm } from "@/components/uploads";
 import { WorkflowChoice } from "@/components/workflow-choice";
 import { CancelWorkflow, GiveTask, InstanceMarks, WorkflowProgress } from "@/components/workflow-progress";
 import { load, loadAll, tryLoad } from "@/lib/api";
 import { auditPath } from "@/lib/audit";
 import { cn } from "@/lib/cn";
-import { classifications, listPath } from "@/lib/documents";
+import { classifications, foldersPath, listPath, placeOf } from "@/lib/documents";
 import { describeLink, linkProblems } from "@/lib/links";
 import { signedIn } from "@/lib/me";
 import { rulesFor, withoutEnd } from "@/lib/retention";
 import { textNote } from "@/lib/search";
 import { size } from "@/lib/storage";
-import { inTreeOrder } from "@/lib/tree";
-import type { Comment, Department, Document, Group, Instance, InstanceDetails, LegalHold, LinkSettings, Message, MyTask, OutsideLink, Page, RetentionRule, Share, Template, Version, Workflow } from "@/lib/types";
+import { inTreeOrder, wayTo } from "@/lib/tree";
+import type { Comment, Department, Document, Folders, Group, Instance, InstanceDetails, LegalHold, LinkSettings, Message, MyTask, OutsideLink, Page, RetentionRule, Share, Template, Version, Workflow } from "@/lib/types";
 import { hasEnded, request, usableFor } from "@/lib/workflow";
 
 export const metadata: Metadata = { title: "Document" };
@@ -48,7 +49,7 @@ type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ version?
 
 export default async function DocumentPage({ params, searchParams }: Props) {
   const path = `/documents/${encodeURIComponent((await params).id)}`;
-  const { may } = await signedIn();
+  const { me, may } = await signedIn();
   const [document, { versions }, { departments }] = await Promise.all([
     load<Document>(path),
     load<{ versions: Version[] }>(`${path}/versions`),
@@ -79,7 +80,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   const locked = current?.state === "running"; // only tags and shares can change
   const archived = document.archived_at !== null;
   const holder = may("legal_holds.manage");
-  const [{ shares }, groups, { templates }, { tasks }, { instances }, instance, { workflows }, messages, outside, comments, { policies }, { holds }, open] = await Promise.all([
+  const [{ shares }, groups, { templates }, { tasks }, { instances }, instance, { workflows }, messages, outside, comments, { policies }, { holds }, open, { folders }] = await Promise.all([
     document.can_manage ? load<{ shares: Share[] }>(`${path}/shares`) : { shares: [] },
     document.can_manage || document.can_edit ? loadAll<"groups", Group>("/groups", "groups") : [],
     document.can_edit ? load<{ templates: Template[] }>("/document-templates") : { templates: [] },
@@ -93,6 +94,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
     document.can_set_retention ? load<{ policies: RetentionRule[] }>("/retention-policies") : { policies: [] },
     holder ? load<{ holds: LegalHold[] }>(`${path}/legal-holds`) : { holds: [] },
     holder ? loadAll<"holds", LegalHold>("/legal-holds", "holds") : [],
+    load<Folders>(foldersPath(placeOf(department?.id))),
   ]);
   const tree = inTreeOrder(departments);
   const old = shown.number !== document.version.number;
@@ -113,7 +115,9 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   const keeping = mayArchive || archived || document.legal_hold || retention !== null || rules.length > 0 || others.length > 0;
   const withWorkflow = instances.length > 0 || usable.length > 0;
   const withLinks = outside !== null && (outside.links.length > 0 || outside.can_create);
-  const mayChange = (document.can_edit && !archived) || document.can_manage;
+  const mayMove = document.can_manage || (document.can_edit && folders.length > 0 && (department !== null || document.owner.id === me.user.id));
+  const mayChange = (document.can_edit && !archived) || document.can_manage || mayMove;
+  const way = wayTo(folders, document.folder?.id ?? "");
   const parts = [
     ...(withWorkflow ? [{ id: "part-workflow", name: "Workflow" }] : []),
     { id: "comments", name: "Comments" },
@@ -125,7 +129,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   ];
   return (
     <>
-      <Back href={listPath({ place: department?.id })}>{department?.name ?? "All documents"}</Back>
+      <Back href={document.folder ? listPath({ place: placeOf(department?.id), folder: document.folder.id }) : listPath({ place: department?.id })}>{document.folder?.name ?? department?.name ?? "All documents"}</Back>
       <PageHead>
         <h1>{title}</h1>
         {document.can_download && <a className={buttonVariants()} href={`/api/v1${path}/versions/${shown.number}/content`} download>{old ? `Download version ${shown.number}` : "Download"}</a>}
@@ -169,6 +173,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
             <div><dt>Number</dt><dd>{document.number}</dd></div>
             <div><dt>Owner</dt><dd>{document.owner.name}</dd></div>
             <div><dt>Department</dt><dd>{department?.name ?? "None"}</dd></div>
+            {way.length > 0 && <div><dt>Folder</dt><dd><Link href={listPath({ place: placeOf(department?.id), folder: document.folder?.id })}>{way.map((f) => f.name).join(" / ")}</Link></dd></div>}
             <div><dt>Seen by</dt><dd>{department ? classifications[classification] : "The owner"}</dd></div>
             <div><dt>Added</dt><dd><LocalDate value={document.created_at} /></dd></div>
             {retention && <div><dt>Kept until</dt><dd>{retention.ends_on ? <><LocalDate value={`${retention.ends_on}T00:00:00`} />{retention.over && " (over)"}</> : withoutEnd(retention)}</dd></div>}
@@ -281,7 +286,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
           <Fold title="Share this document">
             <ApiForm method="POST" path={`${path}/shares`} submit="Share" done="Shared.">
               <ShareFields groups={groups} departments={paths} pages={document.version.pages} />
-              <p>They get no message about this, so tell them yourself.</p>
+              <p>They get a message about it.</p>
             </ApiForm>
           </Fold>
         </Section>
@@ -382,7 +387,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
         <Section id="part-change" title="Change">
           {archived && <Intro className="mb-4">In the archive only its place, its owner and sharing can be changed.</Intro>}
           {document.legal_hold && !archived && !locked && <Intro className="mb-4">During the legal hold you can add versions, but not change title, fields and tags.</Intro>}
-          {locked && <Intro className="mb-4">While the workflow is running, only tags and sharing can be changed.</Intro>}
+          {locked && <Intro className="mb-4">While the workflow is running, only the folder, tags and sharing can be changed.</Intro>}
           {document.can_edit && !locked && !archived && <Fold title="Add a new version"><VersionForm document={document.id} /></Fold>}
           {document.can_edit && !locked && !archived && !document.legal_hold && (
             <>
@@ -402,6 +407,11 @@ export default async function DocumentPage({ params, searchParams }: Props) {
             </>
           )}
           {document.can_edit && !archived && !document.legal_hold && <Fold title="Tags"><DocumentTags key={tags.map((t) => t.id).join()} document={document} /></Fold>}
+          {mayMove && (
+            <Fold title="Folder">
+              <MoveDocuments key={document.folder?.id} documents={[document]} places={places} />
+            </Fold>
+          )}
           {document.can_manage && !locked && (
             <>
               <Fold title="Department and who can see it">

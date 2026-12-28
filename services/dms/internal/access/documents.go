@@ -86,6 +86,14 @@ func hasTask(tenant, user string) string {
 		WHERE k.tenant_id = ` + tenant + ` AND k.user_id = ` + user + ` AND k.state NOT IN ('waiting', 'closed') AND i.ended_at IS NULL`
 }
 
+// WhereFolder is the condition for a row fd of folders whose name the user may know: their own ones, and
+// those of departments where they see all internal documents. It needs a scope for ViewDocuments.
+func (s Scope) WhereFolder(args *[]any) string {
+	n := len(*args) + 1
+	*args = append(*args, s.denied, s.user, s.notIn, s.allowed, append(slices.Clone(s.in), s.member...))
+	return fmt.Sprintf(`coalesce(NOT $%d::bool AND (fd.owner_id = $%d OR fd.department_id IS NOT NULL AND fd.department_id <> ALL ($%d::uuid[]) AND ($%d::bool OR fd.department_id = ANY ($%d::uuid[]))), false)`, n, n+1, n+2, n+3, n+4)
+}
+
 // Granted is the condition for a row d that a role allows the permission there. Owners,
 // members, shares and tasks do not count.
 func (s Scope) Granted(args *[]any) string {
