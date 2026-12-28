@@ -252,7 +252,7 @@ M10, administration of the platform (`docs/milestones/M10-platform-administratio
 - Migration 28 has the policy `known_kinds`: the version before does not see the new messages, so going back works. The policy and the setting `dms.knows` can go one version later.
 
 ## Done after M11: folders
-- Folders of departments and own ones; moving up to 100 documents at once; search in a folder and everything inside it (ADR-055, proposed). Package `internal/folders`,
+- Folders of departments and own ones; moving up to 100 documents at once; search in a folder and everything inside it (ADR-055). Package `internal/folders`,
   `internal/documents/moving.go`, migration 29.
 - The search writes its index once more after the update (`format` 4). Until then a search in a folder can miss documents.
 

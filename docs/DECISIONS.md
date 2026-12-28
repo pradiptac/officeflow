@@ -1139,7 +1139,7 @@ A version still needs all of them.
 - Whoever changes something runs the same checks on their own computer before pushing: `make check` and what fits of `make smoke e2e contract drill upgrade production-test`.
 - New vulnerabilities in images and libraries are found only when somebody looks. Do it once a month, with the updates (`docs/RELEASE.md`).
 
-## ADR-055: Folders — Proposed (2026-12-28)
+## ADR-055: Folders — Accepted (owner, 2026-12-28)
 **Decision.** Extends ADR-019, which had none.
 - *Folders only sort.* Who sees a document is still decided by department, classification, roles, shares and tasks, never by a folder.
 - *Each folder belongs to a department, or to one person* for own documents without a department. It stays there. Up to 10 are inside each other, and up to 1,000 at one place.
